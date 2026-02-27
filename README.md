@@ -1,0 +1,102 @@
+# claudewatch
+
+A CLI daemon that monitors and aggregates Claude Code sessions running on your machine. If you run multiple Claude instances across tmux panes, `claudewatch` gives you a single REST API to query session status and manage sessions.
+
+## Installation
+
+Build and install from source:
+
+```sh
+cargo install --path .
+```
+
+## Quick Start
+
+### 1. Start the daemon
+
+```sh
+claudewatch start
+```
+
+The daemon listens on `127.0.0.1:3456` by default. On startup it scans tmux panes to auto-detect any already-running Claude sessions.
+
+### 2. Register a session
+
+Pipe Claude Code hook JSON from stdin and optionally pass the tmux pane ID:
+
+```sh
+echo '{"session_id":"abc","transcript_path":"/tmp/t.json","cwd":"/home/user","permission_mode":"default"}' \
+  | claudewatch session-add '%42'
+```
+
+### 3. Remove a session
+
+```sh
+echo '{"session_id":"abc"}' | claudewatch session-remove
+```
+
+### 4. Query active sessions
+
+```sh
+curl http://127.0.0.1:3456/status
+```
+
+## Wiring Up Claude Code Hooks
+
+Configure your Claude Code hooks (`SessionStart`, `SessionEnd`) to call the CLI subcommands. For example in your Claude Code hooks config:
+
+```jsonc
+"hooks": {
+  "SessionStart": [
+    {
+      "hooks": [
+        {
+          "type": "command",
+          "command": "claudewatch session-add $TMUX_PANE"
+        }
+      ]
+    }
+  ],
+  "SessionEnd": [
+    {
+      "hooks": [
+        {
+          "type": "command",
+          "command": "claudewatch session-remove $TMUX_PANE"
+        }
+      ]
+    }
+  ]
+}
+```
+
+Claude Code pipes hook JSON to stdin automatically.
+
+## API Reference
+
+| Method | Endpoint          | Description                              |
+|--------|-------------------|------------------------------------------|
+| POST   | `/session-add`    | Register a new Claude session            |
+| POST   | `/session-remove` | Deregister a session by session ID       |
+| GET    | `/status`         | Return all active sessions               |
+
+See [docs/Endpoints.md](docs/Endpoints.md) for full request/response schemas and examples.
+
+## Configuration
+
+| Variable          | Default | Description                  |
+|-------------------|---------|------------------------------|
+| `CLAUDEWATCH_PORT`| `3456`  | Port the daemon listens on   |
+
+Example:
+
+```sh
+CLAUDEWATCH_PORT=9000 claudewatch start
+```
+
+## Architecture
+
+- **Framework:** axum (async, tokio-based)
+- **State:** In-memory `Arc<Mutex<HashMap>>` -- no database required
+- **Recovery:** On startup the daemon scans `tmux list-panes` to re-detect active Claude sessions
+- **CLI-to-daemon communication:** `session-add` and `session-remove` subcommands use reqwest to POST to the running daemon

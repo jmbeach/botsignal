@@ -1,0 +1,325 @@
+use claudewatch::models::*;
+use std::io::Write;
+use std::process::{Command, Stdio};
+use std::sync::{Arc, Mutex};
+
+/// Helper: get the path to the built binary.
+/// Uses the same target directory as the test binary itself.
+fn binary_path() -> std::path::PathBuf {
+    let mut path = std::env::current_exe()
+        .expect("failed to get current exe path");
+    // current_exe is something like target/debug/deps/cli_tests-<hash>
+    // we want target/debug/claudewatch
+    path.pop(); // remove cli_tests-<hash>
+    path.pop(); // remove deps
+    path.push("claudewatch");
+    path
+}
+
+/// Helper: build a Command with CLAUDEWATCH_PORT set.
+fn cli_command(args: &[&str], port: u16) -> Command {
+    let mut cmd = Command::new(binary_path());
+    for arg in args {
+        cmd.arg(arg);
+    }
+    cmd.env("CLAUDEWATCH_PORT", port.to_string());
+    cmd.env_remove("TMUX");
+    cmd
+}
+
+/// Helper: spawn the test server on a random port and return (port, state, join_handle).
+async fn spawn_test_server() -> (u16, AppState, tokio::task::JoinHandle<()>) {
+    let state: AppState = Arc::new(Mutex::new(State::default()));
+    let app = claudewatch::build_router(state.clone());
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+        .await
+        .expect("failed to bind to random port");
+    let port = listener.local_addr().unwrap().port();
+    let handle = tokio::spawn(async move {
+        axum::serve(listener, app).await.unwrap();
+    });
+    // Give the server a moment to start accepting connections
+    tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    (port, state, handle)
+}
+
+/// Helper: create a minimal valid hook JSON payload.
+fn hook_json(session_id: &str) -> String {
+    serde_json::json!({
+        "session_id": session_id,
+        "transcript_path": "/tmp/transcript.jsonl",
+        "cwd": "/home/user/project",
+        "permission_mode": "default"
+    })
+    .to_string()
+}
+
+/// Find a TCP port that nothing is listening on.
+fn find_unused_port() -> u16 {
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    drop(listener);
+    port
+}
+
+/// Run a Command with stdin input in a blocking context (safe from within tokio).
+async fn run_with_stdin(mut cmd: Command, stdin_data: &str) -> std::process::Output {
+    let data = stdin_data.to_string();
+    tokio::task::spawn_blocking(move || {
+        let mut child = cmd
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .expect("failed to spawn process");
+
+        {
+            let stdin_handle = child.stdin.as_mut().expect("failed to open stdin");
+            stdin_handle
+                .write_all(data.as_bytes())
+                .expect("failed to write to stdin");
+        }
+
+        child.wait_with_output().expect("failed to wait on child")
+    })
+    .await
+    .expect("blocking task panicked")
+}
+
+// ---------------------------------------------------------------------------
+// Scenario 1: Start subcommand
+// Verify the binary accepts the `start` subcommand via --help output.
+// ---------------------------------------------------------------------------
+#[tokio::test]
+async fn start_subcommand_is_accepted() {
+    let output = tokio::task::spawn_blocking(|| {
+        Command::new(binary_path())
+            .arg("--help")
+            .output()
+            .expect("failed to run binary")
+    })
+    .await
+    .unwrap();
+
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(
+        stdout.contains("start"),
+        "help output should mention 'start' subcommand, got: {}",
+        stdout
+    );
+}
+
+/// Verify the daemon actually starts and listens when `start` is invoked.
+#[tokio::test]
+async fn start_subcommand_begins_listening() {
+    let port = find_unused_port();
+    let bin = binary_path();
+
+    let child = tokio::task::spawn_blocking(move || {
+        Command::new(bin)
+            .arg("start")
+            .env("CLAUDEWATCH_PORT", port.to_string())
+            .env_remove("TMUX")
+            .stderr(Stdio::piped())
+            .stdout(Stdio::piped())
+            .spawn()
+            .expect("failed to spawn start")
+    })
+    .await
+    .unwrap();
+
+    // Wait for the server to start listening
+    tokio::time::sleep(std::time::Duration::from_secs(2)).await;
+
+    // Verify something is listening on the port by hitting /status
+    let resp = reqwest::get(format!("http://127.0.0.1:{}/status", port)).await;
+    assert!(
+        resp.is_ok(),
+        "daemon should be reachable on port {}",
+        port
+    );
+
+    // Clean up: kill the child process
+    let mut child = child;
+    child.kill().expect("failed to kill daemon");
+    child.wait().ok();
+}
+
+// ---------------------------------------------------------------------------
+// Scenario 2: Unknown subcommand
+// Running the binary with an invalid subcommand should exit non-zero
+// and print error/usage information to stderr.
+// ---------------------------------------------------------------------------
+#[tokio::test]
+async fn unknown_subcommand_exits_nonzero_with_error() {
+    let output = tokio::task::spawn_blocking(|| {
+        Command::new(binary_path())
+            .arg("foo")
+            .output()
+            .expect("failed to run binary")
+    })
+    .await
+    .unwrap();
+
+    assert!(
+        !output.status.success(),
+        "unknown subcommand should exit with non-zero code"
+    );
+
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        stderr.contains("error")
+            || stderr.contains("Usage")
+            || stderr.contains("unrecognized")
+            || stderr.contains("invalid"),
+        "stderr should contain error/usage info, got: {}",
+        stderr
+    );
+}
+
+// ---------------------------------------------------------------------------
+// Scenario 3: Successful session-add
+// Start a test server, then run the binary with `session-add %42` piping
+// hook JSON to stdin. Verify the server state contains the new session.
+// ---------------------------------------------------------------------------
+#[tokio::test]
+async fn successful_session_add() {
+    let (port, state, server_handle) = spawn_test_server().await;
+
+    let json_input = hook_json("test-session-123");
+    let output = run_with_stdin(cli_command(&["session-add", "%42"], port), &json_input).await;
+
+    assert!(
+        output.status.success(),
+        "session-add should exit successfully, stderr: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+
+    // Verify the server received the session with the correct fields
+    let s = state.lock().unwrap();
+    let session = s
+        .sessions
+        .get("test-session-123")
+        .expect("session should exist in server state");
+    assert_eq!(session.session_id, "test-session-123");
+    assert_eq!(session.tmux_pane.as_deref(), Some("%42"));
+    assert_eq!(
+        session.transcript_path.as_deref(),
+        Some("/tmp/transcript.jsonl")
+    );
+    assert_eq!(session.cwd.as_deref(), Some("/home/user/project"));
+
+    server_handle.abort();
+}
+
+// ---------------------------------------------------------------------------
+// Scenario 4: Daemon not running
+// Run `session-add %42` with CLAUDEWATCH_PORT pointing to a port with
+// nothing listening. Verify non-zero exit and error on stderr.
+// ---------------------------------------------------------------------------
+#[tokio::test]
+async fn session_add_fails_when_daemon_not_running() {
+    let port = find_unused_port();
+    let json_input = hook_json("orphan-session");
+
+    let output = run_with_stdin(cli_command(&["session-add", "%42"], port), &json_input).await;
+
+    assert!(
+        !output.status.success(),
+        "session-add should fail when daemon is not running"
+    );
+
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        stderr.contains("Error")
+            || stderr.contains("error")
+            || stderr.contains("connect")
+            || stderr.contains("panicked"),
+        "stderr should contain connection error, got: {}",
+        stderr
+    );
+}
+
+// ---------------------------------------------------------------------------
+// Scenario 5: Successful session-remove
+// Start a test server, pre-populate a session, then run the binary with
+// `session-remove` piping hook JSON to stdin. Verify session is removed.
+// ---------------------------------------------------------------------------
+#[tokio::test]
+async fn successful_session_remove() {
+    let (port, state, server_handle) = spawn_test_server().await;
+
+    // Pre-populate the server with a session
+    {
+        let mut s = state.lock().unwrap();
+        s.sessions.insert(
+            "remove-me-session".to_string(),
+            Session {
+                session_id: "remove-me-session".to_string(),
+                transcript_path: Some("/tmp/t.jsonl".to_string()),
+                cwd: Some("/tmp".to_string()),
+                permission_mode: None,
+                tmux_pane: Some("%10".to_string()),
+            },
+        );
+    }
+
+    // Verify it exists before removal
+    {
+        let s = state.lock().unwrap();
+        assert!(
+            s.sessions.contains_key("remove-me-session"),
+            "pre-condition: session should exist before removal"
+        );
+    }
+
+    let json_input = hook_json("remove-me-session");
+    let output = run_with_stdin(cli_command(&["session-remove"], port), &json_input).await;
+
+    assert!(
+        output.status.success(),
+        "session-remove should exit successfully, stderr: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+
+    // Verify the session was removed from server state
+    let s = state.lock().unwrap();
+    assert!(
+        !s.sessions.contains_key("remove-me-session"),
+        "session should have been removed from server state"
+    );
+
+    server_handle.abort();
+}
+
+// ---------------------------------------------------------------------------
+// Scenario 6: Custom port via CLAUDEWATCH_PORT
+// Start a server on a random port. Set CLAUDEWATCH_PORT to that port.
+// The CLI must use the env var to find the server. If it ignores the var
+// and falls back to the default (3456), the request will fail.
+// ---------------------------------------------------------------------------
+#[tokio::test]
+async fn custom_port_via_env_var() {
+    let (port, state, server_handle) = spawn_test_server().await;
+
+    let json_input = hook_json("custom-port-session");
+    let output = run_with_stdin(cli_command(&["session-add", "%99"], port), &json_input).await;
+
+    assert!(
+        output.status.success(),
+        "session-add should succeed when CLAUDEWATCH_PORT={} is set, stderr: {}",
+        port,
+        String::from_utf8_lossy(&output.stderr)
+    );
+
+    // Confirm the session landed on our test server (proving the custom port was used)
+    let s = state.lock().unwrap();
+    let session = s
+        .sessions
+        .get("custom-port-session")
+        .expect("session should exist on the server bound to the custom port");
+    assert_eq!(session.session_id, "custom-port-session");
+    assert_eq!(session.tmux_pane.as_deref(), Some("%99"));
+
+    server_handle.abort();
+}
