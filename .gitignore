@@ -3,3 +3,9 @@
 .dolt/
 *.db
 .beads/dolt-server.activity
+.claude/settings.local.json
+
+
+# Added by cargo
+
+/target
