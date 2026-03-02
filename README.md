@@ -35,7 +35,14 @@ echo '{"session_id":"abc","transcript_path":"/tmp/t.json","cwd":"/home/user","pe
 echo '{"session_id":"abc"}' | claudewatch session-remove
 ```
 
-### 4. Query active sessions
+### 4. Send a notification
+
+```sh
+echo '{"session_id":"abc","message":"Task complete","title":"Claude Code"}' \
+  | claudewatch notify '%42'
+```
+
+### 5. Query active sessions
 
 ```sh
 curl http://127.0.0.1:3456/status
@@ -78,6 +85,7 @@ Claude Code pipes hook JSON to stdin automatically.
 |--------|-------------------|------------------------------------------|
 | POST   | `/session-add`    | Register a new Claude session            |
 | POST   | `/session-remove` | Deregister a session by session ID       |
+| POST   | `/notify`         | Send a macOS notification for a session  |
 | GET    | `/status`         | Return all active sessions               |
 
 See [docs/Endpoints.md](docs/Endpoints.md) for full request/response schemas and examples.

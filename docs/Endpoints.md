@@ -162,3 +162,68 @@ When no sessions are tracked:
 }
 ```
 
+---
+
+## POST /notify
+
+Send a macOS notification for a Claude session. Optionally resolves tmux context to include a subtitle with the tmux session and window name.
+
+### Request Body
+
+| Field               | Type     | Required | Description                                           |
+|---------------------|----------|----------|-------------------------------------------------------|
+| `session_id`        | `string` | yes      | Unique identifier for the Claude session.             |
+| `message`           | `string` | yes      | Notification body text.                               |
+| `title`             | `string` | yes      | Notification title.                                   |
+| `notification_type` | `string` | no       | Optional classification of the notification.          |
+| `tmux_pane`         | `string` | no       | Tmux pane ID used to resolve session/window context.  |
+
+### Response
+
+| Status           | Body                                        |
+|------------------|---------------------------------------------|
+| `200 OK`         | JSON object with resolved subtitle (if any) |
+| `422 Unprocessable Entity` | Missing or invalid required fields |
+
+#### Response Body Schema
+
+```json
+{
+  "subtitle": "string | null"
+}
+```
+
+| Field      | Type           | Description                                                                 |
+|------------|----------------|-----------------------------------------------------------------------------|
+| `subtitle` | `string\|null` | Resolved tmux context subtitle (e.g. `"main [editor]"`), or null if unavailable. |
+
+### Example Request
+
+```bash
+curl -X POST http://127.0.0.1:3456/notify \
+  -H "Content-Type: application/json" \
+  -d '{
+    "session_id": "abc-123",
+    "message": "Task complete",
+    "title": "Claude Code",
+    "notification_type": "completion",
+    "tmux_pane": "%3"
+  }'
+```
+
+### Example Response
+
+```json
+{
+  "subtitle": "main [editor]"
+}
+```
+
+When no tmux pane is provided or context cannot be resolved:
+
+```json
+{
+  "subtitle": null
+}
+```
+
