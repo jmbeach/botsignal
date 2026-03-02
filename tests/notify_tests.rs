@@ -197,6 +197,40 @@ async fn notify_missing_message_returns_422() {
 }
 
 #[tokio::test]
+async fn notify_accepts_all_known_notification_types() {
+    let base = start_server().await;
+    let client = reqwest::Client::new();
+
+    let known_types = [
+        "permission_prompt",
+        "idle_prompt",
+        "auth_success",
+        "elicitation_dialog",
+    ];
+
+    for notification_type in known_types {
+        let resp = client
+            .post(format!("{base}/notify"))
+            .json(&NotifyRequest {
+                session_id: "abc123".into(),
+                message: format!("Test message for {notification_type}"),
+                title: "Test title".into(),
+                notification_type: Some(notification_type.into()),
+                tmux_pane: None,
+            })
+            .send()
+            .await
+            .unwrap();
+
+        assert_eq!(
+            resp.status(),
+            200,
+            "POST /notify with notification_type={notification_type} should return 200"
+        );
+    }
+}
+
+#[tokio::test]
 async fn notify_missing_title_returns_422() {
     let base = start_server().await;
     let client = reqwest::Client::new();
