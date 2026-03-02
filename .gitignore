@@ -1,11 +1,3 @@
-
-# Dolt database files (added by bd init)
-.dolt/
-*.db
-.beads/dolt-server.activity
-.claude/settings.local.json
-
-
-# Added by cargo
-
-/target
+.beads/dolt-monitor.pid
+.beads/dolt-server.port
+target/
