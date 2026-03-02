@@ -1,3 +1,7 @@
 .beads/dolt-monitor.pid
 .beads/dolt-server.port
 target/
+
+# Dolt database files (added by bd init)
+.dolt/
+*.db
