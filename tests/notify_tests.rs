@@ -1,4 +1,5 @@
 use claudewatch::models::{AppState, NotifyRequest, State};
+use serde::Deserialize;
 use std::sync::{Arc, Mutex};
 
 /// Spin up the daemon on a random port and return the base URL.
@@ -53,4 +54,47 @@ async fn notify_without_tmux_pane_returns_200() {
         .unwrap();
 
     assert_eq!(resp.status(), 200);
+}
+
+/// Response body from POST /notify (expected shape once implemented)
+#[derive(Debug, Deserialize)]
+struct NotifyResponse {
+    subtitle: Option<String>,
+}
+
+#[tokio::test]
+async fn notify_with_tmux_pane_window_name_fails_uses_session_name_only() {
+    let base = start_server().await;
+    let client = reqwest::Client::new();
+
+    // POST /notify with a tmux pane; the implementation should resolve tmux context
+    // on-demand. When the window name lookup fails but session name succeeds,
+    // the subtitle should be the session name only (no brackets).
+    let resp = client
+        .post(format!("{base}/notify"))
+        .json(&NotifyRequest {
+            session_id: "abc123".into(),
+            message: "Claude needs your permission".into(),
+            title: "Permission needed".into(),
+            notification_type: Some("permission_prompt".into()),
+            tmux_pane: Some("%42".into()),
+        })
+        .send()
+        .await
+        .unwrap();
+
+    assert_eq!(resp.status(), 200);
+
+    let body: NotifyResponse = resp.json().await.unwrap();
+    // When window name resolution fails, subtitle should be session name only
+    // (no square brackets wrapping a window name).
+    let subtitle = body.subtitle.expect("response should include a subtitle");
+    assert!(
+        !subtitle.contains('['),
+        "subtitle should not contain brackets when window name fails, got: {subtitle}"
+    );
+    assert!(
+        !subtitle.is_empty(),
+        "subtitle should contain the session name"
+    );
 }
