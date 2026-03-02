@@ -34,3 +34,22 @@ pub async fn status(State(state): State<AppState>) -> Json<StatusResponse> {
     let claudes: Vec<Session> = s.sessions.values().cloned().collect();
     Json(StatusResponse { claudes })
 }
+
+/// Response body for POST /notify
+#[derive(Debug, Clone, serde::Serialize)]
+pub struct NotifyResponse {
+    pub subtitle: Option<String>,
+}
+
+pub async fn notify(Json(req): Json<NotifyRequest>) -> Json<NotifyResponse> {
+    let subtitle = req.tmux_pane.as_deref().and_then(|pane_id| {
+        let ctx = crate::tmux::resolve_tmux_context(pane_id)?;
+        if ctx.window_name.is_empty() {
+            Some(ctx.session_name)
+        } else {
+            Some(format!("{} [{}]", ctx.session_name, ctx.window_name))
+        }
+    });
+
+    Json(NotifyResponse { subtitle })
+}
