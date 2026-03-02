@@ -231,6 +231,31 @@ async fn notify_accepts_all_known_notification_types() {
 }
 
 #[tokio::test]
+async fn notify_accepts_unknown_notification_type_forward_compatible() {
+    let base = start_server().await;
+    let client = reqwest::Client::new();
+
+    let resp = client
+        .post(format!("{base}/notify"))
+        .json(&NotifyRequest {
+            session_id: "abc123".into(),
+            message: "Test message for future event".into(),
+            title: "Future event".into(),
+            notification_type: Some("future_event".into()),
+            tmux_pane: None,
+        })
+        .send()
+        .await
+        .unwrap();
+
+    assert_eq!(
+        resp.status(),
+        200,
+        "POST /notify with unknown notification_type='future_event' should return 200 for forward compatibility"
+    );
+}
+
+#[tokio::test]
 async fn notify_missing_title_returns_422() {
     let base = start_server().await;
     let client = reqwest::Client::new();
