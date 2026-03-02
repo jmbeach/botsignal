@@ -352,6 +352,41 @@ async fn cli_notify_without_tmux_pane_forwards_to_daemon() {
 }
 
 // ---------------------------------------------------------------------------
+// Scenario 9: CLI notify fails when daemon not running
+// Run `notify` with CLAUDEWATCH_PORT pointing to a port with nothing
+// listening. Assert non-zero exit code and error on stderr.
+// ---------------------------------------------------------------------------
+#[tokio::test]
+async fn cli_notify_fails_when_daemon_not_running() {
+    let port = find_unused_port();
+
+    let notify_json = serde_json::json!({
+        "session_id": "orphan-notify",
+        "message": "Claude needs your permission to use Bash",
+        "title": "Permission needed",
+        "notification_type": "permission_prompt"
+    })
+    .to_string();
+
+    let output = run_with_stdin(cli_command(&["notify", "%42"], port), &notify_json).await;
+
+    assert!(
+        !output.status.success(),
+        "notify should fail when daemon is not running"
+    );
+
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        stderr.contains("Error")
+            || stderr.contains("error")
+            || stderr.contains("connect")
+            || stderr.contains("panicked"),
+        "stderr should contain connection error, got: {}",
+        stderr
+    );
+}
+
+// ---------------------------------------------------------------------------
 // Scenario 7: Custom port via CLAUDEWATCH_PORT
 // Start a server on a random port. Set CLAUDEWATCH_PORT to that port.
 // The CLI must use the env var to find the server. If it ignores the var
