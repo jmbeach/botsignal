@@ -163,3 +163,51 @@ async fn notify_with_tmux_pane_when_tmux_not_available_proceeds_without_subtitle
         body.subtitle
     );
 }
+
+#[tokio::test]
+async fn notify_missing_session_id_returns_422() {
+    let base = start_server().await;
+    let client = reqwest::Client::new();
+
+    let resp = client
+        .post(format!("{base}/notify"))
+        .header("content-type", "application/json")
+        .body(r#"{"message": "hello", "title": "Hi"}"#)
+        .send()
+        .await
+        .unwrap();
+
+    assert_eq!(resp.status(), 422);
+}
+
+#[tokio::test]
+async fn notify_missing_message_returns_422() {
+    let base = start_server().await;
+    let client = reqwest::Client::new();
+
+    let resp = client
+        .post(format!("{base}/notify"))
+        .header("content-type", "application/json")
+        .body(r#"{"session_id": "abc123", "title": "Hi"}"#)
+        .send()
+        .await
+        .unwrap();
+
+    assert_eq!(resp.status(), 422);
+}
+
+#[tokio::test]
+async fn notify_missing_title_returns_422() {
+    let base = start_server().await;
+    let client = reqwest::Client::new();
+
+    let resp = client
+        .post(format!("{base}/notify"))
+        .header("content-type", "application/json")
+        .body(r#"{"session_id": "abc123", "message": "hello"}"#)
+        .send()
+        .await
+        .unwrap();
+
+    assert_eq!(resp.status(), 422);
+}
