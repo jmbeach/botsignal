@@ -132,3 +132,34 @@ async fn notify_resolves_tmux_context_on_demand_from_pane_id() {
         "subtitle should contain session name and window name in brackets, got: {subtitle}"
     );
 }
+
+#[tokio::test]
+async fn notify_with_tmux_pane_when_tmux_not_available_proceeds_without_subtitle() {
+    let base = start_server().await;
+    let client = reqwest::Client::new();
+
+    // POST /notify with a tmux pane, but when tmux is not installed/available
+    // the daemon should still return 200 and send the notification without a subtitle.
+    let resp = client
+        .post(format!("{base}/notify"))
+        .json(&NotifyRequest {
+            session_id: "abc123".into(),
+            message: "Claude needs your permission".into(),
+            title: "Permission needed".into(),
+            notification_type: Some("permission_prompt".into()),
+            tmux_pane: Some("%99".into()),
+        })
+        .send()
+        .await
+        .unwrap();
+
+    assert_eq!(resp.status(), 200);
+
+    let body: NotifyResponse = resp.json().await.unwrap();
+    // When tmux is not available, subtitle should be None even though tmux_pane was provided.
+    assert!(
+        body.subtitle.is_none(),
+        "subtitle should be None when tmux is not available, got: {:?}",
+        body.subtitle
+    );
+}
