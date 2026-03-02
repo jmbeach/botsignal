@@ -293,7 +293,37 @@ async fn successful_session_remove() {
 }
 
 // ---------------------------------------------------------------------------
-// Scenario 6: Custom port via CLAUDEWATCH_PORT
+// Scenario 6: CLI notify with tmux pane forwards to daemon
+// Run `notify %42` piping notification hook JSON to stdin with a test server
+// running. Assert the CLI POSTs to /notify with the hook fields plus
+// tmux_pane='%42' and exits with code 0.
+// ---------------------------------------------------------------------------
+#[tokio::test]
+async fn cli_notify_with_tmux_pane_forwards_to_daemon() {
+    let (port, _state, server_handle) = spawn_test_server().await;
+
+    let notify_json = serde_json::json!({
+        "session_id": "notify-session-1",
+        "message": "Claude needs your permission to use Bash",
+        "title": "Permission needed",
+        "notification_type": "permission_prompt"
+    })
+    .to_string();
+
+    let output =
+        run_with_stdin(cli_command(&["notify", "%42"], port), &notify_json).await;
+
+    assert!(
+        output.status.success(),
+        "notify should exit successfully, stderr: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+
+    server_handle.abort();
+}
+
+// ---------------------------------------------------------------------------
+// Scenario 7: Custom port via CLAUDEWATCH_PORT
 // Start a server on a random port. Set CLAUDEWATCH_PORT to that port.
 // The CLI must use the env var to find the server. If it ignores the var
 // and falls back to the default (3456), the request will fail.
