@@ -51,5 +51,16 @@ pub async fn notify(Json(req): Json<NotifyRequest>) -> Json<NotifyResponse> {
         }
     });
 
+    // Send macOS notification
+    let bundle = mac_notification_sys::get_bundle_identifier_or_default("Terminal");
+    if mac_notification_sys::set_application(&bundle).is_ok() {
+        let _ = mac_notification_sys::send_notification(
+            &req.title,
+            subtitle.as_deref(),
+            &req.message,
+            None,
+        );
+    }
+
     Json(NotifyResponse { subtitle })
 }
