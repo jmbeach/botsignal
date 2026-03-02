@@ -387,6 +387,37 @@ async fn cli_notify_fails_when_daemon_not_running() {
 }
 
 // ---------------------------------------------------------------------------
+// Scenario 10: CLI notify respects CLAUDEWATCH_PORT
+// Start a test server on a random port. Set CLAUDEWATCH_PORT to that port
+// and run `notify`. Assert the CLI POSTs to the correct port. If the CLI
+// ignores the env var and uses the default (3456), the request will fail.
+// ---------------------------------------------------------------------------
+#[tokio::test]
+async fn cli_notify_respects_claudewatch_port() {
+    let (port, _state, server_handle) = spawn_test_server().await;
+
+    let notify_json = serde_json::json!({
+        "session_id": "port-notify-1",
+        "message": "Task completed successfully",
+        "title": "Done",
+        "notification_type": "task_completed"
+    })
+    .to_string();
+
+    let output =
+        run_with_stdin(cli_command(&["notify", "%55"], port), &notify_json).await;
+
+    assert!(
+        output.status.success(),
+        "notify should succeed when CLAUDEWATCH_PORT={} is set, stderr: {}",
+        port,
+        String::from_utf8_lossy(&output.stderr)
+    );
+
+    server_handle.abort();
+}
+
+// ---------------------------------------------------------------------------
 // Scenario 7: Custom port via CLAUDEWATCH_PORT
 // Start a server on a random port. Set CLAUDEWATCH_PORT to that port.
 // The CLI must use the env var to find the server. If it ignores the var
