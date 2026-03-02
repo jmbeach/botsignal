@@ -33,3 +33,24 @@ async fn notify_with_tmux_pane_returns_200() {
 
     assert_eq!(resp.status(), 200);
 }
+
+#[tokio::test]
+async fn notify_without_tmux_pane_returns_200() {
+    let base = start_server().await;
+    let client = reqwest::Client::new();
+
+    let resp = client
+        .post(format!("{base}/notify"))
+        .json(&NotifyRequest {
+            session_id: "abc123".into(),
+            message: "Task completed successfully".into(),
+            title: "Task complete".into(),
+            notification_type: Some("task_complete".into()),
+            tmux_pane: None,
+        })
+        .send()
+        .await
+        .unwrap();
+
+    assert_eq!(resp.status(), 200);
+}
