@@ -56,6 +56,18 @@ pub struct SessionRemoveRequest {
     pub session_id: String,
 }
 
+/// Request body for POST /notify
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct NotifyRequest {
+    pub session_id: String,
+    pub message: String,
+    pub title: String,
+    #[serde(default)]
+    pub notification_type: Option<String>,
+    #[serde(default)]
+    pub tmux_pane: Option<String>,
+}
+
 /// Response body for GET /status
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct StatusResponse {
