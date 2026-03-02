@@ -98,3 +98,37 @@ async fn notify_with_tmux_pane_window_name_fails_uses_session_name_only() {
         "subtitle should contain the session name"
     );
 }
+
+#[tokio::test]
+async fn notify_resolves_tmux_context_on_demand_from_pane_id() {
+    let base = start_server().await;
+    let client = reqwest::Client::new();
+
+    // POST /notify with a tmux pane; the daemon should resolve the tmux
+    // session name and window name on-demand from the pane ID and return
+    // them in the response subtitle.
+    let resp = client
+        .post(format!("{base}/notify"))
+        .json(&NotifyRequest {
+            session_id: "abc123".into(),
+            message: "Claude needs your permission".into(),
+            title: "Permission needed".into(),
+            notification_type: Some("permission_prompt".into()),
+            tmux_pane: Some("%42".into()),
+        })
+        .send()
+        .await
+        .unwrap();
+
+    assert_eq!(resp.status(), 200);
+
+    let body: NotifyResponse = resp.json().await.unwrap();
+    // When the pane ID is valid and tmux is available, the subtitle should
+    // include the resolved session name and window name in brackets, e.g.
+    // "my-session [my-window]".
+    let subtitle = body.subtitle.expect("response should include a subtitle when tmux_pane is set");
+    assert!(
+        subtitle.contains('[') && subtitle.contains(']'),
+        "subtitle should contain session name and window name in brackets, got: {subtitle}"
+    );
+}
