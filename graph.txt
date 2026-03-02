@@ -1,0 +1,25 @@
+
+📊 Dependency graph for claudewatch-mol-0jpr.1:
+
+  Status: ○ open  ◐ in_progress  ● blocked  ✓ closed  ❄ deferred
+
+  LAYER 0 (ready)                     LAYER 1                             LAYER 2                             LAYER 3                             LAYER 4                             LAYER 5                             LAYER 6                             LAYER 7                             LAYER 8                             LAYER 9                       
+
+  ┌────────────────────────────┐      ┌────────────────────────────┐      ┌────────────────────────────┐      ┌────────────────────────────┐      ┌────────────────────────────┐      ┌────────────────────────────┐      ┌────────────────────────────┐      ┌────────────────────────────┐      ┌────────────────────────────┐      ┌────────────────────────────┐
+  │ ○ plan-and-implement-tdd   │   ╭─▶│ ○ Create Implementation B… │─────▶│ ○ Run the ralph loop for … │─────▶│ ○ Commit any unstaged cha… │─────▶│ ○ Optionally run the ralp… │─────▶│ ○ Make sure tests still p… │─────▶│ ○ Verify the implementati… │─────▶│ ○ Optionally manually ver… │─────▶│ ○ Archive the artifacts w… │─────▶│ ○ Commit (if there's any … │
+  │ claudewatch-mol-0jpr P2    │   │  │ claudewatch-mol-3rab P2    │      │ claudewatch-mol-cqbf P2    │      │ claudewatch-mol-uhby P2    │      │ claudewatch-mol-mmwx P2    │      │ claudewatch-mol-f5hl P2    │      │ claudewatch-mol-exin P2    │      │ claudewatch-mol-rzql P2    │      │ claudewatch-mol-jgmc P2    │      │ claudewatch-mol-n4ri P2    │
+  └────────────────────────────┘   │  └────────────────────────────┘      └────────────────────────────┘      └────────────────────────────┘      └────────────────────────────┘      └────────────────────────────┘      └────────────────────────────┘      └────────────────────────────┘      └────────────────────────────┘      └────────────────────────────┘
+                                   │
+  ┌────────────────────────────┐   │
+  │ ○ tdd-notify-endpoint      │   │
+  │ claudewatch-mol-0jpr.1 P2  │   │
+  └────────────────────────────┘   │
+                                   │
+  ┌────────────────────────────┐   │
+  │ ○ Run the ralph loop to c… │───╯
+  │ claudewatch-mol-v1f9 P2    │
+  └────────────────────────────┘
+
+  Dependencies: 9 blocking relationships
+  Total: 12 issues across 10 layers
+
