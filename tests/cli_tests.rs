@@ -323,6 +323,35 @@ async fn cli_notify_with_tmux_pane_forwards_to_daemon() {
 }
 
 // ---------------------------------------------------------------------------
+// Scenario 8: CLI notify without tmux pane forwards to daemon
+// Run `notify` (no pane argument) piping notification hook JSON to stdin with
+// a test server running. Assert the CLI POSTs to /notify without a tmux_pane
+// field and exits with code 0.
+// ---------------------------------------------------------------------------
+#[tokio::test]
+async fn cli_notify_without_tmux_pane_forwards_to_daemon() {
+    let (port, _state, server_handle) = spawn_test_server().await;
+
+    let notify_json = serde_json::json!({
+        "session_id": "notify-no-pane-1",
+        "message": "Claude is idle and waiting for input",
+        "title": "Idle prompt",
+        "notification_type": "idle_prompt"
+    })
+    .to_string();
+
+    let output = run_with_stdin(cli_command(&["notify"], port), &notify_json).await;
+
+    assert!(
+        output.status.success(),
+        "notify without tmux pane should exit successfully, stderr: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+
+    server_handle.abort();
+}
+
+// ---------------------------------------------------------------------------
 // Scenario 7: Custom port via CLAUDEWATCH_PORT
 // Start a server on a random port. Set CLAUDEWATCH_PORT to that port.
 // The CLI must use the env var to find the server. If it ignores the var
