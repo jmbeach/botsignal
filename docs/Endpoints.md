@@ -166,7 +166,7 @@ When no sessions are tracked:
 
 ## POST /notify
 
-Send a macOS notification for a Claude session. Optionally resolves tmux context to include a subtitle with the tmux session and window name.
+Send a macOS notification for a Claude session. Optionally resolves tmux context to include a subtitle with the tmux session and window name. Also used for Stop hook events -- the CLI detects Stop payloads (via `hook_event_name: "Stop"`) and maps them to a notification with title "Claude finished" and the `last_assistant_message` as the body.
 
 ### Request Body
 
@@ -226,4 +226,5 @@ When no tmux pane is provided or context cannot be resolved:
   "subtitle": null
 }
 ```
+
 

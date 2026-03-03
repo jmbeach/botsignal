@@ -2,6 +2,7 @@ use clap::{Parser, Subcommand};
 use claudewatch::models::*;
 use std::io::Read;
 use std::sync::{Arc, Mutex};
+use tracing_subscriber::EnvFilter;
 
 #[derive(Parser)]
 #[command(name = "claudewatch", about = "Monitor Claude Code sessions")]
@@ -21,7 +22,7 @@ enum Commands {
     },
     /// Deregister a Claude session (reads hook JSON from stdin)
     SessionRemove,
-    /// Send a notification (reads hook JSON from stdin)
+    /// Send a notification (reads hook JSON from stdin; handles both Notification and Stop hooks)
     Notify {
         /// tmux pane ID (e.g. %42)
         tmux_pane: Option<String>,
@@ -31,6 +32,12 @@ enum Commands {
 #[tokio::main]
 async fn main() {
     let cli = Cli::parse();
+
+    tracing_subscriber::fmt()
+        .with_env_filter(
+            EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("info")),
+        )
+        .init();
 
     match cli.command {
         Commands::Start => {
@@ -131,14 +138,45 @@ async fn main() {
                 eprintln!("Error: failed to read from stdin: {}", e);
                 std::process::exit(1);
             }
-            let mut req: NotifyRequest = match serde_json::from_str(&input) {
-                Ok(r) => r,
+            let raw: serde_json::Value = match serde_json::from_str(&input) {
+                Ok(v) => v,
                 Err(e) => {
                     eprintln!("Error: invalid hook JSON: {}", e);
                     std::process::exit(1);
                 }
             };
-            req.tmux_pane = tmux_pane;
+
+            // Detect Stop hook and map fields to a NotifyRequest
+            let is_stop = raw.get("hook_event_name").and_then(|v| v.as_str()) == Some("Stop");
+            let req = if is_stop {
+                let session_id = raw["session_id"].as_str().unwrap_or("unknown").to_string();
+                let last_msg = raw
+                    .get("last_assistant_message")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("Task completed");
+                let message = if last_msg.len() > 200 {
+                    format!("{}...", &last_msg[..197])
+                } else {
+                    last_msg.to_string()
+                };
+                NotifyRequest {
+                    session_id,
+                    title: "Claude finished".to_string(),
+                    message,
+                    notification_type: Some("stop".to_string()),
+                    tmux_pane,
+                }
+            } else {
+                let mut req: NotifyRequest = match serde_json::from_value(raw) {
+                    Ok(r) => r,
+                    Err(e) => {
+                        eprintln!("Error: invalid hook JSON: {}", e);
+                        std::process::exit(1);
+                    }
+                };
+                req.tmux_pane = tmux_pane;
+                req
+            };
 
             let port = claudewatch::get_port();
             let url = format!("http://127.0.0.1:{}/notify", port);

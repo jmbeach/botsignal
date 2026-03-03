@@ -42,6 +42,8 @@ echo '{"session_id":"abc","message":"Task complete","title":"Claude Code"}' \
   | claudewatch notify '%42'
 ```
 
+The `notify` command also handles Stop hook events automatically. When Claude Code pipes a Stop payload (with `hook_event_name: "Stop"`), it sends a "Claude finished" notification using the `last_assistant_message` as the body.
+
 ### 5. Query active sessions
 
 ```sh
@@ -50,7 +52,7 @@ curl http://127.0.0.1:3456/status
 
 ## Wiring Up Claude Code Hooks
 
-Configure your Claude Code hooks (`SessionStart`, `SessionEnd`) to call the CLI subcommands. For example in your Claude Code hooks config:
+Configure your Claude Code hooks (`SessionStart`, `SessionEnd`, `Notification`, `Stop`) to call the CLI subcommands. For example in your Claude Code hooks config:
 
 ```jsonc
 "hooks": {
@@ -73,6 +75,26 @@ Configure your Claude Code hooks (`SessionStart`, `SessionEnd`) to call the CLI 
         }
       ]
     }
+  ],
+  "Notification": [
+    {
+      "hooks": [
+        {
+          "type": "command",
+          "command": "claudewatch notify $TMUX_PANE"
+        }
+      ]
+    }
+  ],
+  "Stop": [
+    {
+      "hooks": [
+        {
+          "type": "command",
+          "command": "claudewatch notify $TMUX_PANE"
+        }
+      ]
+    }
   ]
 }
 ```
@@ -85,7 +107,7 @@ Claude Code pipes hook JSON to stdin automatically.
 |--------|-------------------|------------------------------------------|
 | POST   | `/session-add`    | Register a new Claude session            |
 | POST   | `/session-remove` | Deregister a session by session ID       |
-| POST   | `/notify`         | Send a macOS notification for a session  |
+| POST   | `/notify`         | Send a macOS notification (handles both Notification and Stop hooks) |
 | GET    | `/status`         | Return all active sessions               |
 
 See [docs/Endpoints.md](docs/Endpoints.md) for full request/response schemas and examples.

@@ -4,13 +4,14 @@
 
 Claude Code supports **hooks** -- lifecycle callbacks that fire at specific points during a session. claudewatch relies on these hooks to track active Claude sessions on your machine. By configuring hooks in your Claude Code settings, every session automatically registers and deregisters itself with the claudewatch daemon.
 
-Claude Code supports three hook events relevant to claudewatch:
+Claude Code supports four hook events relevant to claudewatch:
 
 | Hook Event      | When It Fires                                      |
 |-----------------|----------------------------------------------------|
 | `SessionStart`  | When a new Claude Code session begins               |
 | `SessionEnd`    | When a Claude Code session ends                     |
 | `Notification`  | When Claude Code sends a notification (e.g. permission prompt, idle) |
+| `Stop`          | When Claude finishes a response (task completion)   |
 
 ## Prerequisites
 
@@ -58,6 +59,16 @@ Add the following to your `~/.claude/settings.json` file:
           }
         ]
       }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "claudewatch notify $TMUX_PANE"
+          }
+        ]
+      }
     ]
   }
 }
@@ -93,6 +104,20 @@ Valid `notification_type` values:
 | `auth_success`         | Authentication completed successfully            |
 | `elicitation_dialog`   | Claude is presenting an elicitation dialog       |
 
+A typical `Stop` payload looks like:
+
+```json
+{
+  "session_id": "abc123",
+  "transcript_path": "/Users/you/.claude/projects/.../00893aaf-19fa-41d2-8238-13269b9b3ca0.jsonl",
+  "cwd": "/Users/you/code/my-project",
+  "permission_mode": "default",
+  "hook_event_name": "Stop",
+  "stop_hook_active": true,
+  "last_assistant_message": "I've completed the refactoring. Here's a summary..."
+}
+```
+
 A typical `SessionStart` payload looks like:
 
 ```json
@@ -116,6 +141,7 @@ The `$TMUX_PANE` environment variable is set automatically by tmux in every pane
 - **SessionStart** -- `claudewatch session-add $TMUX_PANE` reads the hook JSON from stdin, extracts the `session_id`, `transcript_path`, `cwd`, and `permission_mode`, then POSTs a request to the daemon's `/session-add` endpoint.
 - **SessionEnd** -- `claudewatch session-remove` reads the hook JSON from stdin, extracts the `session_id`, and POSTs to `/session-remove` to deregister the session.
 - **Notification** -- `claudewatch notify $TMUX_PANE` reads the hook JSON from stdin, extracts the `session_id`, `message`, `title`, and `notification_type`, then POSTs to the daemon's `/notify` endpoint to send a macOS notification.
+- **Stop** -- `claudewatch notify $TMUX_PANE` also handles Stop events. When it detects `hook_event_name: "Stop"` in the payload, it constructs a "Claude finished" notification using the `last_assistant_message` as the body and POSTs to `/notify`.
 
 ## Verifying the Setup
 
