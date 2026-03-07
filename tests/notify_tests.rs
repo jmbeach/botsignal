@@ -63,13 +63,12 @@ struct NotifyResponse {
 }
 
 #[tokio::test]
-async fn notify_with_tmux_pane_window_name_fails_uses_session_name_only() {
+async fn notify_with_nonexistent_pane_returns_no_subtitle() {
     let base = start_server().await;
     let client = reqwest::Client::new();
 
-    // POST /notify with a tmux pane; the implementation should resolve tmux context
-    // on-demand. When the window name lookup fails but session name succeeds,
-    // the subtitle should be the session name only (no brackets).
+    // POST /notify with a tmux pane that doesn't exist; the daemon should
+    // resolve to None and return no subtitle.
     let resp = client
         .post(format!("{base}/notify"))
         .json(&NotifyRequest {
@@ -77,7 +76,7 @@ async fn notify_with_tmux_pane_window_name_fails_uses_session_name_only() {
             message: "Claude needs your permission".into(),
             title: "Permission needed".into(),
             notification_type: Some("permission_prompt".into()),
-            tmux_pane: Some("%42".into()),
+            tmux_pane: Some("%99999".into()),
         })
         .send()
         .await
@@ -86,19 +85,11 @@ async fn notify_with_tmux_pane_window_name_fails_uses_session_name_only() {
     assert_eq!(resp.status(), 200);
 
     let body: NotifyResponse = resp.json().await.unwrap();
-    // When tmux is not available or pane doesn't exist, subtitle will be None.
-    // When tmux IS available and window name is empty, subtitle is session name only.
-    if let Some(subtitle) = body.subtitle {
-        assert!(
-            !subtitle.contains('['),
-            "subtitle should not contain brackets when window name fails, got: {subtitle}"
-        );
-        assert!(
-            !subtitle.is_empty(),
-            "subtitle should contain the session name"
-        );
-    }
-    // If subtitle is None, tmux context resolution failed (pane doesn't exist) — that's OK.
+    assert!(
+        body.subtitle.is_none(),
+        "subtitle should be None for nonexistent pane, got: {:?}",
+        body.subtitle
+    );
 }
 
 #[tokio::test]

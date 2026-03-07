@@ -6,8 +6,7 @@ use std::sync::{Arc, Mutex};
 /// Helper: get the path to the built binary.
 /// Uses the same target directory as the test binary itself.
 fn binary_path() -> std::path::PathBuf {
-    let mut path = std::env::current_exe()
-        .expect("failed to get current exe path");
+    let mut path = std::env::current_exe().expect("failed to get current exe path");
     // current_exe is something like target/debug/deps/cli_tests-<hash>
     // we want target/debug/claudewatch
     path.pop(); // remove cli_tests-<hash>
@@ -133,11 +132,7 @@ async fn start_subcommand_begins_listening() {
 
     // Verify something is listening on the port by hitting /status
     let resp = reqwest::get(format!("http://127.0.0.1:{}/status", port)).await;
-    assert!(
-        resp.is_ok(),
-        "daemon should be reachable on port {}",
-        port
-    );
+    assert!(resp.is_ok(), "daemon should be reachable on port {}", port);
 
     // Clean up: kill the child process
     let mut child = child;
@@ -310,8 +305,7 @@ async fn cli_notify_with_tmux_pane_forwards_to_daemon() {
     })
     .to_string();
 
-    let output =
-        run_with_stdin(cli_command(&["notify", "%42"], port), &notify_json).await;
+    let output = run_with_stdin(cli_command(&["notify", "%42"], port), &notify_json).await;
 
     assert!(
         output.status.success(),
@@ -404,8 +398,7 @@ async fn cli_notify_respects_claudewatch_port() {
     })
     .to_string();
 
-    let output =
-        run_with_stdin(cli_command(&["notify", "%55"], port), &notify_json).await;
+    let output = run_with_stdin(cli_command(&["notify", "%55"], port), &notify_json).await;
 
     assert!(
         output.status.success(),

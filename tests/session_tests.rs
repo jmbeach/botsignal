@@ -1,4 +1,6 @@
-use claudewatch::models::{AppState, SessionAddRequest, SessionRemoveRequest, State, StatusResponse};
+use claudewatch::models::{
+    AppState, SessionAddRequest, SessionRemoveRequest, State, StatusResponse,
+};
 use std::sync::{Arc, Mutex};
 
 /// Spin up the daemon on a random port and return the base URL.
@@ -177,7 +179,11 @@ async fn sessions_exist_in_status() {
         .unwrap();
 
     assert_eq!(status.claudes.len(), 3);
-    let mut ids: Vec<String> = status.claudes.iter().map(|s| s.session_id.clone()).collect();
+    let mut ids: Vec<String> = status
+        .claudes
+        .iter()
+        .map(|s| s.session_id.clone())
+        .collect();
     ids.sort();
     assert_eq!(ids, vec!["alpha", "beta", "gamma"]);
 }
@@ -187,11 +193,7 @@ async fn no_active_sessions_returns_empty_claudes() {
     let base = start_server().await;
     let client = reqwest::Client::new();
 
-    let resp = client
-        .get(format!("{base}/status"))
-        .send()
-        .await
-        .unwrap();
+    let resp = client.get(format!("{base}/status")).send().await.unwrap();
 
     assert_eq!(resp.status(), 200);
 

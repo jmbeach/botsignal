@@ -2,7 +2,7 @@ use std::net::TcpListener as StdTcpListener;
 use std::sync::{Arc, Mutex};
 
 use claudewatch::models::{AppState, Session, State, StatusResponse};
-use claudewatch::{build_router, get_port, DEFAULT_PORT};
+use claudewatch::{DEFAULT_PORT, build_router, get_port};
 use tokio::net::TcpListener;
 
 /// Helper: create a fresh AppState with no sessions.
@@ -69,7 +69,10 @@ async fn custom_port_via_environment_variable() {
         std::env::set_var("CLAUDEWATCH_PORT", "0");
     }
     let port = get_port();
-    assert_eq!(port, 0, "get_port() should return 0 when CLAUDEWATCH_PORT=0");
+    assert_eq!(
+        port, 0,
+        "get_port() should return 0 when CLAUDEWATCH_PORT=0"
+    );
     unsafe {
         std::env::remove_var("CLAUDEWATCH_PORT");
     }

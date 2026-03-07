@@ -44,7 +44,12 @@ pub fn resolve_tmux_context(pane_id: &str) -> Option<TmuxContext> {
 /// Returns an empty vec if tmux is not available.
 pub fn scan_tmux_panes() -> Vec<Session> {
     let output = match Command::new("tmux")
-        .args(["list-panes", "-a", "-F", "#{pane_id} #{pane_current_command}"])
+        .args([
+            "list-panes",
+            "-a",
+            "-F",
+            "#{pane_id} #{pane_current_command}",
+        ])
         .output()
     {
         Ok(o) => o,
