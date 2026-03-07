@@ -2,6 +2,6 @@
   "database": "dolt",
   "backend": "dolt",
   "dolt_mode": "server",
-  "dolt_database": "claudewatch"
+  "dolt_database": "claudewatch",
+  "project_id": "5ca479a7-9c54-4d23-9c5f-96e0b88c71d1"
 }
-
