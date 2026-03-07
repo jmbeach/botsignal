@@ -48,9 +48,19 @@ pub struct NotifyResponse {
     pub subtitle: Option<String>,
 }
 
-pub async fn notify(Json(req): Json<NotifyRequest>) -> Json<NotifyResponse> {
+pub async fn notify(
+    State(state): State<AppState>,
+    Json(req): Json<NotifyRequest>,
+) -> Result<Json<NotifyResponse>, StatusCode> {
     info!(session_id = %req.session_id, notification_type = ?req.notification_type, "POST /notify");
     debug!(?req, "notify request details");
+
+    let s = state.lock().unwrap_or_else(|e| e.into_inner());
+    if !s.sessions.contains_key(&req.session_id) {
+        info!(session_id = %req.session_id, "rejected notify for unknown session");
+        return Err(StatusCode::NOT_FOUND);
+    }
+
     let subtitle = req.tmux_pane.as_deref().and_then(|pane_id| {
         let ctx = crate::tmux::resolve_tmux_context(pane_id)?;
         if ctx.window_name.is_empty() {
@@ -60,16 +70,8 @@ pub async fn notify(Json(req): Json<NotifyRequest>) -> Json<NotifyResponse> {
         }
     });
 
-    // Send macOS notification
-    let bundle = mac_notification_sys::get_bundle_identifier_or_default("Terminal");
-    if mac_notification_sys::set_application(&bundle).is_ok() {
-        let _ = mac_notification_sys::send_notification(
-            &req.title,
-            subtitle.as_deref(),
-            &req.message,
-            None,
-        );
-    }
+    s.notifier
+        .send(&req.title, subtitle.as_deref(), &req.message);
 
-    Json(NotifyResponse { subtitle })
+    Ok(Json(NotifyResponse { subtitle }))
 }

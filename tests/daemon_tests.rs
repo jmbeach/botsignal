@@ -1,13 +1,13 @@
 use std::net::TcpListener as StdTcpListener;
 use std::sync::{Arc, Mutex};
 
-use claudewatch::models::{AppState, Session, State, StatusResponse};
+use claudewatch::models::{AppState, NoopNotifier, Session, State, StatusResponse};
 use claudewatch::{DEFAULT_PORT, build_router, get_port};
 use tokio::net::TcpListener;
 
 /// Helper: create a fresh AppState with no sessions.
 fn empty_state() -> AppState {
-    Arc::new(Mutex::new(State::default()))
+    Arc::new(Mutex::new(State::with_notifier(NoopNotifier)))
 }
 
 /// Helper: spawn the axum server on a random available port and return the base URL.

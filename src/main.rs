@@ -21,7 +21,10 @@ enum Commands {
         tmux_pane: Option<String>,
     },
     /// Deregister a Claude session (reads hook JSON from stdin)
-    SessionRemove,
+    SessionRemove {
+        /// tmux pane ID (e.g. %42)
+        tmux_pane: Option<String>,
+    },
     /// Send a notification (reads hook JSON from stdin; handles both Notification and Stop hooks)
     Notify {
         /// tmux pane ID (e.g. %42)
@@ -103,7 +106,7 @@ async fn main() {
                 }
             }
         }
-        Commands::SessionRemove => {
+        Commands::SessionRemove { tmux_pane: _ } => {
             let mut input = String::new();
             if let Err(e) = std::io::stdin().read_to_string(&mut input) {
                 eprintln!("Error: failed to read from stdin: {}", e);

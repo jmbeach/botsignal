@@ -1,10 +1,21 @@
-use claudewatch::models::{AppState, NotifyRequest, State};
+use claudewatch::models::{AppState, NoopNotifier, NotifyRequest, Session, State};
 use serde::Deserialize;
 use std::sync::{Arc, Mutex};
 
-/// Spin up the daemon on a random port and return the base URL.
+/// Spin up the daemon on a random port with a pre-registered "abc123" session.
 async fn start_server() -> String {
-    let state: AppState = Arc::new(Mutex::new(State::default()));
+    let mut state_inner = State::with_notifier(NoopNotifier);
+    state_inner.sessions.insert(
+        "abc123".into(),
+        Session {
+            session_id: "abc123".into(),
+            transcript_path: None,
+            cwd: None,
+            permission_mode: None,
+            tmux_pane: None,
+        },
+    );
+    let state: AppState = Arc::new(Mutex::new(state_inner));
     let app = claudewatch::build_router(state);
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();
@@ -249,6 +260,27 @@ async fn notify_accepts_unknown_notification_type_forward_compatible() {
         200,
         "POST /notify with unknown notification_type='future_event' should return 200 for forward compatibility"
     );
+}
+
+#[tokio::test]
+async fn notify_unknown_session_returns_404() {
+    let base = start_server().await;
+    let client = reqwest::Client::new();
+
+    let resp = client
+        .post(format!("{base}/notify"))
+        .json(&NotifyRequest {
+            session_id: "nonexistent-session".into(),
+            message: "hello".into(),
+            title: "Hi".into(),
+            notification_type: None,
+            tmux_pane: None,
+        })
+        .send()
+        .await
+        .unwrap();
+
+    assert_eq!(resp.status(), 404);
 }
 
 #[tokio::test]
