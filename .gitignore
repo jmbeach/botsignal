@@ -11,3 +11,4 @@ cargo-build.log
 watch.log
 watch-tests.log
 canvas.txt
+.claude/settings.local.json
