@@ -1,27 +1,4 @@
-- [chore] Archive claudewatch-daemon
-- [main] New '/notify' endpoint / 'notify' command
-
-On Notification hook, claudes will be configured to run the claudewatch cli 'notify' command which will post to the /notify endpoint to notify the user of a status update
-
-Claude Code Notification Hook stdin:
-{
-  "session_id": "abc123",
-  "transcript_path": "/Users/.../.claude/projects/.../00893aaf-19fa-41d2-8238-13269b9b3ca0.jsonl",
-  "cwd": "/Users/...",
-  "permission_mode": "default",
-  "hook_event_name": "Notification",
-  "message": "Claude needs your permission to use Bash",
-  "title": "Permission needed",
-  "notification_type": "permission_prompt"
-}
-Notification types (notification_type): permission_prompt, idle_prompt, auth_success, elicitation_dialog
-
-On '/notify', send a notification to the mac notification center.
-We may have to make the daemon a bundled app for this to work.
-
-Notifications should include the TMUX session name and TMUX window name if the Clawed code instance is inside of TMUX.
-
-- Marry up session ID info to process start time info to get pre-existing instances at startup
+- [red] Marry up session ID info to process start time info to get pre-existing instances at startup
 
 A problem with the current design is it relies solely on hooks to stay up to date. If the user started the claude instance prior to starting the server, then existing claude instances won't be known by the server
 
@@ -47,10 +24,15 @@ A problem with the current design is it relies solely on hooks to stay up to dat
   5. Deduplicate (one-to-one)
 
   Processes are sorted newest-first, and each session ID can only be claimed by one process (tracked via a HashSet). This ensures a strict one-to-one PID-to-session mapping.
-- On click, go to terminal window / tmux pane
+
+- [orange] On click, go to terminal window / tmux pane
+
 
 
 ---
+
+- [chore] Make it clear that you don't have to use tmux to use claudewatch
+
 # GBIV.md
 
 Add features above the `---` line. Each feature starts with `- ` and an optional `[color]` tag.
