@@ -54,4 +54,4 @@
 # - github.org
 # - github.repo
 
-sync.branch: "main"
+sync.branch: "beads-sync"
