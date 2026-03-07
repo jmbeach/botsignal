@@ -6,3 +6,5 @@ target/
 .dolt/
 *.db
 cargo-build.log
+watch.log
+watch-tests.log
