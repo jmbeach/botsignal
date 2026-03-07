@@ -1,14 +1,5 @@
-.beads/dolt-monitor.pid
-.beads/dolt-server.port
-.beads/dolt-server.activity
-
 target/
-
-# Dolt database files (added by bd init)
-.dolt/
-*.db
 cargo-build.log
 watch.log
 watch-tests.log
-canvas.txt
 .claude/settings.local.json
