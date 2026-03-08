@@ -55,6 +55,17 @@ async fn main() {
                 }
             }
 
+            // Discover pre-existing Claude sessions via process scanning
+            let discovered = claudewatch::process_discovery::discover_sessions();
+            {
+                let mut s = state.lock().unwrap();
+                for session in discovered {
+                    s.sessions
+                        .entry(session.session_id.clone())
+                        .or_insert(session);
+                }
+            }
+
             let app = claudewatch::build_router(state);
             let port = claudewatch::get_port();
             let addr = format!("127.0.0.1:{}", port);

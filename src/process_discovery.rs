@@ -1,0 +1,316 @@
+use crate::models::Session;
+use std::collections::{HashMap, HashSet};
+use std::fs;
+use std::path::Path;
+use std::time::SystemTime;
+use sysinfo::{ProcessRefreshKind, RefreshKind, System};
+
+#[derive(Debug, Clone)]
+pub struct CandidateSession {
+    pub session_id: String,
+    pub transcript_path: String,
+    pub last_modified: SystemTime,
+}
+
+#[derive(Debug, Clone)]
+pub struct ProcessInfo {
+    pub pid: u32,
+    pub parent_pid: Option<u32>,
+    pub cwd: String,
+    pub start_time: SystemTime,
+}
+
+#[derive(Debug, Clone)]
+pub struct DedupResult {
+    pub pid: u32,
+    pub session_id: Option<String>,
+}
+
+#[derive(Debug, Clone)]
+pub struct SessionFileEntry {
+    pub project_path: String,
+    pub transcript_path: String,
+    pub session_id: String,
+}
+
+pub fn enumerate_claude_processes() -> Vec<ProcessInfo> {
+    let sys = System::new_with_specifics(
+        RefreshKind::nothing().with_processes(ProcessRefreshKind::everything()),
+    );
+    sys.processes()
+        .values()
+        .filter(|p| p.name().to_string_lossy() == "claude")
+        .filter_map(|p| {
+            let pid = p.pid().as_u32();
+            let parent_pid = p.parent().map(|ppid| ppid.as_u32());
+            let cwd = p.cwd()?.to_string_lossy().to_string();
+            let start_time =
+                SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(p.start_time());
+            Some(ProcessInfo {
+                pid,
+                parent_pid,
+                cwd,
+                start_time,
+            })
+        })
+        .collect()
+}
+
+pub fn discover_sessions() -> Vec<Session> {
+    let claude_processes = enumerate_claude_processes();
+    let pane_pid_map = crate::tmux::build_pane_pid_map();
+    discover_sessions_with_processes(claude_processes, &pane_pid_map)
+}
+
+pub fn discover_sessions_with_processes(
+    claude_processes: Vec<ProcessInfo>,
+    pane_pid_map: &HashMap<u32, String>,
+) -> Vec<Session> {
+    if claude_processes.is_empty() {
+        return Vec::new();
+    }
+
+    let home = match std::env::var("HOME") {
+        Ok(h) => h,
+        Err(_) => return Vec::new(),
+    };
+    let projects_dir = Path::new(&home).join(".claude").join("projects");
+    if !projects_dir.exists() {
+        return Vec::new();
+    }
+
+    let session_entries = enumerate_session_files(&projects_dir);
+
+    let project_paths: Vec<String> = session_entries
+        .iter()
+        .map(|e| e.project_path.clone())
+        .collect::<HashSet<_>>()
+        .into_iter()
+        .collect();
+
+    // Collect dir names for encoded path fallback
+    let dir_names: Vec<String> = match fs::read_dir(&projects_dir) {
+        Ok(entries) => entries
+            .filter_map(|e| e.ok())
+            .filter(|e| e.file_type().map(|ft| ft.is_dir()).unwrap_or(false))
+            .filter_map(|e| e.file_name().into_string().ok())
+            .collect(),
+        Err(_) => Vec::new(),
+    };
+
+    let mut candidate_sessions_per_process: Vec<Vec<CandidateSession>> = Vec::new();
+
+    for proc in &claude_processes {
+        let mut candidates = Vec::new();
+
+        // Direct path matching
+        let matched_projects = match_process_to_sessions(&proc.cwd, &project_paths);
+
+        if matched_projects.is_empty() {
+            // Encoded path fallback
+            for dir_name in &dir_names {
+                if match_encoded_path(&proc.cwd, dir_name) {
+                    let entries_for_dir: Vec<&SessionFileEntry> = session_entries
+                        .iter()
+                        .filter(|e| {
+                            let dir_path = projects_dir.join(dir_name);
+                            e.transcript_path
+                                .starts_with(&dir_path.to_string_lossy().as_ref())
+                        })
+                        .collect();
+
+                    for entry in entries_for_dir {
+                        if let Ok(meta) = fs::metadata(&entry.transcript_path) {
+                            if let Ok(modified) = meta.modified() {
+                                candidates.push(CandidateSession {
+                                    session_id: entry.session_id.clone(),
+                                    transcript_path: entry.transcript_path.clone(),
+                                    last_modified: modified,
+                                });
+                            }
+                        }
+                    }
+                }
+            }
+        } else {
+            for project_path in &matched_projects {
+                let entries_for_project: Vec<&SessionFileEntry> = session_entries
+                    .iter()
+                    .filter(|e| &e.project_path == project_path)
+                    .collect();
+
+                for entry in entries_for_project {
+                    if let Ok(meta) = fs::metadata(&entry.transcript_path) {
+                        if let Ok(modified) = meta.modified() {
+                            candidates.push(CandidateSession {
+                                session_id: entry.session_id.clone(),
+                                transcript_path: entry.transcript_path.clone(),
+                                last_modified: modified,
+                            });
+                        }
+                    }
+                }
+            }
+        }
+
+        let filtered = filter_sessions_by_time(&candidates, proc.start_time, 5);
+        candidate_sessions_per_process.push(filtered);
+    }
+
+    let dedup_results = deduplicate_sessions(&claude_processes, &candidate_sessions_per_process);
+
+    dedup_results
+        .into_iter()
+        .filter_map(|r| {
+            let session_id = r.session_id?;
+            let proc = claude_processes.iter().find(|p| p.pid == r.pid)?;
+
+            // Find transcript path from candidates
+            let transcript_path = candidate_sessions_per_process
+                .iter()
+                .flatten()
+                .find(|c| c.session_id == session_id)
+                .map(|c| c.transcript_path.clone());
+
+            let tmux_pane = proc
+                .parent_pid
+                .and_then(|ppid| pane_pid_map.get(&ppid).cloned());
+
+            Some(Session {
+                session_id,
+                cwd: Some(proc.cwd.clone()),
+                transcript_path,
+                tmux_pane,
+                permission_mode: None,
+            })
+        })
+        .collect()
+}
+
+pub fn enumerate_session_files(base_path: &Path) -> Vec<SessionFileEntry> {
+    let mut results = Vec::new();
+
+    let entries = match fs::read_dir(base_path) {
+        Ok(e) => e,
+        Err(_) => return results,
+    };
+
+    for entry in entries.flatten() {
+        if !entry.file_type().map(|ft| ft.is_dir()).unwrap_or(false) {
+            continue;
+        }
+
+        let project_dir = entry.path();
+
+        // Try to read sessions-index.json for project_path
+        let index_path = project_dir.join("sessions-index.json");
+        let project_path = if let Ok(content) = fs::read_to_string(&index_path) {
+            if let Ok(json) = serde_json::from_str::<serde_json::Value>(&content) {
+                json.get("project_path")
+                    .and_then(|v| v.as_str())
+                    .map(|s| s.to_string())
+            } else {
+                None
+            }
+        } else {
+            None
+        };
+
+        let project_path =
+            project_path.unwrap_or_else(|| entry.file_name().to_string_lossy().to_string());
+
+        // List all .jsonl files
+        if let Ok(files) = fs::read_dir(&project_dir) {
+            for file in files.flatten() {
+                let file_name = file.file_name().to_string_lossy().to_string();
+                if file_name.ends_with(".jsonl") {
+                    let session_id = file_name.trim_end_matches(".jsonl").to_string();
+                    results.push(SessionFileEntry {
+                        project_path: project_path.clone(),
+                        transcript_path: file.path().to_string_lossy().to_string(),
+                        session_id,
+                    });
+                }
+            }
+        }
+    }
+
+    results
+}
+
+pub fn match_process_to_sessions(process_cwd: &str, projects: &[String]) -> Vec<String> {
+    projects
+        .iter()
+        .filter(|project_path| {
+            if process_cwd == project_path.as_str() {
+                return true;
+            }
+            // Check if process_cwd is a subdirectory (must have path separator after project_path)
+            if process_cwd.starts_with(project_path.as_str()) {
+                let rest = &process_cwd[project_path.len()..];
+                return rest.starts_with('/');
+            }
+            false
+        })
+        .cloned()
+        .collect()
+}
+
+pub fn encode_path(path: &str) -> String {
+    path.replace('/', "-").replace('_', "-")
+}
+
+pub fn match_encoded_path(cwd: &str, dir_name: &str) -> bool {
+    encode_path(cwd) == dir_name
+}
+
+pub fn filter_sessions_by_time(
+    sessions: &[CandidateSession],
+    process_start: SystemTime,
+    buffer_secs: u64,
+) -> Vec<CandidateSession> {
+    let cutoff = process_start - std::time::Duration::from_secs(buffer_secs);
+    sessions
+        .iter()
+        .filter(|s| s.last_modified > cutoff)
+        .cloned()
+        .collect()
+}
+
+pub fn deduplicate_sessions(
+    processes: &[ProcessInfo],
+    candidate_sessions: &[Vec<CandidateSession>],
+) -> Vec<DedupResult> {
+    // Pair each process with its index (to access candidate_sessions)
+    let mut indexed: Vec<(usize, &ProcessInfo)> = processes.iter().enumerate().collect();
+
+    // Sort newest-first by start_time
+    indexed.sort_by(|a, b| b.1.start_time.cmp(&a.1.start_time));
+
+    let mut claimed: HashSet<String> = HashSet::new();
+    let mut results: Vec<DedupResult> = Vec::with_capacity(processes.len());
+
+    for (idx, proc) in &indexed {
+        let candidates = &candidate_sessions[*idx];
+
+        // Find first unclaimed candidate (sorted by last_modified descending for newest-first)
+        let mut sorted_candidates: Vec<&CandidateSession> = candidates.iter().collect();
+        sorted_candidates.sort_by(|a, b| b.last_modified.cmp(&a.last_modified));
+
+        let matched = sorted_candidates
+            .iter()
+            .find(|c| !claimed.contains(&c.session_id))
+            .map(|c| c.session_id.clone());
+
+        if let Some(ref sid) = matched {
+            claimed.insert(sid.clone());
+        }
+
+        results.push(DedupResult {
+            pid: proc.pid,
+            session_id: matched,
+        });
+    }
+
+    results
+}
