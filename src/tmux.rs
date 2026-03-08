@@ -1,4 +1,5 @@
 use crate::models::Session;
+use std::collections::HashMap;
 use std::process::Command;
 
 /// Resolved tmux context for a pane (session name and optional window name).
@@ -38,6 +39,33 @@ pub fn resolve_tmux_context(pane_id: &str) -> Option<TmuxContext> {
         session_name: session_name.to_string(),
         window_name: window_name.to_string(),
     })
+}
+
+/// Build a map from pane shell PID to pane ID for all tmux panes.
+/// A Claude process whose parent PID matches a pane's shell PID is running in that pane.
+/// Returns an empty map if tmux is not available.
+pub fn build_pane_pid_map() -> HashMap<u32, String> {
+    let output = match Command::new("tmux")
+        .args(["list-panes", "-a", "-F", "#{pane_id} #{pane_pid}"])
+        .output()
+    {
+        Ok(o) => o,
+        Err(_) => return HashMap::new(),
+    };
+
+    if !output.status.success() {
+        return HashMap::new();
+    }
+
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    stdout
+        .lines()
+        .filter_map(|line| {
+            let (pane_id, pid_str) = line.split_once(' ')?;
+            let pid: u32 = pid_str.parse().ok()?;
+            Some((pid, pane_id.to_string()))
+        })
+        .collect()
 }
 
 /// Scan tmux panes for running Claude sessions.

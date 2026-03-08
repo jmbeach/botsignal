@@ -27,6 +27,8 @@ A problem with the current design is it relies solely on hooks to stay up to dat
 
 - [orange] On click, go to terminal window / tmux pane
 
+- Permission mode is always null. Should be able to parse it out of the transcript file
+
 
 
 ---

@@ -1,4 +1,5 @@
 pub mod models;
+pub mod process_discovery;
 pub mod routes;
 pub mod tmux;
 
