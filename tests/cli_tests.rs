@@ -255,6 +255,7 @@ async fn successful_session_remove() {
                 cwd: Some("/tmp".to_string()),
                 permission_mode: None,
                 tmux_pane: Some("%10".to_string()),
+                terminal_app: None,
             },
         );
     }

@@ -1,5 +1,5 @@
 [tasks.watch]
-script = ["RUST_LOG=debug cargo watch --exec fmt --exec 'run start' 2>&1 | tee watch.log"]
+script = ["RUST_LOG=debug cargo watch --exec 'clippy' --exec 'run start' 2>&1 | tee watch.log"]
 
 [tasks.watch-tests]
 script = ["cargo watch --exec test 2>&1 | tee watch-tests.log"]

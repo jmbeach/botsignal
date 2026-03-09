@@ -13,6 +13,7 @@ async fn start_server() -> String {
             cwd: None,
             permission_mode: None,
             tmux_pane: None,
+            terminal_app: None,
         },
     );
     let state: AppState = Arc::new(Mutex::new(state_inner));

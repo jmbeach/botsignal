@@ -3,7 +3,7 @@ use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::Path;
 use std::time::SystemTime;
-use sysinfo::{ProcessRefreshKind, RefreshKind, System};
+use sysinfo::{ProcessRefreshKind, RefreshKind, System, UpdateKind};
 
 #[derive(Debug, Clone)]
 pub struct CandidateSession {
@@ -33,9 +33,47 @@ pub struct SessionFileEntry {
     pub session_id: String,
 }
 
+/// Walk the current process's ancestor chain to find a known terminal emulator.
+/// Returns the canonical app name (for `open -a`) if found, or None.
+pub fn detect_terminal_app() -> Option<String> {
+    const KNOWN_TERMINALS: &[(&str, &str)] = &[
+        ("ghostty", "Ghostty"),
+        ("iterm2", "iTerm2"),
+        ("terminal", "Terminal"),
+        ("alacritty", "Alacritty"),
+        ("kitty", "kitty"),
+        ("wezterm-gui", "WezTerm"),
+        ("wezterm", "WezTerm"),
+        ("hyper", "Hyper"),
+        ("warp", "Warp"),
+    ];
+
+    let sys = System::new_with_specifics(
+        RefreshKind::nothing().with_processes(ProcessRefreshKind::nothing()),
+    );
+
+    let mut pid = sysinfo::get_current_pid().ok()?;
+
+    for _ in 0..20 {
+        let process = sys.process(pid)?;
+        let name = process.name().to_string_lossy().to_lowercase();
+
+        for (pattern, app_name) in KNOWN_TERMINALS {
+            if name == *pattern {
+                return Some(app_name.to_string());
+            }
+        }
+
+        pid = process.parent()?;
+    }
+
+    None
+}
+
 pub fn enumerate_claude_processes() -> Vec<ProcessInfo> {
     let sys = System::new_with_specifics(
-        RefreshKind::nothing().with_processes(ProcessRefreshKind::everything()),
+        RefreshKind::nothing()
+            .with_processes(ProcessRefreshKind::nothing().with_cwd(UpdateKind::Always)),
     );
     sys.processes()
         .values()
@@ -115,19 +153,19 @@ pub fn discover_sessions_with_processes(
                         .filter(|e| {
                             let dir_path = projects_dir.join(dir_name);
                             e.transcript_path
-                                .starts_with(&dir_path.to_string_lossy().as_ref())
+                                .starts_with(dir_path.to_string_lossy().as_ref())
                         })
                         .collect();
 
                     for entry in entries_for_dir {
-                        if let Ok(meta) = fs::metadata(&entry.transcript_path) {
-                            if let Ok(modified) = meta.modified() {
-                                candidates.push(CandidateSession {
-                                    session_id: entry.session_id.clone(),
-                                    transcript_path: entry.transcript_path.clone(),
-                                    last_modified: modified,
-                                });
-                            }
+                        if let Ok(meta) = fs::metadata(&entry.transcript_path)
+                            && let Ok(modified) = meta.modified()
+                        {
+                            candidates.push(CandidateSession {
+                                session_id: entry.session_id.clone(),
+                                transcript_path: entry.transcript_path.clone(),
+                                last_modified: modified,
+                            });
                         }
                     }
                 }
@@ -140,14 +178,14 @@ pub fn discover_sessions_with_processes(
                     .collect();
 
                 for entry in entries_for_project {
-                    if let Ok(meta) = fs::metadata(&entry.transcript_path) {
-                        if let Ok(modified) = meta.modified() {
-                            candidates.push(CandidateSession {
-                                session_id: entry.session_id.clone(),
-                                transcript_path: entry.transcript_path.clone(),
-                                last_modified: modified,
-                            });
-                        }
+                    if let Ok(meta) = fs::metadata(&entry.transcript_path)
+                        && let Ok(modified) = meta.modified()
+                    {
+                        candidates.push(CandidateSession {
+                            session_id: entry.session_id.clone(),
+                            transcript_path: entry.transcript_path.clone(),
+                            last_modified: modified,
+                        });
                     }
                 }
             }
@@ -176,12 +214,19 @@ pub fn discover_sessions_with_processes(
                 .parent_pid
                 .and_then(|ppid| pane_pid_map.get(&ppid).cloned());
 
+            let terminal_app = if tmux_pane.is_some() {
+                Some("tmux".to_string())
+            } else {
+                None
+            };
+
             Some(Session {
                 session_id,
                 cwd: Some(proc.cwd.clone()),
                 transcript_path,
                 tmux_pane,
                 permission_mode: None,
+                terminal_app,
             })
         })
         .collect()
@@ -257,7 +302,7 @@ pub fn match_process_to_sessions(process_cwd: &str, projects: &[String]) -> Vec<
 }
 
 pub fn encode_path(path: &str) -> String {
-    path.replace('/', "-").replace('_', "-")
+    path.replace(['/', '_'], "-")
 }
 
 pub fn match_encoded_path(cwd: &str, dir_name: &str) -> bool {
