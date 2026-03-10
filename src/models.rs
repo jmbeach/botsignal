@@ -10,6 +10,7 @@ pub trait Notifier: Send + Sync + 'static {
         title: &str,
         subtitle: Option<&str>,
         message: &str,
+        session_id: &str,
         pane_id: Option<&str>,
         terminal_app: &str,
     );
@@ -18,6 +19,7 @@ pub trait Notifier: Send + Sync + 'static {
 /// A pending notification awaiting user interaction (click or dismiss).
 /// In production, holds a NotificationHandle from alerter_rs.
 pub struct PendingNotification {
+    pub session_id: String,
     pub pane_id: Option<String>,
     pub terminal_app: String,
     pub handle: Option<NotificationHandle>,
@@ -74,6 +76,7 @@ impl NotificationPoller {
         });
         enforce_pending_limit(&mut pending, Self::MAX_PENDING);
         pending.push_back(PendingNotification {
+            session_id: String::new(),
             pane_id,
             terminal_app,
             handle: None,
@@ -237,18 +240,26 @@ impl Notifier for MacNotifier {
         title: &str,
         subtitle: Option<&str>,
         message: &str,
+        session_id: &str,
         pane_id: Option<&str>,
         terminal_app: &str,
     ) {
+        // Dismiss any existing macOS notification for this session before sending a new one.
+        // This uses alerter's --remove flag to clear the notification from Notification Center.
+        if let Err(e) = alerter_rs::Alerter::remove(session_id) {
+            eprintln!("[claudewatch] Failed to remove old notification for session {}: {:?}", session_id, e);
+        }
+
         let mut alerter = alerter_rs::Alerter::new(message);
         alerter.title(title);
+        alerter.group(session_id);
         if let Some(sub) = subtitle {
             alerter.subtitle(sub);
         }
 
         eprintln!(
-            "[claudewatch] Sending notification: title={:?}, pane={:?}, terminal={:?}",
-            title, pane_id, terminal_app
+            "[claudewatch] Sending notification: title={:?}, pane={:?}, terminal={:?}, group={:?}",
+            title, pane_id, terminal_app, session_id
         );
 
         match alerter.send_async() {
@@ -260,6 +271,7 @@ impl Notifier for MacNotifier {
                 });
                 enforce_pending_limit(&mut list, NotificationPoller::MAX_PENDING);
                 list.push_back(PendingNotification {
+                    session_id: session_id.to_string(),
                     pane_id: pane_id.map(|s| s.to_string()),
                     terminal_app: terminal_app.to_string(),
                     handle: Some(handle),
@@ -282,6 +294,7 @@ impl Notifier for NoopNotifier {
         _title: &str,
         _subtitle: Option<&str>,
         _message: &str,
+        _session_id: &str,
         _pane_id: Option<&str>,
         _terminal_app: &str,
     ) {
@@ -295,6 +308,7 @@ pub struct State {
     pub sessions: HashMap<String, Session>,
     pub notifier: Arc<dyn Notifier>,
     pub terminal_app: String,
+    pub pending_list: PendingList,
 }
 
 impl Default for State {
@@ -312,8 +326,9 @@ impl Default for State {
         poller.spawn_polling_thread();
         Self {
             sessions: HashMap::new(),
-            notifier: Arc::new(MacNotifier::new(pending)),
+            notifier: Arc::new(MacNotifier::new(pending.clone())),
             terminal_app,
+            pending_list: pending,
         }
     }
 }
@@ -324,8 +339,27 @@ impl State {
             sessions: HashMap::new(),
             notifier: Arc::new(notifier),
             terminal_app: "Terminal".to_string(),
+            pending_list: Arc::new(Mutex::new(VecDeque::new())),
         }
     }
+
+    pub fn with_notifier_and_pending(notifier: impl Notifier, pending_list: PendingList) -> Self {
+        Self {
+            sessions: HashMap::new(),
+            notifier: Arc::new(notifier),
+            terminal_app: "Terminal".to_string(),
+            pending_list,
+        }
+    }
+}
+
+/// Remove all pending notifications for a given session_id from the list.
+/// Returns the number of entries removed. Dropping entries with handles
+/// dismisses the associated macOS notifications.
+pub fn remove_pending_for_session(list: &mut VecDeque<PendingNotification>, session_id: &str) -> usize {
+    let before = list.len();
+    list.retain(|n| n.session_id != session_id);
+    before - list.len()
 }
 
 /// A tracked Claude session
