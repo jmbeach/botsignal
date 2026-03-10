@@ -1,0 +1,267 @@
+use std::io::Write;
+use std::sync::{Arc, Mutex};
+
+use claudewatch::models::{AppState, NotifyRequest, Session, State};
+use claudewatch::settings::{get_terminal_app, load_settings};
+
+// ---------------------------------------------------------------------------
+// cla-vcrh: Test settings loading - missing file returns default terminal
+// ---------------------------------------------------------------------------
+
+#[test]
+fn load_settings_missing_file_returns_default() {
+    let path = std::env::temp_dir().join("claudewatch_test_nonexistent_settings.toml");
+    let _ = std::fs::remove_file(&path);
+
+    let settings = load_settings(&path);
+    assert_eq!(
+        settings.terminal, "Terminal",
+        "missing config file should yield default terminal 'Terminal'"
+    );
+}
+
+#[test]
+fn get_terminal_app_returns_default_when_no_config_and_no_env() {
+    let path = std::env::temp_dir().join("claudewatch_test_no_config_no_env.toml");
+    let _ = std::fs::remove_file(&path);
+
+    let app = get_terminal_app(&path, None);
+    assert_eq!(
+        app, "Terminal",
+        "with no config file and no env override, terminal should default to 'Terminal'"
+    );
+}
+
+// ---------------------------------------------------------------------------
+// cla-2f0r: Test settings loading - valid config file returns configured terminal
+// ---------------------------------------------------------------------------
+
+#[test]
+fn load_settings_valid_config_returns_configured_terminal() {
+    let path = std::env::temp_dir().join("claudewatch_test_valid_settings.toml");
+    let mut file = std::fs::File::create(&path).expect("failed to create temp config file");
+    file.write_all(b"terminal = \"Ghostty\"\n")
+        .expect("failed to write config");
+    drop(file);
+
+    let settings = load_settings(&path);
+    assert_eq!(
+        settings.terminal, "Ghostty",
+        "config with terminal = 'Ghostty' should return 'Ghostty'"
+    );
+
+    let _ = std::fs::remove_file(&path);
+}
+
+#[test]
+fn get_terminal_app_reads_from_config_file() {
+    let path = std::env::temp_dir().join("claudewatch_test_get_terminal_from_config.toml");
+    let mut file = std::fs::File::create(&path).expect("failed to create temp config file");
+    file.write_all(b"terminal = \"Ghostty\"\n")
+        .expect("failed to write config");
+    drop(file);
+
+    let app = get_terminal_app(&path, None);
+    assert_eq!(
+        app, "Ghostty",
+        "get_terminal_app should return 'Ghostty' from config file"
+    );
+
+    let _ = std::fs::remove_file(&path);
+}
+
+// ---------------------------------------------------------------------------
+// cla-4uvb: Test settings loading - env var overrides config file
+// ---------------------------------------------------------------------------
+
+#[test]
+fn get_terminal_app_env_var_overrides_config_file() {
+    let path = std::env::temp_dir().join("claudewatch_test_env_override.toml");
+    let mut file = std::fs::File::create(&path).expect("failed to create temp config file");
+    file.write_all(b"terminal = \"Ghostty\"\n")
+        .expect("failed to write config");
+    drop(file);
+
+    // Use env_override parameter instead of actual env var (thread-safe)
+    let app = get_terminal_app(&path, Some("iTerm2"));
+    assert_eq!(
+        app, "iTerm2",
+        "env override should take precedence over config file value"
+    );
+
+    let _ = std::fs::remove_file(&path);
+}
+
+// ---------------------------------------------------------------------------
+// cla-9t28: Test settings loading - malformed config file logs warning and
+//           returns default
+// ---------------------------------------------------------------------------
+
+#[test]
+fn load_settings_malformed_config_returns_default() {
+    let path = std::env::temp_dir().join("claudewatch_test_malformed_settings.toml");
+    let mut file = std::fs::File::create(&path).expect("failed to create temp config file");
+    file.write_all(b"this is not valid toml [][[]")
+        .expect("failed to write config");
+    drop(file);
+
+    let settings = load_settings(&path);
+    assert_eq!(
+        settings.terminal, "Terminal",
+        "malformed config file should fall back to default 'Terminal'"
+    );
+
+    let _ = std::fs::remove_file(&path);
+}
+
+#[test]
+fn get_terminal_app_malformed_config_returns_default() {
+    let path = std::env::temp_dir().join("claudewatch_test_malformed_get_terminal.toml");
+    let mut file = std::fs::File::create(&path).expect("failed to create temp config file");
+    file.write_all(b"{{invalid toml}}")
+        .expect("failed to write config");
+    drop(file);
+
+    let app = get_terminal_app(&path, None);
+    assert_eq!(
+        app, "Terminal",
+        "malformed config should fall back to default 'Terminal'"
+    );
+
+    let _ = std::fs::remove_file(&path);
+}
+
+// ---------------------------------------------------------------------------
+// cla-xftf: Test notify route passes pane_id and terminal_app to notifier
+// ---------------------------------------------------------------------------
+
+struct RecordingNotifier {
+    calls: Arc<Mutex<Vec<RecordedCall>>>,
+}
+
+#[derive(Debug, Clone)]
+#[allow(dead_code)]
+struct RecordedCall {
+    title: String,
+    subtitle: Option<String>,
+    message: String,
+    pane_id: Option<String>,
+    terminal_app: String,
+}
+
+impl claudewatch::models::Notifier for RecordingNotifier {
+    fn send(
+        &self,
+        title: &str,
+        subtitle: Option<&str>,
+        message: &str,
+        pane_id: Option<&str>,
+        terminal_app: &str,
+    ) {
+        let mut calls = self.calls.lock().unwrap();
+        calls.push(RecordedCall {
+            title: title.to_string(),
+            subtitle: subtitle.map(|s| s.to_string()),
+            message: message.to_string(),
+            pane_id: pane_id.map(|s| s.to_string()),
+            terminal_app: terminal_app.to_string(),
+        });
+    }
+}
+
+async fn start_recording_server() -> (String, Arc<Mutex<Vec<RecordedCall>>>) {
+    let calls: Arc<Mutex<Vec<RecordedCall>>> = Arc::new(Mutex::new(Vec::new()));
+    let notifier = RecordingNotifier {
+        calls: calls.clone(),
+    };
+
+    let mut state_inner = State::with_notifier(notifier);
+    state_inner.sessions.insert(
+        "abc123".into(),
+        Session {
+            session_id: "abc123".into(),
+            transcript_path: None,
+            cwd: None,
+            permission_mode: None,
+            tmux_pane: None,
+            terminal_app: None,
+        },
+    );
+    let state: AppState = Arc::new(Mutex::new(state_inner));
+    let app = claudewatch::build_router(state);
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    tokio::spawn(async move {
+        axum::serve(listener, app).await.unwrap();
+    });
+    (format!("http://{addr}"), calls)
+}
+
+#[tokio::test]
+async fn notify_passes_pane_id_and_terminal_app_to_notifier() {
+    let (base, calls) = start_recording_server().await;
+    let client = reqwest::Client::new();
+
+    let resp = client
+        .post(format!("{base}/notify"))
+        .json(&NotifyRequest {
+            session_id: "abc123".into(),
+            message: "Claude needs permission".into(),
+            title: "Permission needed".into(),
+            notification_type: Some("permission_prompt".into()),
+            tmux_pane: Some("%42".into()),
+        })
+        .send()
+        .await
+        .unwrap();
+
+    assert_eq!(resp.status(), 200);
+
+    let recorded = calls.lock().unwrap();
+    assert_eq!(recorded.len(), 1, "notifier should have been called once");
+
+    let call = &recorded[0];
+    assert_eq!(
+        call.pane_id.as_deref(),
+        Some("%42"),
+        "notifier should receive the pane_id from the request"
+    );
+    assert!(
+        !call.terminal_app.is_empty(),
+        "notifier should receive a non-empty terminal_app"
+    );
+}
+
+#[tokio::test]
+async fn notify_without_pane_passes_none_pane_id_to_notifier() {
+    let (base, calls) = start_recording_server().await;
+    let client = reqwest::Client::new();
+
+    let resp = client
+        .post(format!("{base}/notify"))
+        .json(&NotifyRequest {
+            session_id: "abc123".into(),
+            message: "Task complete".into(),
+            title: "Done".into(),
+            notification_type: Some("task_complete".into()),
+            tmux_pane: None,
+        })
+        .send()
+        .await
+        .unwrap();
+
+    assert_eq!(resp.status(), 200);
+
+    let recorded = calls.lock().unwrap();
+    assert_eq!(recorded.len(), 1, "notifier should have been called once");
+
+    let call = &recorded[0];
+    assert_eq!(
+        call.pane_id, None,
+        "notifier should receive None pane_id when no tmux_pane in request"
+    );
+    assert_eq!(
+        call.terminal_app, "Terminal",
+        "notifier should default to 'Terminal' when no config is set"
+    );
+}

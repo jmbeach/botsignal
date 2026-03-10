@@ -28,6 +28,7 @@ async fn successful_session_add() {
             cwd: None,
             permission_mode: None,
             tmux_pane: None,
+            terminal_app: None,
         })
         .send()
         .await
@@ -49,6 +50,7 @@ async fn duplicate_session_add_updates_and_returns_200() {
             cwd: Some("/first".into()),
             permission_mode: None,
             tmux_pane: Some("pane-old".into()),
+            terminal_app: None,
         })
         .send()
         .await
@@ -63,6 +65,7 @@ async fn duplicate_session_add_updates_and_returns_200() {
             cwd: Some("/updated".into()),
             permission_mode: None,
             tmux_pane: Some("pane-new".into()),
+            terminal_app: None,
         })
         .send()
         .await
@@ -100,6 +103,7 @@ async fn successful_session_remove() {
             cwd: None,
             permission_mode: None,
             tmux_pane: None,
+            terminal_app: None,
         })
         .send()
         .await
@@ -163,6 +167,7 @@ async fn sessions_exist_in_status() {
                 cwd: None,
                 permission_mode: None,
                 tmux_pane: None,
+                terminal_app: None,
             })
             .send()
             .await
@@ -214,6 +219,7 @@ async fn full_session_payload_all_fields_present() {
             cwd: Some("/home/user/project".into()),
             permission_mode: Some("plan".into()),
             tmux_pane: Some("%3".into()),
+            terminal_app: None,
         })
         .send()
         .await

@@ -5,6 +5,13 @@ use tracing::{debug, info};
 
 use crate::models::*;
 
+fn lock_state(state: &AppState) -> std::sync::MutexGuard<'_, crate::models::State> {
+    state.lock().unwrap_or_else(|e| {
+        eprintln!("[claudewatch] Recovered poisoned mutex in route handler");
+        e.into_inner()
+    })
+}
+
 pub async fn session_add(
     State(state): State<AppState>,
     Json(req): Json<SessionAddRequest>,
@@ -17,8 +24,9 @@ pub async fn session_add(
         cwd: req.cwd,
         permission_mode: req.permission_mode,
         tmux_pane: req.tmux_pane,
+        terminal_app: req.terminal_app,
     };
-    let mut s = state.lock().unwrap_or_else(|e| e.into_inner());
+    let mut s = lock_state(&state);
     s.sessions.insert(req.session_id, session);
     StatusCode::OK
 }
@@ -29,14 +37,14 @@ pub async fn session_remove(
 ) -> StatusCode {
     info!(session_id = %req.session_id, "POST /session-remove");
     debug!(?req, "session-remove request details");
-    let mut s = state.lock().unwrap_or_else(|e| e.into_inner());
+    let mut s = lock_state(&state);
     s.sessions.remove(&req.session_id);
     StatusCode::OK
 }
 
 pub async fn status(State(state): State<AppState>) -> Json<StatusResponse> {
     info!("GET /status");
-    let s = state.lock().unwrap_or_else(|e| e.into_inner());
+    let s = lock_state(&state);
     let claudes: Vec<Session> = s.sessions.values().cloned().collect();
     debug!(session_count = claudes.len(), "status response");
     Json(StatusResponse { claudes })
@@ -55,13 +63,27 @@ pub async fn notify(
     info!(session_id = %req.session_id, notification_type = ?req.notification_type, "POST /notify");
     debug!(?req, "notify request details");
 
-    let s = state.lock().unwrap_or_else(|e| e.into_inner());
-    if !s.sessions.contains_key(&req.session_id) {
-        info!(session_id = %req.session_id, "rejected notify for unknown session");
-        return Err(StatusCode::NOT_FOUND);
-    }
+    // Extract what we need from state, then drop the lock before calling resolve_tmux_context
+    let (terminal_app, pane_for_subtitle) = {
+        let s = lock_state(&state);
+        if !s.sessions.contains_key(&req.session_id) {
+            info!(session_id = %req.session_id, "rejected notify for unknown session");
+            return Err(StatusCode::NOT_FOUND);
+        }
 
-    let subtitle = req.tmux_pane.as_deref().and_then(|pane_id| {
+        let terminal_app = s
+            .sessions
+            .get(&req.session_id)
+            .and_then(|session| session.terminal_app.as_ref())
+            .filter(|app| *app != "tmux") // "tmux" is informational only, not a real app to activate
+            .cloned()
+            .unwrap_or_else(|| s.terminal_app.clone());
+
+        (terminal_app, req.tmux_pane.clone())
+    };
+    // Lock is dropped here — resolve_tmux_context spawns a subprocess and should not hold it
+
+    let subtitle = pane_for_subtitle.as_deref().and_then(|pane_id| {
         let ctx = crate::tmux::resolve_tmux_context(pane_id)?;
         if ctx.window_name.is_empty() {
             Some(ctx.session_name)
@@ -70,8 +92,19 @@ pub async fn notify(
         }
     });
 
-    s.notifier
-        .send(&req.title, subtitle.as_deref(), &req.message);
+    // Clone the Arc<dyn Notifier> so we can call send() without holding the state lock
+    let notifier = {
+        let s = lock_state(&state);
+        s.notifier.clone()
+    };
+
+    notifier.send(
+        &req.title,
+        subtitle.as_deref(),
+        &req.message,
+        req.tmux_pane.as_deref(),
+        &terminal_app,
+    );
 
     Ok(Json(NotifyResponse { subtitle }))
 }

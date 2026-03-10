@@ -10,10 +10,17 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 clap = { version = "4", features = ["derive"] }
 reqwest = { version = "0.12", features = ["blocking", "json"] }
-mac-notification-sys = "0.6"
+alerter_rs = "26.5.1"
+dirs = "6"
+toml = "0.8"
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 sysinfo = "0.33"
+objc2 = "0.5"
+objc2-foundation = { version = "0.2", features = ["NSString", "NSArray"] }
+objc2-app-kit = { version = "0.2", features = ["NSWorkspace", "NSRunningApplication", "libc"] }
+accessibility-sys = "0.2"
+core-foundation = "0.10"
 
 [dev-dependencies]
 reqwest = { version = "0.12", features = ["json"] }

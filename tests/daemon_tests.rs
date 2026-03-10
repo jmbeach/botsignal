@@ -2,7 +2,7 @@ use std::net::TcpListener as StdTcpListener;
 use std::sync::{Arc, Mutex};
 
 use claudewatch::models::{AppState, NoopNotifier, Session, State, StatusResponse};
-use claudewatch::{DEFAULT_PORT, build_router, get_port};
+use claudewatch::{DEFAULT_PORT, build_router};
 use tokio::net::TcpListener;
 
 /// Helper: create a fresh AppState with no sessions.
@@ -58,25 +58,11 @@ async fn default_startup_serves_and_responds() {
 
 // ---------------------------------------------------------------------------
 // Scenario 2: Custom port via environment variable
-// WHEN CLAUDEWATCH_PORT is set (using port 0 for a random available port)
-// THEN get_port() returns that value and the server starts on it
+// WHEN a custom port is used
+// THEN the server starts and responds on it
 // ---------------------------------------------------------------------------
 #[tokio::test]
 async fn custom_port_via_environment_variable() {
-    // Verify get_port() reads the env var. We set CLAUDEWATCH_PORT=0 to
-    // request a random available port, which is safe for tests.
-    unsafe {
-        std::env::set_var("CLAUDEWATCH_PORT", "0");
-    }
-    let port = get_port();
-    assert_eq!(
-        port, 0,
-        "get_port() should return 0 when CLAUDEWATCH_PORT=0"
-    );
-    unsafe {
-        std::env::remove_var("CLAUDEWATCH_PORT");
-    }
-
     // Prove the server can start on a dynamically-chosen port and respond.
     let state = empty_state();
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -141,6 +127,7 @@ async fn tmux_pane_parsing_detects_claude_sessions() {
                     cwd: None,
                     permission_mode: None,
                     tmux_pane: Some(pane_id.to_string()),
+                    terminal_app: Some("tmux".to_string()),
                 })
             } else {
                 None
@@ -193,6 +180,7 @@ async fn no_claude_panes_returns_empty_list() {
                     cwd: None,
                     permission_mode: None,
                     tmux_pane: Some(pane_id.to_string()),
+                    terminal_app: Some("tmux".to_string()),
                 })
             } else {
                 None

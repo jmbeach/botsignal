@@ -66,6 +66,8 @@ async fn main() {
                 }
             }
 
+            claudewatch::tmux::check_accessibility_permissions();
+
             let app = claudewatch::build_router(state);
             let port = claudewatch::get_port();
             let addr = format!("127.0.0.1:{}", port);
@@ -98,12 +100,19 @@ async fn main() {
                 }
             };
 
+            let terminal_app = if tmux_pane.is_some() {
+                Some("tmux".to_string())
+            } else {
+                claudewatch::process_discovery::detect_terminal_app()
+            };
+
             let req = SessionAddRequest {
                 session_id: payload.session_id,
                 transcript_path: payload.transcript_path,
                 cwd: payload.cwd,
                 permission_mode: payload.permission_mode,
                 tmux_pane,
+                terminal_app,
             };
 
             let port = claudewatch::get_port();
@@ -169,7 +178,8 @@ async fn main() {
                     .and_then(|v| v.as_str())
                     .unwrap_or("Task completed");
                 let message = if last_msg.len() > 200 {
-                    format!("{}...", &last_msg[..197])
+                    let truncated: String = last_msg.chars().take(197).collect();
+                    format!("{truncated}...")
                 } else {
                     last_msg.to_string()
                 };

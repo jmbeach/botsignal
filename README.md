@@ -114,14 +114,31 @@ See [docs/Endpoints.md](docs/Endpoints.md) for full request/response schemas and
 
 ## Configuration
 
-| Variable          | Default | Description                  |
-|-------------------|---------|------------------------------|
-| `CLAUDEWATCH_PORT`| `3456`  | Port the daemon listens on   |
+| Variable               | Default     | Description                                      |
+|------------------------|-------------|--------------------------------------------------|
+| `CLAUDEWATCH_PORT`     | `3456`      | Port the daemon listens on                           |
+| `CLAUDEWATCH_TERMINAL` | `Terminal`  | Terminal app to activate when clicking a notification (only needed inside tmux; outside tmux the terminal is auto-detected) |
 
-Example:
+Both settings can also be configured in `~/.config/claudewatch/settings.toml`:
+
+```toml
+terminal = "Ghostty"
+port = 9000
+```
+
+Precedence: environment variable > config file > default.
+
+When you click a claudewatch notification, it will:
+1. Activate your terminal app (bring it to the foreground)
+2. Focus the tmux pane where the Claude session is running (if applicable)
+
+This works with any terminal app — Ghostty, iTerm2, Alacritty, Kitty, WezTerm, Terminal.app, etc.
+
+Examples:
 
 ```sh
 CLAUDEWATCH_PORT=9000 claudewatch start
+CLAUDEWATCH_TERMINAL=Ghostty claudewatch start
 ```
 
 ## Architecture
