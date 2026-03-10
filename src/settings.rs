@@ -74,12 +74,12 @@ pub fn load_settings(path: &Path) -> Settings {
 }
 
 /// Determine the terminal app name with precedence:
-/// 1. Explicit `env_override` (if provided)
+/// 1. `auto_detected` parameter (if provided) — most accurate signal
 /// 2. `CLAUDEWATCH_TERMINAL` environment variable
 /// 3. `terminal` key in the config file at `config_path`
 /// 4. Default: `"Terminal"`
-pub fn get_terminal_app(config_path: &Path, env_override: Option<&str>) -> String {
-    if let Some(val) = env_override
+pub fn get_terminal_app(config_path: &Path, auto_detected: Option<&str>) -> String {
+    if let Some(val) = auto_detected
         && !val.is_empty()
     {
         return val.to_string();
