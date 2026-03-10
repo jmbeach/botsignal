@@ -103,7 +103,11 @@ async fn main() {
             let terminal_app = if tmux_pane.is_some() {
                 Some("tmux".to_string())
             } else {
-                claudewatch::process_discovery::detect_terminal_app()
+                let auto_detected = claudewatch::process_discovery::detect_terminal_app();
+                Some(claudewatch::settings::get_terminal_app(
+                    &claudewatch::settings::config_path(),
+                    auto_detected.as_deref(),
+                ))
             };
 
             let req = SessionAddRequest {

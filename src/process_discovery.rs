@@ -33,41 +33,78 @@ pub struct SessionFileEntry {
     pub session_id: String,
 }
 
-/// Walk the current process's ancestor chain to find a known terminal emulator.
-/// Returns the canonical app name (for `open -a`) if found, or None.
-pub fn detect_terminal_app() -> Option<String> {
-    const KNOWN_TERMINALS: &[(&str, &str)] = &[
-        ("ghostty", "Ghostty"),
-        ("iterm2", "iTerm2"),
-        ("terminal", "Terminal"),
-        ("alacritty", "Alacritty"),
-        ("kitty", "kitty"),
-        ("wezterm-gui", "WezTerm"),
-        ("wezterm", "WezTerm"),
-        ("hyper", "Hyper"),
-        ("warp", "Warp"),
-    ];
+/// Detect the terminal emulator from environment variables.
+/// Checks terminal-specific env vars first, then TERM_PROGRAM.
+/// Returns the canonical app name if found, or None.
+pub fn detect_terminal_from_env() -> Option<String> {
+    // Terminal-specific env vars (highest priority)
+    if std::env::var("GHOSTTY_RESOURCES_DIR").is_ok() {
+        return Some("Ghostty".to_string());
+    }
+    if std::env::var("ALACRITTY_LOG").is_ok() || std::env::var("ALACRITTY_SOCKET").is_ok() {
+        return Some("Alacritty".to_string());
+    }
+    if std::env::var("KITTY_PID").is_ok() || std::env::var("KITTY_WINDOW_ID").is_ok() {
+        return Some("kitty".to_string());
+    }
+    if std::env::var("WEZTERM_EXECUTABLE").is_ok() || std::env::var("WEZTERM_PANE").is_ok() {
+        return Some("WezTerm".to_string());
+    }
 
-    let sys = System::new_with_specifics(
-        RefreshKind::nothing().with_processes(ProcessRefreshKind::nothing()),
-    );
-
-    let mut pid = sysinfo::get_current_pid().ok()?;
-
-    for _ in 0..20 {
-        let process = sys.process(pid)?;
-        let name = process.name().to_string_lossy().to_lowercase();
-
-        for (pattern, app_name) in KNOWN_TERMINALS {
-            if name == *pattern {
-                return Some(app_name.to_string());
-            }
-        }
-
-        pid = process.parent()?;
+    // TERM_PROGRAM fallback
+    if let Ok(term_program) = std::env::var("TERM_PROGRAM") {
+        return match term_program.as_str() {
+            "iTerm.app" => Some("iTerm2".to_string()),
+            "WarpTerminal" => Some("Warp".to_string()),
+            "Hyper" => Some("Hyper".to_string()),
+            "Apple_Terminal" => Some("Terminal".to_string()),
+            "ghostty" => Some("Ghostty".to_string()),
+            "Alacritty" => Some("Alacritty".to_string()),
+            _ => None,
+        };
     }
 
     None
+}
+
+/// Walk the current process's ancestor chain to find a known terminal emulator.
+/// Returns the canonical app name (for `open -a`) if found, or None.
+/// Checks environment variables first, then falls back to process-tree walking.
+pub fn detect_terminal_app() -> Option<String> {
+    detect_terminal_from_env().or_else(|| {
+        const KNOWN_TERMINALS: &[(&str, &str)] = &[
+            ("ghostty", "Ghostty"),
+            ("iterm2", "iTerm2"),
+            ("terminal", "Terminal"),
+            ("alacritty", "Alacritty"),
+            ("kitty", "kitty"),
+            ("wezterm-gui", "WezTerm"),
+            ("wezterm", "WezTerm"),
+            ("hyper", "Hyper"),
+            ("warp", "Warp"),
+        ];
+
+        let sys = System::new_with_specifics(
+            RefreshKind::nothing().with_processes(ProcessRefreshKind::nothing()),
+        );
+
+        let mut pid = sysinfo::get_current_pid().ok()?;
+
+        for _ in 0..20 {
+            let process = sys.process(pid)?;
+            let name = process.name().to_string_lossy().to_lowercase();
+
+            for (pattern, app_name) in KNOWN_TERMINALS {
+                if name == *pattern {
+                    return Some(app_name.to_string());
+                }
+            }
+
+            pid = process.parent()?;
+        }
+
+        None
+    })
 }
 
 pub fn enumerate_claude_processes() -> Vec<ProcessInfo> {
@@ -217,7 +254,7 @@ pub fn discover_sessions_with_processes(
             let terminal_app = if tmux_pane.is_some() {
                 Some("tmux".to_string())
             } else {
-                None
+                detect_terminal_from_env()
             };
 
             Some(Session {
