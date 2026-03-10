@@ -1,33 +1,25 @@
-- [red] Marry up session ID info to process start time info to get pre-existing instances at startup
-
-A problem with the current design is it relies solely on hooks to stay up to date. If the user started the claude instance prior to starting the server, then existing claude instances won't be known by the server
-
-  1. Discover Claude processes
-
-  Use the sysinfo crate to find all running processes named "claude", extracting each process's PID, CWD, and start time.
-
-  2. Enumerate session files
-
-  It scans ~/.claude/projects/ for all JSONL session files and reads sessions-index.json in each project directory to get authoritative project paths.
-
-  3. Match by working directory
-
-  For each process, it tries two path-matching strategies:
-
-  - Direct path match: Compare the process CWD against the project_path from sessions-index.json (exact match or prefix/subdirectory match)
-  - Encoded path fallback: Encode the process CWD (replacing / and _ with -) and compare against the project directory name (e.g. /Users/john/projects/myapp → users-john-projects-myapp)
-
-  4. Apply a temporal constraint
-
-  A session only matches if it was modified after the process started (with a 5-second buffer). This prevents a new Claude instance from being paired with a stale session from the same directory.
-
-  5. Deduplicate (one-to-one)
-
-  Processes are sorted newest-first, and each session ID can only be claimed by one process (tracked via a HashSet). This ensures a strict one-to-one PID-to-session mapping.
-
-- [orange] On click, go to terminal window / tmux pane
-
+- [red] Delete an older notification if a second notification comes in for the same session
+- [orange] Need to detect non-tmux terminal type intelligently
 - Permission mode is always null. Should be able to parse it out of the transcript file
+- I didn't get a notification for this:
+ ☐ Lookup
+
+For looking up the app to activate, should we match by app name against running processes (more flexible, no hardcoded bundle IDs) or maintain a name-to-bundle-ID map (more precise but
+needs updating for new terminals)?
+
+❯ 1. Match by app name (Recommended)
+     Iterate NSRunningApplication.runningApplications and match localizedName. Works for any terminal without maintaining a map.
+  2. Bundle ID map
+     Map known names to bundle IDs (e.g. Ghostty -> com.mitchellh.ghostty). More precise but requires updating for new terminals.
+  3. Type something.
+─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  4. Chat about this
+  5. Skip interview and plan immediately
+
+- Need a way to cleanup stale sessions. If user force quits a terminal for example, we don't get the session remove call
+- Should setup a strategy pattern for determining notification protocol. Want to support users on linux at least
+  Focusing windows would also need its own strategy
+- Authentication. Want to be able to expose the port to the network, but don't want everyone on the network to be able to access.
 
 
 
