@@ -155,6 +155,7 @@ impl claudewatch::models::Notifier for RecordingNotifier {
         title: &str,
         subtitle: Option<&str>,
         message: &str,
+        _session_id: &str,
         pane_id: Option<&str>,
         terminal_app: &str,
     ) {

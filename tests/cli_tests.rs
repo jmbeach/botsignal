@@ -53,12 +53,16 @@ fn hook_json(session_id: &str) -> String {
     .to_string()
 }
 
-/// Find a TCP port that nothing is listening on.
+/// Find a TCP port that nothing is listening on, avoiding the default daemon port.
 fn find_unused_port() -> u16 {
-    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-    let port = listener.local_addr().unwrap().port();
-    drop(listener);
-    port
+    loop {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        drop(listener);
+        if port != claudewatch::DEFAULT_PORT {
+            return port;
+        }
+    }
 }
 
 /// Run a Command with stdin input in a blocking context (safe from within tokio).
@@ -127,12 +131,17 @@ async fn start_subcommand_begins_listening() {
     .await
     .unwrap();
 
-    // Wait for the server to start listening
-    tokio::time::sleep(std::time::Duration::from_secs(2)).await;
-
-    // Verify something is listening on the port by hitting /status
-    let resp = reqwest::get(format!("http://127.0.0.1:{}/status", port)).await;
-    assert!(resp.is_ok(), "daemon should be reachable on port {}", port);
+    // Poll until the server is listening (up to 10 seconds)
+    let url = format!("http://127.0.0.1:{}/status", port);
+    let mut reachable = false;
+    for _ in 0..50 {
+        tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+        if reqwest::get(&url).await.is_ok() {
+            reachable = true;
+            break;
+        }
+    }
+    assert!(reachable, "daemon should be reachable on port {}", port);
 
     // Clean up: kill the child process
     let mut child = child;

@@ -92,16 +92,28 @@ pub async fn notify(
         }
     });
 
-    // Clone the Arc<dyn Notifier> so we can call send() without holding the state lock
-    let notifier = {
+    // Clone the Arc<dyn Notifier> and PendingList so we can work without holding the state lock
+    let (notifier, pending_list) = {
         let s = lock_state(&state);
-        s.notifier.clone()
+        (s.notifier.clone(), s.pending_list.clone())
     };
+
+    // Dedup: dismiss any existing pending notification for this session before sending the new one.
+    // Dropping PendingNotification entries that hold a NotificationHandle will kill the alerter
+    // process, dismissing the macOS notification.
+    {
+        let mut list = pending_list.lock().unwrap_or_else(|e| {
+            eprintln!("[claudewatch] Recovered poisoned mutex in notify dedup");
+            e.into_inner()
+        });
+        remove_pending_for_session(&mut list, &req.session_id);
+    }
 
     notifier.send(
         &req.title,
         subtitle.as_deref(),
         &req.message,
+        &req.session_id,
         req.tmux_pane.as_deref(),
         &terminal_app,
     );

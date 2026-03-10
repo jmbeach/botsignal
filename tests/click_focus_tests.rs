@@ -138,6 +138,7 @@ fn pending_notification_struct_exists_with_fields() {
     use claudewatch::models::PendingNotification;
 
     let pending = PendingNotification {
+        session_id: String::new(),
         pane_id: Some("%42".to_string()),
         terminal_app: "Ghostty".to_string(),
         handle: None,
@@ -227,6 +228,7 @@ fn notifier_send_accepts_pane_id_and_terminal_app() {
         "Permission needed",
         Some("session [window]"),
         "Claude needs your permission",
+        "test-session",
         Some("%42"),
         "Ghostty",
     );
@@ -241,6 +243,7 @@ fn notifier_send_accepts_none_pane_id() {
         "Task complete",
         None,
         "Task completed successfully",
+        "test-session",
         None,
         "Terminal",
     );
@@ -264,6 +267,7 @@ impl claudewatch::models::Notifier for RecordingNotifier {
         title: &str,
         subtitle: Option<&str>,
         message: &str,
+        _session_id: &str,
         pane_id: Option<&str>,
         terminal_app: &str,
     ) {
@@ -286,6 +290,7 @@ fn recording_notifier_captures_pane_id_and_terminal_app() {
         "Permission needed",
         Some("mysession [mywindow]"),
         "Claude needs permission",
+        "test-session",
         Some("%42"),
         "Ghostty",
     );
@@ -460,6 +465,7 @@ async fn notify_filters_tmux_terminal_app_to_default() {
             title: &str,
             subtitle: Option<&str>,
             message: &str,
+            _session_id: &str,
             pane_id: Option<&str>,
             terminal_app: &str,
         ) {
@@ -534,6 +540,7 @@ async fn notify_passes_real_terminal_app_when_not_tmux() {
             title: &str,
             subtitle: Option<&str>,
             message: &str,
+            _session_id: &str,
             pane_id: Option<&str>,
             terminal_app: &str,
         ) {
