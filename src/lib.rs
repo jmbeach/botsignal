@@ -1,5 +1,6 @@
 pub mod models;
 pub mod process_discovery;
+pub mod reaper;
 pub mod routes;
 pub mod settings;
 pub mod tmux;

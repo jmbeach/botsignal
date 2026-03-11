@@ -68,6 +68,8 @@ async fn main() {
 
             claudewatch::tmux::check_accessibility_permissions();
 
+            claudewatch::reaper::spawn_reaper(state.clone());
+
             let app = claudewatch::build_router(state);
             let port = claudewatch::get_port();
             let addr = format!("127.0.0.1:{}", port);
