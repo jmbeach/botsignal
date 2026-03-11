@@ -128,6 +128,7 @@ async fn tmux_pane_parsing_detects_claude_sessions() {
                     permission_mode: None,
                     tmux_pane: Some(pane_id.to_string()),
                     terminal_app: Some("tmux".to_string()),
+                    current_state: None,
                 })
             } else {
                 None
@@ -181,6 +182,7 @@ async fn no_claude_panes_returns_empty_list() {
                     permission_mode: None,
                     tmux_pane: Some(pane_id.to_string()),
                     terminal_app: Some("tmux".to_string()),
+                    current_state: None,
                 })
             } else {
                 None

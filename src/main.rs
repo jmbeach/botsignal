@@ -30,6 +30,11 @@ enum Commands {
         /// tmux pane ID (e.g. %42)
         tmux_pane: Option<String>,
     },
+    /// Set session state to active (reads hook JSON from stdin; for UserPromptSubmit hook)
+    StateActive {
+        /// tmux pane ID (e.g. %42)
+        tmux_pane: Option<String>,
+    },
 }
 
 #[tokio::main]
@@ -152,6 +157,36 @@ async fn main() {
 
             let port = claudewatch::get_port();
             let url = format!("http://127.0.0.1:{}/session-remove", port);
+            let client = reqwest::Client::new();
+            match client.post(&url).json(&req).send().await {
+                Ok(_) => {}
+                Err(e) => {
+                    eprintln!("Error: could not connect to claudewatch daemon: {}", e);
+                    std::process::exit(1);
+                }
+            }
+        }
+        Commands::StateActive { tmux_pane: _ } => {
+            let mut input = String::new();
+            if let Err(e) = std::io::stdin().read_to_string(&mut input) {
+                eprintln!("Error: failed to read from stdin: {}", e);
+                std::process::exit(1);
+            }
+            let payload: HookPayload = match serde_json::from_str(&input) {
+                Ok(p) => p,
+                Err(e) => {
+                    eprintln!("Error: invalid hook JSON: {}", e);
+                    std::process::exit(1);
+                }
+            };
+
+            let req = StateUpdateRequest {
+                session_id: payload.session_id,
+                state: "active".to_string(),
+            };
+
+            let port = claudewatch::get_port();
+            let url = format!("http://127.0.0.1:{}/state-update", port);
             let client = reqwest::Client::new();
             match client.post(&url).json(&req).send().await {
                 Ok(_) => {}

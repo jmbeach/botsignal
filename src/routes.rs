@@ -30,6 +30,7 @@ pub async fn session_add(
         permission_mode,
         tmux_pane: req.tmux_pane,
         terminal_app: req.terminal_app,
+        current_state: Some("active".to_string()),
     };
     let mut s = lock_state(&state);
     s.sessions.insert(req.session_id, session);
@@ -123,5 +124,38 @@ pub async fn notify(
         &terminal_app,
     );
 
+    // Update session state based on notification type
+    {
+        let mut s = lock_state(&state);
+        if let Some(session) = s.sessions.get_mut(&req.session_id) {
+            let new_state = match req.notification_type.as_deref() {
+                Some("stop") => "idle",
+                Some("permission_prompt") => "waiting_for_permission",
+                _ => "waiting_for_user",
+            };
+            session.current_state = Some(new_state.to_string());
+        }
+    }
+
     Ok(Json(NotifyResponse { subtitle }))
+}
+
+const VALID_STATES: &[&str] = &["active", "idle", "waiting_for_user", "waiting_for_permission"];
+
+pub async fn state_update(
+    State(state): State<AppState>,
+    Json(req): Json<StateUpdateRequest>,
+) -> StatusCode {
+    info!(session_id = %req.session_id, state = %req.state, "POST /state-update");
+    if !VALID_STATES.contains(&req.state.as_str()) {
+        return StatusCode::BAD_REQUEST;
+    }
+    let mut s = lock_state(&state);
+    match s.sessions.get_mut(&req.session_id) {
+        Some(session) => {
+            session.current_state = Some(req.state);
+            StatusCode::OK
+        }
+        None => StatusCode::NOT_FOUND,
+    }
 }

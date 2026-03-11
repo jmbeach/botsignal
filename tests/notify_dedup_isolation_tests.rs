@@ -68,6 +68,7 @@ async fn start_server_with_tracking(
                 permission_mode: None,
                 tmux_pane: None,
                 terminal_app: None,
+                current_state: None,
             },
         );
     }

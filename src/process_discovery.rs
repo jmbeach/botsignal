@@ -268,6 +268,7 @@ pub fn discover_sessions_with_processes(
                 tmux_pane,
                 permission_mode,
                 terminal_app,
+                current_state: None,
             })
         })
         .collect()

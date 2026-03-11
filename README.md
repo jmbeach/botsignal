@@ -52,7 +52,7 @@ curl http://127.0.0.1:3456/status
 
 ## Wiring Up Claude Code Hooks
 
-Configure your Claude Code hooks (`SessionStart`, `SessionEnd`, `Notification`, `Stop`) to call the CLI subcommands. For example in your Claude Code hooks config:
+Configure your Claude Code hooks (`SessionStart`, `SessionEnd`, `Notification`, `Stop`, `UserPromptSubmit`) to call the CLI subcommands. For example in your Claude Code hooks config:
 
 ```jsonc
 "hooks": {
@@ -95,6 +95,16 @@ Configure your Claude Code hooks (`SessionStart`, `SessionEnd`, `Notification`, 
         }
       ]
     }
+  ],
+  "UserPromptSubmit": [
+    {
+      "hooks": [
+        {
+          "type": "command",
+          "command": "claudewatch state-active $TMUX_PANE"
+        }
+      ]
+    }
   ]
 }
 ```
@@ -108,6 +118,7 @@ Claude Code pipes hook JSON to stdin automatically.
 | POST   | `/session-add`    | Register a new Claude session            |
 | POST   | `/session-remove` | Deregister a session by session ID       |
 | POST   | `/notify`         | Send a macOS notification (handles both Notification and Stop hooks) |
+| POST   | `/state-update`   | Set session state (`active`, `idle`, etc.) |
 | GET    | `/status`         | Return all active sessions               |
 
 See [docs/Endpoints.md](docs/Endpoints.md) for full request/response schemas and examples.
