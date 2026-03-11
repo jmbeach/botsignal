@@ -1,23 +1,16 @@
-- [red] Delete an older notification if a second notification comes in for the same session
-- [orange] Need to detect non-tmux terminal type intelligently.
-Currently when user is running in a non-tmux terminal, we have no way to detect which terminal they are using. Examples: Ghostty, Alacritty, iTerm2, Terminal, etc.
-Need a cross-platform-compatible way to do this via the claude code hooks.
-- [yellow] Permission mode is always null. Should be able to parse it out of the transcript file
-- [green] Need a way to cleanup stale sessions. If user force quits a terminal for example, we don't get the session remove call
-- [blue] Authentication. Want to be able to expose the port to the network, but don't want everyone on the network to be able to access.
-- [indigo] Add current state field for each session to the '/status' endpoint
-Use hooks to update internal state tracking
-
-
+- [red] Serve a websocket for use with frontends
 - Detect startup state of existing sessions
   At startup should detect from json lines:
   Idle — Last entry is a completed assistant message with stop_reason: "end_turn"
-  Working — Recent user message or assistant message still streaming/executing tools
+  Running — Recent user message or assistant message still streaming/executing tools
   WaitingForInput - Last entry is a PreToolUse hook or AskUserQuestion tool use 
 
 
 - Should setup a strategy pattern for determining notification protocol. Want to support users on linux at least
   Focusing windows would also need its own strategy
+- Switch to cargo-nextest
+- Configurable sound for notifications
+- Disable notifications from teammates by default
 - I didn't get a notification for this. I think I need a PreToolUse for AskUserQuestion
  ☐ Lookup
 
@@ -32,6 +25,7 @@ needs updating for new terminals)?
 ─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
   4. Chat about this
   5. Skip interview and plan immediately
+- Package as plugin to simplify installation
 
 ---
 
