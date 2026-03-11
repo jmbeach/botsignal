@@ -1,6 +1,6 @@
 use alerter_rs::NotificationHandle;
 use serde::{Deserialize, Serialize};
-use std::collections::{HashMap, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::{Arc, Mutex};
 
 /// Trait for sending desktop notifications, mockable in tests.
@@ -306,6 +306,7 @@ pub type AppState = Arc<Mutex<State>>;
 
 pub struct State {
     pub sessions: HashMap<String, Session>,
+    pub stale_candidates: HashSet<String>,
     pub notifier: Arc<dyn Notifier>,
     pub terminal_app: String,
     pub pending_list: PendingList,
@@ -326,6 +327,7 @@ impl Default for State {
         poller.spawn_polling_thread();
         Self {
             sessions: HashMap::new(),
+            stale_candidates: HashSet::new(),
             notifier: Arc::new(MacNotifier::new(pending.clone())),
             terminal_app,
             pending_list: pending,
@@ -337,6 +339,7 @@ impl State {
     pub fn with_notifier(notifier: impl Notifier) -> Self {
         Self {
             sessions: HashMap::new(),
+            stale_candidates: HashSet::new(),
             notifier: Arc::new(notifier),
             terminal_app: "Terminal".to_string(),
             pending_list: Arc::new(Mutex::new(VecDeque::new())),
@@ -346,6 +349,7 @@ impl State {
     pub fn with_notifier_and_pending(notifier: impl Notifier, pending_list: PendingList) -> Self {
         Self {
             sessions: HashMap::new(),
+            stale_candidates: HashSet::new(),
             notifier: Arc::new(notifier),
             terminal_app: "Terminal".to_string(),
             pending_list,
