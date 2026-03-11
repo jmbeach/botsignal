@@ -5,7 +5,7 @@ use claudewatch::process_discovery::{
 use std::time::{Duration, SystemTime};
 
 // ---------------------------------------------------------------------------
-// Encoded-path fallback tests (cla-jlkg)
+// Encoded-path fallback tests
 // ---------------------------------------------------------------------------
 
 #[test]
@@ -54,7 +54,7 @@ fn match_encoded_path_handles_trailing_slash() {
 }
 
 // ---------------------------------------------------------------------------
-// Temporal filtering tests (cla-fa2r)
+// Temporal filtering tests
 // ---------------------------------------------------------------------------
 
 #[test]
@@ -142,7 +142,7 @@ fn filter_sessions_by_time_mixed_recent_and_stale() {
 }
 
 // ---------------------------------------------------------------------------
-// Deduplication tests (cla-ulox)
+// Deduplication tests
 // ---------------------------------------------------------------------------
 
 #[test]

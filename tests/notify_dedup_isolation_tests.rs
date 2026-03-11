@@ -82,7 +82,7 @@ async fn start_server_with_tracking(
     (format!("http://{addr}"), pending)
 }
 
-/// cla-diju: Test that first notification for a session with no existing pending
+/// Test that first notification for a session with no existing pending
 /// works normally — it should be added to the pending list without error.
 #[tokio::test]
 async fn first_notification_for_session_adds_to_pending_list() {
@@ -113,7 +113,7 @@ async fn first_notification_for_session_adds_to_pending_list() {
     );
 }
 
-/// cla-g78v: Test that notification for a different session is unaffected.
+/// Test that notification for a different session is unaffected.
 /// Send notification for session 'abc', then for session 'xyz'. Both should
 /// remain in the pending list — dedup only removes duplicates for the *same* session.
 #[tokio::test]

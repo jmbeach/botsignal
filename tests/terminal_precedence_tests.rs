@@ -10,7 +10,7 @@ use claudewatch::settings::get_terminal_app;
 static ENV_MUTEX: Mutex<()> = Mutex::new(());
 
 // ---------------------------------------------------------------------------
-// cla-gykj: get_terminal_app() returns auto-detected terminal over config
+// get_terminal_app() returns auto-detected terminal over config
 // file value. When auto_detected is Some("Ghostty") and config has
 // terminal="kitty", result should be "Ghostty".
 // ---------------------------------------------------------------------------
@@ -50,7 +50,7 @@ fn get_terminal_app_auto_detected_overrides_config_file() {
 }
 
 // ---------------------------------------------------------------------------
-// cla-ptok: get_terminal_app() falls back to CLAUDEWATCH_TERMINAL when
+// get_terminal_app() falls back to CLAUDEWATCH_TERMINAL when
 // auto_detected is None. Test that when auto_detected is None and
 // CLAUDEWATCH_TERMINAL env var is set, the env var value is returned.
 // ---------------------------------------------------------------------------
@@ -89,7 +89,7 @@ fn get_terminal_app_falls_back_to_env_var_when_auto_detected_is_none() {
 }
 
 // ---------------------------------------------------------------------------
-// cla-4dcd: get_terminal_app() falls back to config file when auto_detected
+// get_terminal_app() falls back to config file when auto_detected
 // is None and CLAUDEWATCH_TERMINAL is not set. Config file has
 // terminal="Ghostty", result should be "Ghostty".
 // ---------------------------------------------------------------------------
@@ -128,7 +128,7 @@ fn get_terminal_app_falls_back_to_config_when_no_auto_detect_and_no_env() {
 }
 
 // ---------------------------------------------------------------------------
-// cla-wutm: discover_sessions_with_processes() sets terminal_app for
+// discover_sessions_with_processes() sets terminal_app for
 // non-tmux sessions using detect_terminal_from_env().
 // ---------------------------------------------------------------------------
 

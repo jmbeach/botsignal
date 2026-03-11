@@ -42,7 +42,7 @@ fn restore_env_vars(saved: Vec<(&'static str, Option<String>)>) {
 }
 
 // ---------------------------------------------------------------------------
-// cla-an2u: detect_terminal_from_env returns Some("iTerm2") when
+// detect_terminal_from_env returns Some("iTerm2") when
 //           TERM_PROGRAM=iTerm.app
 // ---------------------------------------------------------------------------
 
@@ -66,7 +66,7 @@ fn detect_terminal_from_env_iterm() {
 }
 
 // ---------------------------------------------------------------------------
-// cla-p3r6: detect_terminal_from_env returns Some("Terminal") when
+// detect_terminal_from_env returns Some("Terminal") when
 //           TERM_PROGRAM=Apple_Terminal
 // ---------------------------------------------------------------------------
 
@@ -90,7 +90,7 @@ fn detect_terminal_from_env_apple_terminal() {
 }
 
 // ---------------------------------------------------------------------------
-// cla-la2n: detect_terminal_from_env returns Some("Warp") when
+// detect_terminal_from_env returns Some("Warp") when
 //           TERM_PROGRAM=WarpTerminal
 // ---------------------------------------------------------------------------
 

@@ -5,7 +5,7 @@ use std::collections::HashMap;
 use std::fs;
 
 // ---------------------------------------------------------------------------
-// Ticket cla-zgxl: discover_sessions() returns empty Vec when no Claude
+// discover_sessions() returns empty Vec when no Claude
 // processes are running
 // ---------------------------------------------------------------------------
 
@@ -22,7 +22,7 @@ fn discover_sessions_returns_empty_when_no_claude_processes() {
 }
 
 // ---------------------------------------------------------------------------
-// Ticket cla-9ldr: session file enumeration correctly reads
+// session file enumeration correctly reads
 // sessions-index.json and lists JSONL files
 // ---------------------------------------------------------------------------
 
@@ -89,7 +89,7 @@ fn enumerate_session_files_returns_project_path_from_index() {
 }
 
 // ---------------------------------------------------------------------------
-// Ticket cla-2jts: direct path matching works for exact and prefix matches
+// direct path matching works for exact and prefix matches
 // ---------------------------------------------------------------------------
 
 #[test]
@@ -154,7 +154,7 @@ fn match_process_does_not_match_partial_directory_name() {
 }
 
 // ---------------------------------------------------------------------------
-// Ticket cla-f4s2: discover_sessions populates permission_mode from transcript
+// discover_sessions populates permission_mode from transcript
 // ---------------------------------------------------------------------------
 
 #[test]

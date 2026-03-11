@@ -30,7 +30,7 @@ impl CommandRunner for RecordingCommandRunner {
 }
 
 // ---------------------------------------------------------------------------
-// cla-i12a: Test focus_tmux_pane constructs correct tmux commands
+// Test focus_tmux_pane constructs correct tmux commands
 // ---------------------------------------------------------------------------
 
 #[test]
@@ -68,7 +68,7 @@ fn focus_tmux_pane_accepts_different_pane_ids() {
 }
 
 // ---------------------------------------------------------------------------
-// cla-f2dz: Test activate_terminal succeeds and falls back to open for unknown apps
+// Test activate_terminal succeeds and falls back to open for unknown apps
 // ---------------------------------------------------------------------------
 
 #[test]
@@ -119,7 +119,7 @@ fn activate_terminal_native_uses_runner_for_osascript_when_app_is_found() {
 }
 
 // ---------------------------------------------------------------------------
-// cla-hemk: Test NotificationPoller executes focus action on CONTENTCLICKED
+// Test NotificationPoller executes focus action on CONTENTCLICKED
 // ---------------------------------------------------------------------------
 
 #[test]
@@ -173,7 +173,7 @@ fn notification_poller_add_pending_and_simulate_content_clicked() {
 }
 
 // ---------------------------------------------------------------------------
-// cla-padr: Test NotificationPoller ignores dismissed notifications
+// Test NotificationPoller ignores dismissed notifications
 // ---------------------------------------------------------------------------
 
 #[test]
@@ -216,7 +216,7 @@ fn notification_poller_ignores_dismissed_notification_without_pane() {
 }
 
 // ---------------------------------------------------------------------------
-// cla-2fo9: Test Notifier trait accepts pane_id and terminal_app
+// Test Notifier trait accepts pane_id and terminal_app
 // ---------------------------------------------------------------------------
 
 #[test]

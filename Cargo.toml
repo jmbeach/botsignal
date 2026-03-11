@@ -21,6 +21,7 @@ objc2-foundation = { version = "0.2", features = ["NSString", "NSArray"] }
 objc2-app-kit = { version = "0.2", features = ["NSWorkspace", "NSRunningApplication", "libc"] }
 accessibility-sys = "0.2"
 core-foundation = "0.10"
+rand = "0.8"
 
 [dev-dependencies]
 reqwest = { version = "0.12", features = ["json"] }

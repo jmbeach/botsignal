@@ -152,6 +152,44 @@ CLAUDEWATCH_PORT=9000 claudewatch start
 CLAUDEWATCH_TERMINAL=Ghostty claudewatch start
 ```
 
+## Authentication
+
+All API endpoints require a Bearer token. Before starting the daemon for the first time, generate an API key:
+
+```sh
+claudewatch keygen
+```
+
+This writes an `api_key` field to `~/.config/claudewatch/settings.toml` and prints the key to stdout. If you run `claudewatch start` without an existing key, one is generated automatically.
+
+The CLI subcommands (`session-add`, `session-remove`, `notify`, `state-active`) read the key from the config file and include it in requests to the daemon automatically. To query the API directly, pass the key as a Bearer token:
+
+```sh
+curl -H "Authorization: Bearer <your-api-key>" http://127.0.0.1:3456/status
+```
+
+You can also supply the key via the `CLAUDEWATCH_API_KEY` environment variable, which takes precedence over the config file.
+
+### File permissions
+
+Because the API key is stored in plaintext, `settings.toml` must have owner-only permissions (`0600`). The daemon will refuse to start if the file is readable by group or others:
+
+```
+Error: settings file "~/.config/claudewatch/settings.toml" has mode 644,
+but must not be readable by group or others.
+Run: chmod 600 "~/.config/claudewatch/settings.toml"
+```
+
+To fix this:
+
+```sh
+chmod 600 ~/.config/claudewatch/settings.toml
+```
+
+### Key rotation
+
+To rotate your API key, run `claudewatch keygen` again. This replaces the existing key in the config file. Remember to restart the daemon afterward.
+
 ## Architecture
 
 - **Framework:** axum (async, tokio-based)

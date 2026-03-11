@@ -35,6 +35,25 @@ enum Commands {
         /// tmux pane ID (e.g. %42)
         tmux_pane: Option<String>,
     },
+    /// Generate or regenerate an API key (stored as `api_key` in ~/.config/claudewatch/settings.toml)
+    Keygen,
+}
+
+/// Load API key and bind address from settings for CLI subcommands.
+/// Precedence for API key: CLAUDEWATCH_API_KEY env var > config file > auto-generate.
+fn load_client_config() -> (String, String) {
+    let config_path = claudewatch::settings::config_path();
+    let api_key = if let Ok(val) = std::env::var("CLAUDEWATCH_API_KEY") {
+        if !val.is_empty() {
+            val
+        } else {
+            claudewatch::settings::ensure_api_key(&config_path)
+        }
+    } else {
+        claudewatch::settings::ensure_api_key(&config_path)
+    };
+    let bind_addr = claudewatch::settings::get_bind_address(&config_path, None);
+    (api_key, bind_addr)
 }
 
 #[tokio::main]
@@ -75,9 +94,24 @@ async fn main() {
 
             claudewatch::reaper::spawn_reaper(state.clone());
 
-            let app = claudewatch::build_router(state);
+            let config_path = claudewatch::settings::config_path();
+            let had_key = claudewatch::settings::load_settings(&config_path)
+                .api_key
+                .is_some();
+            let api_key = claudewatch::settings::ensure_api_key(&config_path);
+            if !had_key {
+                eprintln!("Generated new API key: {}", api_key);
+            }
+
+            if let Err(msg) = claudewatch::settings::check_config_permissions(&config_path) {
+                eprintln!("Error: {}", msg);
+                std::process::exit(1);
+            }
+
+            let bind_addr = claudewatch::settings::get_bind_address(&config_path, None);
+            let app = claudewatch::build_authenticated_router(state, &api_key);
             let port = claudewatch::get_port();
-            let addr = format!("127.0.0.1:{}", port);
+            let addr = format!("{}:{}", bind_addr, port);
             eprintln!("claudewatch listening on {}", addr);
 
             let listener = match tokio::net::TcpListener::bind(&addr).await {
@@ -94,6 +128,8 @@ async fn main() {
                 .unwrap();
         }
         Commands::SessionAdd { tmux_pane } => {
+            let (api_key, bind_addr) = load_client_config();
+
             let mut input = String::new();
             if let Err(e) = std::io::stdin().read_to_string(&mut input) {
                 eprintln!("Error: failed to read from stdin: {}", e);
@@ -127,9 +163,15 @@ async fn main() {
             };
 
             let port = claudewatch::get_port();
-            let url = format!("http://127.0.0.1:{}/session-add", port);
+            let url = format!("http://{}:{}/session-add", bind_addr, port);
             let client = reqwest::Client::new();
-            match client.post(&url).json(&req).send().await {
+            match client
+                .post(&url)
+                .header("Authorization", format!("Bearer {}", api_key))
+                .json(&req)
+                .send()
+                .await
+            {
                 Ok(_) => {}
                 Err(e) => {
                     eprintln!("Error: could not connect to claudewatch daemon: {}", e);
@@ -138,6 +180,8 @@ async fn main() {
             }
         }
         Commands::SessionRemove { tmux_pane: _ } => {
+            let (api_key, bind_addr) = load_client_config();
+
             let mut input = String::new();
             if let Err(e) = std::io::stdin().read_to_string(&mut input) {
                 eprintln!("Error: failed to read from stdin: {}", e);
@@ -156,9 +200,15 @@ async fn main() {
             };
 
             let port = claudewatch::get_port();
-            let url = format!("http://127.0.0.1:{}/session-remove", port);
+            let url = format!("http://{}:{}/session-remove", bind_addr, port);
             let client = reqwest::Client::new();
-            match client.post(&url).json(&req).send().await {
+            match client
+                .post(&url)
+                .header("Authorization", format!("Bearer {}", api_key))
+                .json(&req)
+                .send()
+                .await
+            {
                 Ok(_) => {}
                 Err(e) => {
                     eprintln!("Error: could not connect to claudewatch daemon: {}", e);
@@ -167,6 +217,8 @@ async fn main() {
             }
         }
         Commands::StateActive { tmux_pane: _ } => {
+            let (api_key, bind_addr) = load_client_config();
+
             let mut input = String::new();
             if let Err(e) = std::io::stdin().read_to_string(&mut input) {
                 eprintln!("Error: failed to read from stdin: {}", e);
@@ -186,9 +238,15 @@ async fn main() {
             };
 
             let port = claudewatch::get_port();
-            let url = format!("http://127.0.0.1:{}/state-update", port);
+            let url = format!("http://{}:{}/state-update", bind_addr, port);
             let client = reqwest::Client::new();
-            match client.post(&url).json(&req).send().await {
+            match client
+                .post(&url)
+                .header("Authorization", format!("Bearer {}", api_key))
+                .json(&req)
+                .send()
+                .await
+            {
                 Ok(_) => {}
                 Err(e) => {
                     eprintln!("Error: could not connect to claudewatch daemon: {}", e);
@@ -197,6 +255,8 @@ async fn main() {
             }
         }
         Commands::Notify { tmux_pane } => {
+            let (api_key, bind_addr) = load_client_config();
+
             let mut input = String::new();
             if let Err(e) = std::io::stdin().read_to_string(&mut input) {
                 eprintln!("Error: failed to read from stdin: {}", e);
@@ -244,15 +304,26 @@ async fn main() {
             };
 
             let port = claudewatch::get_port();
-            let url = format!("http://127.0.0.1:{}/notify", port);
+            let url = format!("http://{}:{}/notify", bind_addr, port);
             let client = reqwest::Client::new();
-            match client.post(&url).json(&req).send().await {
+            match client
+                .post(&url)
+                .header("Authorization", format!("Bearer {}", api_key))
+                .json(&req)
+                .send()
+                .await
+            {
                 Ok(_) => {}
                 Err(e) => {
                     eprintln!("Error: could not connect to claudewatch daemon: {}", e);
                     std::process::exit(1);
                 }
             }
+        }
+        Commands::Keygen => {
+            let config_path = claudewatch::settings::config_path();
+            let key = claudewatch::settings::regenerate_api_key(&config_path);
+            println!("{}", key);
         }
     }
 }

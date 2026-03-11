@@ -15,7 +15,7 @@ async fn start_server() -> String {
     format!("http://{addr}")
 }
 
-/// cla-wo7t: Test that session-add sets current_state to active
+/// Test that session-add sets current_state to active
 #[tokio::test]
 async fn session_add_sets_current_state_to_active() {
     let base = start_server().await;
@@ -54,7 +54,7 @@ async fn session_add_sets_current_state_to_active() {
     );
 }
 
-/// cla-w418: Test that discovered session has null current_state
+/// Test that discovered session has null current_state
 #[tokio::test]
 async fn discovered_session_has_null_current_state() {
     // A session inserted directly into state (as process discovery would do)
@@ -101,7 +101,7 @@ async fn discovered_session_has_null_current_state() {
     );
 }
 
-/// cla-e20z: Test that status response includes current_state field
+/// Test that status response includes current_state field
 #[tokio::test]
 async fn status_response_includes_current_state_field() {
     let base = start_server().await;
@@ -140,7 +140,7 @@ async fn status_response_includes_current_state_field() {
     );
 }
 
-/// cla-f17l: Test that stop notification sets state to idle
+/// Test that stop notification sets state to idle
 #[tokio::test]
 async fn stop_notification_sets_state_to_idle() {
     let base = start_server().await;
