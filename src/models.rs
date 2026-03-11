@@ -301,6 +301,10 @@ impl Notifier for NoopNotifier {
     }
 }
 
+/// Function type for resolving tmux context from a pane ID.
+/// Abstracted so tests can inject a fake instead of calling real tmux commands.
+pub type TmuxResolver = Arc<dyn Fn(&str) -> Option<crate::tmux::TmuxContext> + Send + Sync>;
+
 /// Shared application state
 pub type AppState = Arc<Mutex<State>>;
 
@@ -310,6 +314,7 @@ pub struct State {
     pub notifier: Arc<dyn Notifier>,
     pub terminal_app: String,
     pub pending_list: PendingList,
+    pub tmux_resolver: TmuxResolver,
 }
 
 impl Default for State {
@@ -331,6 +336,7 @@ impl Default for State {
             notifier: Arc::new(MacNotifier::new(pending.clone())),
             terminal_app,
             pending_list: pending,
+            tmux_resolver: Arc::new(crate::tmux::resolve_tmux_context),
         }
     }
 }
@@ -343,6 +349,7 @@ impl State {
             notifier: Arc::new(notifier),
             terminal_app: "Terminal".to_string(),
             pending_list: Arc::new(Mutex::new(VecDeque::new())),
+            tmux_resolver: Arc::new(|_| None),
         }
     }
 
@@ -353,6 +360,7 @@ impl State {
             notifier: Arc::new(notifier),
             terminal_app: "Terminal".to_string(),
             pending_list,
+            tmux_resolver: Arc::new(|_| None),
         }
     }
 }

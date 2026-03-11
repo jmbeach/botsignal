@@ -18,11 +18,16 @@ pub async fn session_add(
 ) -> StatusCode {
     info!(session_id = %req.session_id, "POST /session-add");
     debug!(?req, "session-add request details");
+    let permission_mode = req.permission_mode.or_else(|| {
+        req.transcript_path
+            .as_deref()
+            .and_then(crate::process_discovery::parse_permission_mode)
+    });
     let session = Session {
         session_id: req.session_id.clone(),
         transcript_path: req.transcript_path,
         cwd: req.cwd,
-        permission_mode: req.permission_mode,
+        permission_mode,
         tmux_pane: req.tmux_pane,
         terminal_app: req.terminal_app,
     };
@@ -63,8 +68,8 @@ pub async fn notify(
     info!(session_id = %req.session_id, notification_type = ?req.notification_type, "POST /notify");
     debug!(?req, "notify request details");
 
-    // Extract what we need from state, then drop the lock before calling resolve_tmux_context
-    let (terminal_app, pane_for_subtitle) = {
+    // Extract what we need from state, then drop the lock before calling tmux_resolver
+    let (terminal_app, pane_for_subtitle, tmux_resolver) = {
         let s = lock_state(&state);
         if !s.sessions.contains_key(&req.session_id) {
             info!(session_id = %req.session_id, "rejected notify for unknown session");
@@ -79,12 +84,12 @@ pub async fn notify(
             .cloned()
             .unwrap_or_else(|| s.terminal_app.clone());
 
-        (terminal_app, req.tmux_pane.clone())
+        (terminal_app, req.tmux_pane.clone(), s.tmux_resolver.clone())
     };
-    // Lock is dropped here — resolve_tmux_context spawns a subprocess and should not hold it
+    // Lock is dropped here — tmux_resolver may spawn a subprocess and should not hold it
 
     let subtitle = pane_for_subtitle.as_deref().and_then(|pane_id| {
-        let ctx = crate::tmux::resolve_tmux_context(pane_id)?;
+        let ctx = tmux_resolver(pane_id)?;
         if ctx.window_name.is_empty() {
             Some(ctx.session_name)
         } else {
