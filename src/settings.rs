@@ -1,3 +1,4 @@
+use rand::Rng;
 use serde::Deserialize;
 use std::path::{Path, PathBuf};
 
@@ -31,6 +32,12 @@ pub struct Settings {
     /// The port the daemon listens on.
     #[serde(default)]
     pub port: Option<u16>,
+    /// The API key for authentication.
+    #[serde(default)]
+    pub api_key: Option<String>,
+    /// The bind address for the daemon.
+    #[serde(default)]
+    pub bind: Option<String>,
 }
 
 fn default_terminal() -> String {
@@ -42,8 +49,35 @@ impl Default for Settings {
         Self {
             terminal: default_terminal(),
             port: None,
+            api_key: None,
+            bind: None,
         }
     }
+}
+
+/// Check that the config file is not readable by group or others (Unix only).
+/// Returns `Ok(())` if permissions are acceptable, or `Err` with a message if too permissive.
+#[cfg(unix)]
+pub fn check_config_permissions(path: &Path) -> Result<(), String> {
+    use std::os::unix::fs::PermissionsExt;
+    let metadata = std::fs::metadata(path)
+        .map_err(|e| format!("cannot stat {}: {}", path.display(), e))?;
+    let mode = metadata.permissions().mode() & 0o777;
+    if mode & 0o077 != 0 {
+        Err(format!(
+            "settings file {:?} has mode {:o}, but must not be readable by group or others.\n\
+             Run: chmod 600 {:?}",
+            path, mode, path
+        ))
+    } else {
+        Ok(())
+    }
+}
+
+/// No-op on non-Unix platforms.
+#[cfg(not(unix))]
+pub fn check_config_permissions(_path: &Path) -> Result<(), String> {
+    Ok(())
 }
 
 /// Load settings from a TOML config file at the given path.
@@ -71,6 +105,98 @@ pub fn load_settings(path: &Path) -> Settings {
             Settings::default()
         }
     }
+}
+
+/// Generate a random API key: 32 random bytes encoded as a 64-character lowercase hex string.
+pub fn generate_api_key() -> String {
+    let mut bytes = [0u8; 32];
+    rand::thread_rng().fill(&mut bytes);
+    bytes.iter().map(|b| format!("{:02x}", b)).collect()
+}
+
+/// Ensure an API key exists in the config file at the given path.
+/// If one is already present, return it. Otherwise generate a new one,
+/// write it to the config file, and return it.
+pub fn ensure_api_key(path: &Path) -> String {
+    let settings = load_settings(path);
+    if let Some(key) = settings.api_key {
+        return key;
+    }
+
+    let key = generate_api_key();
+
+    // Read existing content or start fresh
+    let mut content = std::fs::read_to_string(path).unwrap_or_default();
+    if !content.is_empty() && !content.ends_with('\n') {
+        content.push('\n');
+    }
+    content.push_str(&format!("api_key = \"{}\"\n", key));
+
+    if let Some(parent) = path.parent() {
+        let _ = std::fs::create_dir_all(parent);
+    }
+    std::fs::write(path, content).expect("failed to write config file");
+
+    key
+}
+
+/// Always generate a new API key and write it to the config file, replacing any existing key.
+/// Used for key rotation via the `keygen` subcommand.
+pub fn regenerate_api_key(path: &Path) -> String {
+    let key = generate_api_key();
+
+    // Read existing content or start fresh
+    let mut content = std::fs::read_to_string(path).unwrap_or_default();
+
+    // Replace existing api_key line if present, otherwise append
+    if content.contains("api_key") {
+        let mut new_lines: Vec<String> = Vec::new();
+        for line in content.lines() {
+            if line.trim_start().starts_with("api_key") {
+                new_lines.push(format!("api_key = \"{}\"", key));
+            } else {
+                new_lines.push(line.to_string());
+            }
+        }
+        content = new_lines.join("\n");
+        if !content.ends_with('\n') {
+            content.push('\n');
+        }
+    } else {
+        if !content.is_empty() && !content.ends_with('\n') {
+            content.push('\n');
+        }
+        content.push_str(&format!("api_key = \"{}\"\n", key));
+    }
+
+    if let Some(parent) = path.parent() {
+        let _ = std::fs::create_dir_all(parent);
+    }
+    std::fs::write(path, content).expect("failed to write config file");
+
+    key
+}
+
+/// Determine the bind address with precedence:
+/// 1. Explicit `env_override` (if provided)
+/// 2. `CLAUDEWATCH_BIND` environment variable
+/// 3. `bind` key in the config file at `config_path`
+/// 4. Default: `"127.0.0.1"`
+pub fn get_bind_address(config_path: &Path, env_override: Option<&str>) -> String {
+    if let Some(val) = env_override
+        && !val.is_empty()
+    {
+        return val.to_string();
+    }
+
+    if let Ok(val) = std::env::var("CLAUDEWATCH_BIND")
+        && !val.is_empty()
+    {
+        return val;
+    }
+
+    let settings = load_settings(config_path);
+    settings.bind.unwrap_or_else(|| "127.0.0.1".to_string())
 }
 
 /// Determine the terminal app name with precedence:

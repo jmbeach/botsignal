@@ -5,6 +5,15 @@ pub mod routes;
 pub mod settings;
 pub mod tmux;
 
+use std::sync::Arc;
+
+use axum::{
+    extract::Request,
+    http::{header, StatusCode},
+    middleware::{self, Next},
+    response::{IntoResponse, Response},
+    Extension, Json,
+};
 use models::AppState;
 
 /// Default port for the claudewatch daemon
@@ -33,8 +42,8 @@ pub fn get_port() -> u16 {
     s.port.unwrap_or(DEFAULT_PORT)
 }
 
-/// Build the axum router with shared state
-pub fn build_router(state: AppState) -> axum::Router {
+/// Create the route definitions (without state) so both public builders share them.
+fn routes() -> axum::Router<AppState> {
     use axum::routing::{get, post};
 
     axum::Router::new()
@@ -43,5 +52,67 @@ pub fn build_router(state: AppState) -> axum::Router {
         .route("/notify", post(routes::notify))
         .route("/state-update", post(routes::state_update))
         .route("/status", get(routes::status))
+}
+
+/// Build the axum router with shared state
+pub fn build_router(state: AppState) -> axum::Router {
+    routes().with_state(state)
+}
+
+/// Auth middleware: validates Bearer token from Authorization header.
+async fn auth_middleware(
+    Extension(api_key): Extension<Arc<String>>,
+    request: Request,
+    next: Next,
+) -> Response {
+    let auth_header = request.headers().get(header::AUTHORIZATION);
+
+    let auth_value = match auth_header {
+        Some(v) => match v.to_str() {
+            Ok(s) => s.to_string(),
+            Err(_) => {
+                return (
+                    StatusCode::UNAUTHORIZED,
+                    Json(serde_json::json!({"error": "invalid authorization format"})),
+                )
+                    .into_response()
+            }
+        },
+        None => {
+            return (
+                StatusCode::UNAUTHORIZED,
+                Json(serde_json::json!({"error": "missing authorization header"})),
+            )
+                .into_response()
+        }
+    };
+
+    if !auth_value.starts_with("Bearer ") {
+        return (
+            StatusCode::UNAUTHORIZED,
+            Json(serde_json::json!({"error": "invalid authorization format"})),
+        )
+            .into_response();
+    }
+
+    let token = &auth_value[7..];
+    if token != api_key.as_str() {
+        return (
+            StatusCode::UNAUTHORIZED,
+            Json(serde_json::json!({"error": "invalid api key"})),
+        )
+            .into_response();
+    }
+
+    next.run(request).await
+}
+
+/// Build the axum router with auth middleware layer.
+pub fn build_authenticated_router(state: AppState, api_key: impl Into<String>) -> axum::Router {
+    let api_key: Arc<String> = Arc::new(api_key.into());
+
+    routes()
+        .layer(middleware::from_fn(auth_middleware))
+        .layer(Extension(api_key))
         .with_state(state)
 }

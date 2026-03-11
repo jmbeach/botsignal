@@ -75,7 +75,7 @@ fn count_pending_for_session(
         .count()
 }
 
-/// cla-5s3h: Test that second notification for same session replaces the first
+/// Test that second notification for same session replaces the first
 /// in the pending list.
 ///
 /// Sends two POST /notify for the same session_id, then asserts only one
@@ -133,7 +133,7 @@ async fn second_notification_replaces_first_for_same_session() {
     assert_eq!(remaining.len(), 1);
 }
 
-/// cla-cni1: Test that rapid successive notifications leave only the most recent.
+/// Test that rapid successive notifications leave only the most recent.
 ///
 /// Sends 3 POST /notify for the same session_id with different messages,
 /// then asserts only the last one remains pending.

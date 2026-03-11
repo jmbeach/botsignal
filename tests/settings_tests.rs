@@ -5,7 +5,7 @@ use claudewatch::models::{AppState, NotifyRequest, Session, State};
 use claudewatch::settings::{get_terminal_app, load_settings};
 
 // ---------------------------------------------------------------------------
-// cla-vcrh: Test settings loading - missing file returns default terminal
+// Test settings loading - missing file returns default terminal
 // ---------------------------------------------------------------------------
 
 #[test]
@@ -33,7 +33,7 @@ fn get_terminal_app_returns_default_when_no_config_and_no_env() {
 }
 
 // ---------------------------------------------------------------------------
-// cla-2f0r: Test settings loading - valid config file returns configured terminal
+// Test settings loading - valid config file returns configured terminal
 // ---------------------------------------------------------------------------
 
 #[test]
@@ -71,7 +71,7 @@ fn get_terminal_app_reads_from_config_file() {
 }
 
 // ---------------------------------------------------------------------------
-// cla-4uvb: Test settings loading - env var overrides config file
+// Test settings loading - env var overrides config file
 // ---------------------------------------------------------------------------
 
 #[test]
@@ -93,7 +93,7 @@ fn get_terminal_app_env_var_overrides_config_file() {
 }
 
 // ---------------------------------------------------------------------------
-// cla-9t28: Test settings loading - malformed config file logs warning and
+// Test settings loading - malformed config file logs warning and
 //           returns default
 // ---------------------------------------------------------------------------
 
@@ -132,7 +132,7 @@ fn get_terminal_app_malformed_config_returns_default() {
 }
 
 // ---------------------------------------------------------------------------
-// cla-xftf: Test notify route passes pane_id and terminal_app to notifier
+// Test notify route passes pane_id and terminal_app to notifier
 // ---------------------------------------------------------------------------
 
 struct RecordingNotifier {

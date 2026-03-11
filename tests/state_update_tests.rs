@@ -42,7 +42,7 @@ async fn start_server_with_session(session_id: &str) -> String {
 }
 
 // ---------------------------------------------------------------------------
-// cla-vpgu: Test that state-update endpoint updates state and returns 200
+// Test that state-update endpoint updates state and returns 200
 // ---------------------------------------------------------------------------
 
 #[tokio::test]
@@ -113,7 +113,7 @@ async fn state_update_sets_session_state_and_returns_200() {
 }
 
 // ---------------------------------------------------------------------------
-// cla-ibh0: Test that state-update for unknown session returns 404
+// Test that state-update for unknown session returns 404
 // ---------------------------------------------------------------------------
 
 #[tokio::test]
@@ -140,7 +140,7 @@ async fn state_update_for_unknown_session_returns_404() {
 }
 
 // ---------------------------------------------------------------------------
-// cla-f9i6: Test that non-stop notification sets state to waiting_for_user
+// Test that non-stop notification sets state to waiting_for_user
 // ---------------------------------------------------------------------------
 
 #[tokio::test]

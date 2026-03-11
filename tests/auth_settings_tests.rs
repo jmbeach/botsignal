@@ -1,0 +1,218 @@
+use std::io::Write;
+
+use claudewatch::settings::{load_settings, ensure_api_key, get_bind_address};
+#[cfg(unix)]
+use claudewatch::settings::check_config_permissions;
+
+// ---------------------------------------------------------------------------
+// Test Settings struct deserializes api_key and bind fields from TOML
+// ---------------------------------------------------------------------------
+
+#[test]
+fn settings_deserializes_api_key_and_bind_from_toml() {
+    let path = std::env::temp_dir().join("claudewatch_test_auth_settings_deser.toml");
+    let mut file = std::fs::File::create(&path).expect("failed to create temp config file");
+    file.write_all(b"api_key = \"abc123\"\nbind = \"0.0.0.0\"\n")
+        .expect("failed to write config");
+    drop(file);
+
+    let settings = load_settings(&path);
+    assert_eq!(
+        settings.api_key.as_deref(),
+        Some("abc123"),
+        "api_key should be deserialized from TOML"
+    );
+    assert_eq!(
+        settings.bind.as_deref(),
+        Some("0.0.0.0"),
+        "bind should be deserialized from TOML"
+    );
+
+    let _ = std::fs::remove_file(&path);
+}
+
+#[test]
+fn settings_defaults_api_key_and_bind_to_none_when_absent() {
+    let path = std::env::temp_dir().join("claudewatch_test_auth_settings_defaults.toml");
+    let mut file = std::fs::File::create(&path).expect("failed to create temp config file");
+    file.write_all(b"terminal = \"Ghostty\"\n")
+        .expect("failed to write config");
+    drop(file);
+
+    let settings = load_settings(&path);
+    assert!(
+        settings.api_key.is_none(),
+        "api_key should default to None when not in config"
+    );
+    assert!(
+        settings.bind.is_none(),
+        "bind should default to None when not in config"
+    );
+
+    let _ = std::fs::remove_file(&path);
+}
+
+// ---------------------------------------------------------------------------
+// Test ensure_api_key() generates key when missing from config
+// ---------------------------------------------------------------------------
+
+#[test]
+fn ensure_api_key_generates_key_when_missing() {
+    let path = std::env::temp_dir().join("claudewatch_test_ensure_key_missing.toml");
+    let mut file = std::fs::File::create(&path).expect("failed to create temp config file");
+    file.write_all(b"terminal = \"Ghostty\"\n")
+        .expect("failed to write config");
+    drop(file);
+
+    let key = ensure_api_key(&path);
+
+    // Key should be a 64-character hex string
+    assert_eq!(key.len(), 64, "generated key should be 64 characters long");
+    assert!(
+        key.chars().all(|c| c.is_ascii_hexdigit()),
+        "generated key should be a valid hex string"
+    );
+
+    // Key should now be persisted in the file
+    let content = std::fs::read_to_string(&path).expect("failed to read config file");
+    assert!(
+        content.contains(&format!("api_key = \"{}\"", key)),
+        "generated key should be written to config file"
+    );
+
+    let _ = std::fs::remove_file(&path);
+}
+
+#[test]
+fn ensure_api_key_creates_file_when_missing() {
+    let path = std::env::temp_dir().join("claudewatch_test_ensure_key_no_file.toml");
+    let _ = std::fs::remove_file(&path);
+
+    let key = ensure_api_key(&path);
+
+    assert_eq!(key.len(), 64, "generated key should be 64 characters long");
+    assert!(
+        key.chars().all(|c| c.is_ascii_hexdigit()),
+        "generated key should be a valid hex string"
+    );
+    assert!(path.exists(), "config file should be created");
+
+    let _ = std::fs::remove_file(&path);
+}
+
+// ---------------------------------------------------------------------------
+// Test ensure_api_key() returns existing key from config
+// ---------------------------------------------------------------------------
+
+#[test]
+fn ensure_api_key_returns_existing_key() {
+    let path = std::env::temp_dir().join("claudewatch_test_ensure_key_existing.toml");
+    let mut file = std::fs::File::create(&path).expect("failed to create temp config file");
+    file.write_all(b"api_key = \"existing-key-abc123\"\n")
+        .expect("failed to write config");
+    drop(file);
+
+    let key = ensure_api_key(&path);
+    assert_eq!(
+        key, "existing-key-abc123",
+        "ensure_api_key should return the existing key unchanged"
+    );
+
+    let _ = std::fs::remove_file(&path);
+}
+
+// ---------------------------------------------------------------------------
+// Test get_bind_address() follows precedence (env > config > default)
+// ---------------------------------------------------------------------------
+
+#[test]
+fn get_bind_address_returns_default_when_no_config_and_no_env() {
+    let path = std::env::temp_dir().join("claudewatch_test_bind_default.toml");
+    let _ = std::fs::remove_file(&path);
+
+    let addr = get_bind_address(&path, None);
+    assert_eq!(
+        addr, "127.0.0.1",
+        "default bind address should be 127.0.0.1"
+    );
+}
+
+#[test]
+fn get_bind_address_reads_from_config_file() {
+    let path = std::env::temp_dir().join("claudewatch_test_bind_config.toml");
+    let mut file = std::fs::File::create(&path).expect("failed to create temp config file");
+    file.write_all(b"bind = \"0.0.0.0\"\n")
+        .expect("failed to write config");
+    drop(file);
+
+    let addr = get_bind_address(&path, None);
+    assert_eq!(
+        addr, "0.0.0.0",
+        "get_bind_address should read bind from config file"
+    );
+
+    let _ = std::fs::remove_file(&path);
+}
+
+#[test]
+fn get_bind_address_env_override_takes_precedence() {
+    let path = std::env::temp_dir().join("claudewatch_test_bind_env_override.toml");
+    let mut file = std::fs::File::create(&path).expect("failed to create temp config file");
+    file.write_all(b"bind = \"0.0.0.0\"\n")
+        .expect("failed to write config");
+    drop(file);
+
+    let addr = get_bind_address(&path, Some("192.168.1.100"));
+    assert_eq!(
+        addr, "192.168.1.100",
+        "env override should take precedence over config file value"
+    );
+
+    let _ = std::fs::remove_file(&path);
+}
+
+// ---------------------------------------------------------------------------
+// Permission check tests (Unix only)
+// ---------------------------------------------------------------------------
+
+#[cfg(unix)]
+#[test]
+fn check_config_permissions_rejects_group_readable() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let path = std::env::temp_dir().join("claudewatch_test_perms_644.toml");
+    let mut file = std::fs::File::create(&path).expect("failed to create temp config file");
+    file.write_all(b"api_key = \"secret\"\n")
+        .expect("failed to write config");
+    drop(file);
+
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o644))
+        .expect("failed to set permissions");
+
+    let result = check_config_permissions(&path);
+    assert!(result.is_err(), "mode 644 should be rejected");
+    let msg = result.unwrap_err();
+    assert!(msg.contains("chmod 600"), "error should suggest chmod 600");
+
+    let _ = std::fs::remove_file(&path);
+}
+
+#[cfg(unix)]
+#[test]
+fn check_config_permissions_accepts_owner_only() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let path = std::env::temp_dir().join("claudewatch_test_perms_600.toml");
+    let mut file = std::fs::File::create(&path).expect("failed to create temp config file");
+    file.write_all(b"api_key = \"secret\"\n")
+        .expect("failed to write config");
+    drop(file);
+
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600))
+        .expect("failed to set permissions");
+
+    let result = check_config_permissions(&path);
+    assert!(result.is_ok(), "mode 600 should be accepted");
+
+    let _ = std::fs::remove_file(&path);
+}

@@ -39,7 +39,7 @@ fn restore_env_vars(saved: Vec<(&str, Option<String>)>) {
 }
 
 // ---------------------------------------------------------------------------
-// cla-hezr: detect_terminal_from_env returns Some("Ghostty") when
+// detect_terminal_from_env returns Some("Ghostty") when
 // GHOSTTY_RESOURCES_DIR is set
 // ---------------------------------------------------------------------------
 
@@ -61,7 +61,7 @@ fn detect_terminal_from_env_ghostty() {
 }
 
 // ---------------------------------------------------------------------------
-// cla-6gz6: detect_terminal_from_env returns Some("Alacritty") when
+// detect_terminal_from_env returns Some("Alacritty") when
 // ALACRITTY_LOG is set
 // ---------------------------------------------------------------------------
 
@@ -83,7 +83,7 @@ fn detect_terminal_from_env_alacritty() {
 }
 
 // ---------------------------------------------------------------------------
-// cla-0shd: detect_terminal_from_env returns Some("kitty") when
+// detect_terminal_from_env returns Some("kitty") when
 // KITTY_PID is set
 // ---------------------------------------------------------------------------
 
@@ -105,7 +105,7 @@ fn detect_terminal_from_env_kitty() {
 }
 
 // ---------------------------------------------------------------------------
-// cla-2hiq: detect_terminal_from_env returns Some("WezTerm") when
+// detect_terminal_from_env returns Some("WezTerm") when
 // WEZTERM_EXECUTABLE is set
 // ---------------------------------------------------------------------------
 
@@ -127,7 +127,7 @@ fn detect_terminal_from_env_wezterm() {
 }
 
 // ---------------------------------------------------------------------------
-// cla-af2g: detect_terminal_from_env returns None when no terminal env vars
+// detect_terminal_from_env returns None when no terminal env vars
 // are set
 // ---------------------------------------------------------------------------
 

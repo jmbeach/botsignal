@@ -2,7 +2,7 @@ use claudewatch::process_discovery::parse_permission_mode;
 use std::fs;
 
 // ---------------------------------------------------------------------------
-// Ticket cla-vsf2: parse_permission_mode returns the last permissionMode
+// parse_permission_mode returns the last permissionMode
 // value from user-type entries in a JSONL transcript
 // ---------------------------------------------------------------------------
 
@@ -39,7 +39,7 @@ fn parse_permission_mode_returns_last_value() {
 }
 
 // ---------------------------------------------------------------------------
-// Ticket cla-e8z7: parse_permission_mode returns None when no user-type
+// parse_permission_mode returns None when no user-type
 // entries exist in the transcript
 // ---------------------------------------------------------------------------
 
@@ -75,7 +75,7 @@ fn parse_permission_mode_returns_none_for_no_user_entries() {
 }
 
 // ---------------------------------------------------------------------------
-// Ticket cla-fdu0: parse_permission_mode returns None for a nonexistent file
+// parse_permission_mode returns None for a nonexistent file
 // ---------------------------------------------------------------------------
 
 #[test]
@@ -89,7 +89,7 @@ fn parse_permission_mode_returns_none_for_missing_file() {
 }
 
 // ---------------------------------------------------------------------------
-// Ticket cla-85zi: parse_permission_mode skips malformed lines and still
+// parse_permission_mode skips malformed lines and still
 // extracts permissionMode from valid user entries
 // ---------------------------------------------------------------------------
 
