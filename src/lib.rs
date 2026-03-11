@@ -41,6 +41,7 @@ pub fn build_router(state: AppState) -> axum::Router {
         .route("/session-add", post(routes::session_add))
         .route("/session-remove", post(routes::session_remove))
         .route("/notify", post(routes::notify))
+        .route("/state-update", post(routes::state_update))
         .route("/status", get(routes::status))
         .with_state(state)
 }

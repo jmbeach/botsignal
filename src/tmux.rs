@@ -657,6 +657,7 @@ pub fn scan_tmux_panes() -> Vec<Session> {
                     permission_mode: None,
                     tmux_pane: Some(pane_id.to_string()),
                     terminal_app: Some("tmux".to_string()),
+                    current_state: None,
                 })
             } else {
                 None

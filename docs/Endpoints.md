@@ -20,6 +20,8 @@ If a session with the same `session_id` already exists, its metadata is replaced
 | `permission_mode` | `string` | no       | Permission mode the session is running under.     |
 | `tmux_pane`       | `string` | no       | Tmux pane ID where the session is running.        |
 
+The session's `current_state` is automatically set to `"active"` when added via this endpoint.
+
 ### Response
 
 | Status | Body |
@@ -110,7 +112,8 @@ None.
       "transcript_path": "string | null",
       "cwd": "string | null",
       "permission_mode": "string | null",
-      "tmux_pane": "string | null"
+      "tmux_pane": "string | null",
+      "current_state": "string | null"
     }
   ]
 }
@@ -124,6 +127,7 @@ None.
 | `claudes[].cwd`              | `string\|null`  | Working directory of the Claude session.           |
 | `claudes[].permission_mode`  | `string\|null`  | Permission mode the session is running under.      |
 | `claudes[].tmux_pane`        | `string\|null`  | Tmux pane ID where the session is running.         |
+| `claudes[].current_state`    | `string\|null`  | Last-known activity state of the session. One of `active`, `idle`, `waiting_for_user`, `waiting_for_permission`, or `null` (unknown). |
 
 ### Example Request
 
@@ -141,14 +145,16 @@ curl http://127.0.0.1:3456/status
       "transcript_path": "/home/user/.claude/sessions/abc-123.jsonl",
       "cwd": "/home/user/project",
       "permission_mode": "default",
-      "tmux_pane": "%3"
+      "tmux_pane": "%3",
+      "current_state": "active"
     },
     {
       "session_id": "def-456",
       "transcript_path": null,
       "cwd": "/home/user/other-project",
       "permission_mode": null,
-      "tmux_pane": "%5"
+      "tmux_pane": "%5",
+      "current_state": null
     }
   ]
 }
@@ -227,4 +233,46 @@ When no tmux pane is provided or context cannot be resolved:
 }
 ```
 
+Additionally, `POST /notify` updates the session's `current_state` based on `notification_type`:
+- `"stop"` sets state to `"idle"`
+- Permission-related types set state to `"waiting_for_permission"`
+- Other types set state to `"waiting_for_user"`
 
+---
+
+## POST /state-update
+
+Explicitly set the current activity state of a session.
+
+### Request Body
+
+| Field        | Type     | Required | Description                                                        |
+|--------------|----------|----------|--------------------------------------------------------------------|
+| `session_id` | `string` | yes      | Unique identifier of the session to update.                        |
+| `state`      | `string` | yes      | New state value (`active`, `idle`, `waiting_for_user`, `waiting_for_permission`). |
+
+### Response
+
+| Status           | Body                                   |
+|------------------|----------------------------------------|
+| `200 OK`         | *(empty)*                              |
+| `404 Not Found`  | Session with given `session_id` not found |
+
+### Example Request
+
+```bash
+curl -X POST http://127.0.0.1:3456/state-update \
+  -H "Content-Type: application/json" \
+  -d '{
+    "session_id": "abc-123",
+    "state": "active"
+  }'
+```
+
+### Example Response
+
+```
+HTTP/1.1 200 OK
+```
+
+*(empty body)*

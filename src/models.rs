@@ -388,6 +388,8 @@ pub struct Session {
     pub tmux_pane: Option<String>,
     #[serde(default)]
     pub terminal_app: Option<String>,
+    #[serde(default)]
+    pub current_state: Option<String>,
 }
 
 /// Hook payload received from Claude Code via stdin
@@ -434,6 +436,13 @@ pub struct NotifyRequest {
     pub notification_type: Option<String>,
     #[serde(default)]
     pub tmux_pane: Option<String>,
+}
+
+/// Request body for POST /state-update
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct StateUpdateRequest {
+    pub session_id: String,
+    pub state: String,
 }
 
 /// Response body for GET /status

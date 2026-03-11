@@ -186,6 +186,7 @@ async fn start_recording_server() -> (String, Arc<Mutex<Vec<RecordedCall>>>) {
             permission_mode: None,
             tmux_pane: None,
             terminal_app: None,
+            current_state: None,
         },
     );
     let state: AppState = Arc::new(Mutex::new(state_inner));
