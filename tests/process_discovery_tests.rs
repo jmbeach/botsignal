@@ -152,3 +152,96 @@ fn match_process_does_not_match_partial_directory_name() {
         "partial directory name match should NOT count as a match"
     );
 }
+
+// ---------------------------------------------------------------------------
+// Ticket cla-f4s2: discover_sessions populates permission_mode from transcript
+// ---------------------------------------------------------------------------
+
+#[test]
+fn discover_sessions_populates_permission_mode_from_transcript() {
+    use claudewatch::process_discovery::ProcessInfo;
+    use std::time::{Duration, SystemTime};
+
+    // Build a temp dir mimicking ~/.claude/projects/<encoded-project>/
+    let tmp = std::env::temp_dir().join(format!(
+        "claudewatch_test_perm_mode_{}",
+        std::process::id()
+    ));
+    let _ = fs::remove_dir_all(&tmp);
+
+    // The "project" cwd we will use for our fake process
+    let fake_project_cwd = tmp.join("fake-project");
+    fs::create_dir_all(&fake_project_cwd).unwrap();
+
+    let fake_project_path = fake_project_cwd.to_string_lossy().to_string();
+
+    // Encode the project path the way Claude CLI does (replace / and _ with -)
+    let encoded = fake_project_path.replace(['/', '_'], "-");
+
+    let claude_dir = tmp.join(".claude").join("projects").join(&encoded);
+    fs::create_dir_all(&claude_dir).unwrap();
+
+    // Write sessions-index.json pointing to our fake project path
+    let index = serde_json::json!({
+        "project_path": fake_project_path
+    });
+    fs::write(
+        claude_dir.join("sessions-index.json"),
+        serde_json::to_string(&index).unwrap(),
+    )
+    .unwrap();
+
+    // Write a transcript JSONL file with a user entry containing permissionMode
+    let session_id = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee";
+    let transcript_line = serde_json::json!({
+        "type": "user",
+        "permissionMode": "plan",
+        "message": "hello"
+    });
+    fs::write(
+        claude_dir.join(format!("{}.jsonl", session_id)),
+        format!("{}\n", serde_json::to_string(&transcript_line).unwrap()),
+    )
+    .unwrap();
+
+    // Save original HOME and set it to our temp dir
+    let original_home = std::env::var("HOME").ok();
+    // SAFETY: This test is not safe to run in parallel with other tests that
+    // depend on HOME, but we accept this limitation for integration testing.
+    unsafe { std::env::set_var("HOME", tmp.to_string_lossy().as_ref()) };
+
+    // Create a ProcessInfo with matching cwd and a recent start_time
+    let process = ProcessInfo {
+        pid: 99999,
+        parent_pid: None,
+        cwd: fake_project_path.clone(),
+        start_time: SystemTime::now() - Duration::from_secs(10),
+    };
+
+    let pane_pid_map: HashMap<u32, String> = HashMap::new();
+    let sessions = discover_sessions_with_processes(vec![process], &pane_pid_map);
+
+    // Restore HOME
+    if let Some(home) = original_home {
+        unsafe { std::env::set_var("HOME", home) };
+    }
+
+    // Clean up
+    let _ = fs::remove_dir_all(&tmp);
+
+    // We should have found exactly one session
+    assert_eq!(
+        sessions.len(),
+        1,
+        "expected 1 session for the matching process"
+    );
+
+    let session = &sessions[0];
+    assert_eq!(session.session_id, session_id);
+
+    assert_eq!(
+        session.permission_mode,
+        Some("plan".to_string()),
+        "permission_mode should be parsed from transcript permissionMode field"
+    );
+}

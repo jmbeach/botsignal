@@ -38,11 +38,19 @@ The system SHALL accept `GET /status` requests to return all active sessions.
 - **THEN** the daemon responds with `200 OK` and a JSON body `{"claudes": []}`
 
 ### Requirement: Session data model
-Each session object SHALL contain the following fields from the hook payload: `session_id`, `transcript_path`, `cwd`, `permission_mode`, and the optional `tmux_pane` from the CLI argument.
+Each session object SHALL contain the following fields from the hook payload: `session_id`, `transcript_path`, `cwd`, `permission_mode`, and the optional `tmux_pane` from the CLI argument. For sessions discovered via process discovery, `permission_mode` SHALL be populated by parsing the transcript file contents.
 
 #### Scenario: Full session payload
 - **WHEN** a session is added with all hook fields present
 - **THEN** the stored session contains `session_id`, `transcript_path`, `cwd`, `permission_mode`, and `tmux_pane`
+
+#### Scenario: Session discovered via process discovery
+- **WHEN** a session is discovered at startup via process discovery with a valid transcript file
+- **THEN** the stored session's `permission_mode` SHALL be populated from the transcript file's most recent `permissionMode` value
+
+#### Scenario: Discovered session with no permission mode in transcript
+- **WHEN** a session is discovered at startup via process discovery and the transcript file contains no `permissionMode` value
+- **THEN** the stored session's `permission_mode` SHALL be `None`
 
 ### Requirement: Session add resolves terminal app
 When a session is added via the CLI, the system SHALL use `get_terminal_app()` which tries auto-detection first and falls back to config/env settings. For tmux sessions, `terminal_app` is set to `"tmux"` for focus routing, but the resolved terminal from `get_terminal_app()` is used when activating the terminal window.

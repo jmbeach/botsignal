@@ -1,6 +1,7 @@
 use crate::models::Session;
 use std::collections::{HashMap, HashSet};
-use std::fs;
+use std::fs::{self, File};
+use std::io::BufRead;
 use std::path::Path;
 use std::time::SystemTime;
 use sysinfo::{ProcessRefreshKind, RefreshKind, System, UpdateKind};
@@ -257,12 +258,15 @@ pub fn discover_sessions_with_processes(
                 detect_terminal_from_env()
             };
 
+            let permission_mode =
+                transcript_path.as_deref().and_then(parse_permission_mode);
+
             Some(Session {
                 session_id,
                 cwd: Some(proc.cwd.clone()),
                 transcript_path,
                 tmux_pane,
-                permission_mode: None,
+                permission_mode,
                 terminal_app,
             })
         })
@@ -395,4 +399,31 @@ pub fn deduplicate_sessions(
     }
 
     results
+}
+
+/// Parse a JSONL transcript file and return the last `permissionMode` value
+/// found in a `user`-type entry, or `None` if the file is missing or contains
+/// no such entry.
+pub fn parse_permission_mode(transcript_path: &str) -> Option<String> {
+    let file = File::open(transcript_path).ok()?;
+    let reader = std::io::BufReader::new(file);
+    let mut last_mode: Option<String> = None;
+
+    for line in reader.lines() {
+        let line = match line {
+            Ok(l) => l,
+            Err(_) => continue,
+        };
+        let value: serde_json::Value = match serde_json::from_str(&line) {
+            Ok(v) => v,
+            Err(_) => continue,
+        };
+        if value.get("type").and_then(|t| t.as_str()) == Some("user")
+            && let Some(mode) = value.get("permissionMode").and_then(|m| m.as_str())
+        {
+            last_mode = Some(mode.to_string());
+        }
+    }
+
+    last_mode
 }
