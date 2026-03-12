@@ -1,6 +1,13 @@
+use std::collections::HashMap;
+use std::net::IpAddr;
+use std::sync::Arc;
+
 use axum::Json;
-use axum::extract::State;
+use axum::extract::{FromRequest, Query, State};
+use axum::extract::ws::WebSocketUpgrade;
 use axum::http::StatusCode;
+use axum::response::{IntoResponse, Response};
+use axum::Extension;
 use tracing::{debug, info};
 
 use crate::models::*;
@@ -33,7 +40,8 @@ pub async fn session_add(
         current_state: Some("active".to_string()),
     };
     let mut s = lock_state(&state);
-    s.sessions.insert(req.session_id, session);
+    s.sessions.insert(req.session_id, session.clone());
+    s.broadcast(StateEvent::SessionAdded { session });
     StatusCode::OK
 }
 
@@ -44,7 +52,9 @@ pub async fn session_remove(
     info!(session_id = %req.session_id, "POST /session-remove");
     debug!(?req, "session-remove request details");
     let mut s = lock_state(&state);
-    s.sessions.remove(&req.session_id);
+    if s.sessions.remove(&req.session_id).is_some() {
+        s.broadcast(StateEvent::SessionRemoved { session_id: req.session_id });
+    }
     StatusCode::OK
 }
 
@@ -134,6 +144,10 @@ pub async fn notify(
                 _ => "waiting_for_user",
             };
             session.current_state = Some(new_state.to_string());
+            s.broadcast(StateEvent::StateChanged {
+                session_id: req.session_id.clone(),
+                state: new_state.to_string(),
+            });
         }
     }
 
@@ -153,9 +167,110 @@ pub async fn state_update(
     let mut s = lock_state(&state);
     match s.sessions.get_mut(&req.session_id) {
         Some(session) => {
-            session.current_state = Some(req.state);
+            session.current_state = Some(req.state.clone());
+            s.broadcast(StateEvent::StateChanged { session_id: req.session_id, state: req.state });
             StatusCode::OK
         }
         None => StatusCode::NOT_FOUND,
     }
+}
+
+pub async fn ws_handler(
+    State(state): State<AppState>,
+    Extension(api_key): Extension<Arc<String>>,
+    Extension(bind_addr): Extension<Arc<IpAddr>>,
+    Query(params): Query<HashMap<String, String>>,
+    req: axum::extract::Request,
+) -> Response {
+    // Check loopback
+    if !bind_addr.is_loopback() {
+        return (
+            StatusCode::FORBIDDEN,
+            Json(serde_json::json!({"error": "WebSocket endpoint is only available on loopback addresses"})),
+        )
+            .into_response();
+    }
+
+    // Validate token
+    let token = params.get("token").map(|s| s.as_str()).unwrap_or("");
+    if token != api_key.as_str() {
+        return (
+            StatusCode::UNAUTHORIZED,
+            Json(serde_json::json!({"error": "invalid or missing token"})),
+        )
+            .into_response();
+    }
+
+    // Extract WebSocket upgrade from request
+    let ws = match WebSocketUpgrade::from_request(req, &()).await {
+        Ok(ws) => ws,
+        Err(rejection) => return rejection.into_response(),
+    };
+
+    ws.on_upgrade(move |mut socket| async move {
+        use axum::extract::ws::Message;
+        use tokio::sync::broadcast::error::RecvError;
+
+        // Send initial snapshot
+        let (snapshot_json, mut rx) = {
+            let s = lock_state(&state);
+            let claudes: Vec<Session> = s.sessions.values().cloned().collect();
+            let snapshot = serde_json::json!({
+                "event": "snapshot",
+                "data": { "claudes": claudes }
+            });
+            let rx = s.broadcast_tx.subscribe();
+            (snapshot.to_string(), rx)
+        };
+
+        if socket.send(Message::Text(snapshot_json.into())).await.is_err() {
+            return;
+        }
+
+        // Forward broadcast events
+        loop {
+            match rx.recv().await {
+                Ok(event) => {
+                    let json = match &event {
+                        StateEvent::SessionAdded { session } => {
+                            serde_json::json!({
+                                "event": "session_added",
+                                "data": { "session": session }
+                            })
+                        }
+                        StateEvent::SessionRemoved { session_id } => {
+                            serde_json::json!({
+                                "event": "session_removed",
+                                "data": { "session_id": session_id }
+                            })
+                        }
+                        StateEvent::StateChanged { session_id, state } => {
+                            serde_json::json!({
+                                "event": "state_changed",
+                                "data": { "session_id": session_id, "state": state }
+                            })
+                        }
+                    };
+                    if socket.send(Message::Text(json.to_string().into())).await.is_err() {
+                        break;
+                    }
+                }
+                Err(RecvError::Lagged(_)) => {
+                    // Send fresh snapshot on lag
+                    let snapshot_json = {
+                        let s = lock_state(&state);
+                        let claudes: Vec<Session> = s.sessions.values().cloned().collect();
+                        serde_json::json!({
+                            "event": "snapshot",
+                            "data": { "claudes": claudes }
+                        }).to_string()
+                    };
+                    if socket.send(Message::Text(snapshot_json.into())).await.is_err() {
+                        break;
+                    }
+                }
+                Err(RecvError::Closed) => break,
+            }
+        }
+    })
 }

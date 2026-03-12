@@ -2,6 +2,15 @@ use alerter_rs::NotificationHandle;
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::{Arc, Mutex};
+use tokio::sync::broadcast;
+
+/// Events broadcast to WebSocket clients when state changes.
+#[derive(Clone, Debug)]
+pub enum StateEvent {
+    SessionAdded { session: Session },
+    SessionRemoved { session_id: String },
+    StateChanged { session_id: String, state: String },
+}
 
 /// Trait for sending desktop notifications, mockable in tests.
 pub trait Notifier: Send + Sync + 'static {
@@ -315,6 +324,7 @@ pub struct State {
     pub terminal_app: String,
     pub pending_list: PendingList,
     pub tmux_resolver: TmuxResolver,
+    pub broadcast_tx: broadcast::Sender<StateEvent>,
 }
 
 impl Default for State {
@@ -330,6 +340,7 @@ impl Default for State {
         let poller = NotificationPoller::new();
         let pending = poller.pending_list();
         poller.spawn_polling_thread();
+        let (broadcast_tx, _) = broadcast::channel(100);
         Self {
             sessions: HashMap::new(),
             stale_candidates: HashSet::new(),
@@ -337,12 +348,14 @@ impl Default for State {
             terminal_app,
             pending_list: pending,
             tmux_resolver: Arc::new(crate::tmux::resolve_tmux_context),
+            broadcast_tx,
         }
     }
 }
 
 impl State {
     pub fn with_notifier(notifier: impl Notifier) -> Self {
+        let (broadcast_tx, _) = broadcast::channel(100);
         Self {
             sessions: HashMap::new(),
             stale_candidates: HashSet::new(),
@@ -350,10 +363,12 @@ impl State {
             terminal_app: "Terminal".to_string(),
             pending_list: Arc::new(Mutex::new(VecDeque::new())),
             tmux_resolver: Arc::new(|_| None),
+            broadcast_tx,
         }
     }
 
     pub fn with_notifier_and_pending(notifier: impl Notifier, pending_list: PendingList) -> Self {
+        let (broadcast_tx, _) = broadcast::channel(100);
         Self {
             sessions: HashMap::new(),
             stale_candidates: HashSet::new(),
@@ -361,7 +376,13 @@ impl State {
             terminal_app: "Terminal".to_string(),
             pending_list,
             tmux_resolver: Arc::new(|_| None),
+            broadcast_tx,
         }
+    }
+
+    /// Broadcast a state event. Ignores errors when there are no active receivers.
+    pub fn broadcast(&self, event: StateEvent) {
+        let _ = self.broadcast_tx.send(event);
     }
 }
 

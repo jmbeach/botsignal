@@ -5,6 +5,7 @@ pub mod routes;
 pub mod settings;
 pub mod tmux;
 
+use std::net::{IpAddr, Ipv4Addr};
 use std::sync::Arc;
 
 use axum::{
@@ -115,11 +116,34 @@ async fn auth_middleware(
 }
 
 /// Build the axum router with auth middleware layer.
+/// Defaults to loopback bind address for WebSocket access.
 pub fn build_authenticated_router(state: AppState, api_key: impl Into<String>) -> axum::Router {
-    let api_key: Arc<String> = Arc::new(api_key.into());
+    build_authenticated_router_with_bind_addr(
+        state,
+        api_key,
+        IpAddr::V4(Ipv4Addr::LOCALHOST),
+    )
+}
 
-    routes()
-        .layer(middleware::from_fn(auth_middleware))
+/// Build the axum router with auth middleware layer and explicit bind address.
+/// The bind_addr controls whether the WebSocket endpoint is accessible.
+pub fn build_authenticated_router_with_bind_addr(
+    state: AppState,
+    api_key: impl Into<String>,
+    bind_addr: IpAddr,
+) -> axum::Router {
+    use axum::routing::get;
+
+    let api_key: Arc<String> = Arc::new(api_key.into());
+    let bind_addr: Arc<IpAddr> = Arc::new(bind_addr);
+
+    axum::Router::new()
+        .route("/ws", get(routes::ws_handler))
+        .merge(
+            routes()
+                .layer(middleware::from_fn(auth_middleware)),
+        )
         .layer(Extension(api_key))
+        .layer(Extension(bind_addr))
         .with_state(state)
 }
