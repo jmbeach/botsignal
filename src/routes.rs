@@ -170,6 +170,46 @@ pub async fn notify(
     Ok(Json(NotifyResponse { subtitle }))
 }
 
+#[derive(Debug, serde::Deserialize)]
+pub struct NavigateRequest {
+    pub session_id: String,
+}
+
+pub async fn navigate(
+    State(state): State<AppState>,
+    Json(req): Json<NavigateRequest>,
+) -> StatusCode {
+    info!(session_id = %req.session_id, "POST /navigate");
+
+    let (terminal_app, tmux_pane, runner, activator) = {
+        let s = lock_state(&state);
+        let session = match s.sessions.get(&req.session_id) {
+            Some(session) => session,
+            None => return StatusCode::NOT_FOUND,
+        };
+        let pane = match session.tmux_pane.clone() {
+            Some(p) => p,
+            None => return StatusCode::UNPROCESSABLE_ENTITY,
+        };
+        let app = session
+            .terminal_app
+            .as_ref()
+            .filter(|a| *a != "tmux")
+            .cloned()
+            .unwrap_or_else(|| s.terminal_app.clone());
+        (app, pane, s.command_runner.clone(), s.app_activator.clone())
+    };
+
+    if let Err(e) = crate::tmux::activate_terminal(&terminal_app, &*runner, &*activator) {
+        tracing::warn!(terminal_app = %terminal_app, error = %e, "activate_terminal failed during navigate");
+    }
+    if let Err(e) = crate::tmux::focus_tmux_pane(&tmux_pane, &*runner) {
+        tracing::warn!(tmux_pane = %tmux_pane, error = %e, "focus_tmux_pane failed during navigate");
+    }
+
+    StatusCode::OK
+}
+
 const VALID_STATES: &[&str] = &["active", "idle", "waiting_for_user", "waiting_for_permission"];
 
 pub async fn state_update(

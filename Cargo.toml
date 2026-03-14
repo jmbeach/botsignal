@@ -28,3 +28,4 @@ reqwest = { version = "0.12", features = ["json"] }
 tokio-test = "0.4"
 tokio-tungstenite = "0.26"
 futures-util = "0.3"
+tempfile = "3.27.0"

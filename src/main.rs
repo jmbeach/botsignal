@@ -35,6 +35,12 @@ enum Commands {
         /// tmux pane ID (e.g. %42)
         tmux_pane: Option<String>,
     },
+    /// Navigate to a Claude session's tmux pane
+    Navigate {
+        /// Session ID to navigate to
+        #[arg(long)]
+        session_id: String,
+    },
     /// Generate or regenerate an API key (stored as `api_key` in ~/.config/claudewatch/settings.toml)
     Keygen,
 }
@@ -314,6 +320,36 @@ async fn main() {
                 .await
             {
                 Ok(_) => {}
+                Err(e) => {
+                    eprintln!("Error: could not connect to claudewatch daemon: {}", e);
+                    std::process::exit(1);
+                }
+            }
+        }
+        Commands::Navigate { session_id } => {
+            let (api_key, bind_addr) = load_client_config();
+
+            let port = claudewatch::get_port();
+            let url = format!("http://{}:{}/navigate", bind_addr, port);
+            let client = reqwest::Client::new();
+            match client
+                .post(&url)
+                .header("Authorization", format!("Bearer {}", api_key))
+                .json(&serde_json::json!({"session_id": session_id}))
+                .send()
+                .await
+            {
+                Ok(resp) => {
+                    if resp.status().is_success() {
+                        eprintln!("Navigated to session {}", session_id);
+                    } else {
+                        eprintln!(
+                            "Error: navigate failed with status {}",
+                            resp.status()
+                        );
+                        std::process::exit(1);
+                    }
+                }
                 Err(e) => {
                     eprintln!("Error: could not connect to claudewatch daemon: {}", e);
                     std::process::exit(1);

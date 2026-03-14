@@ -52,6 +52,7 @@ fn routes() -> axum::Router<AppState> {
         .route("/session-remove", post(routes::session_remove))
         .route("/notify", post(routes::notify))
         .route("/state-update", post(routes::state_update))
+        .route("/navigate", post(routes::navigate))
         .route("/status", get(routes::status))
 }
 
