@@ -66,6 +66,7 @@ async fn client_receives_snapshot_with_pre_populated_sessions() {
             tmux_pane: None,
             terminal_app: None,
             current_state: Some("active".into()),
+            last_lines: None,
         },
     );
     state_inner.sessions.insert(
@@ -78,6 +79,7 @@ async fn client_receives_snapshot_with_pre_populated_sessions() {
             tmux_pane: Some("%1".into()),
             terminal_app: Some("iTerm2".into()),
             current_state: Some("idle".into()),
+            last_lines: None,
         },
     );
     let state: AppState = Arc::new(Mutex::new(state_inner));

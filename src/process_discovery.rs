@@ -269,6 +269,7 @@ pub fn discover_sessions_with_processes(
                 permission_mode,
                 terminal_app,
                 current_state: None,
+                last_lines: None,
             })
         })
         .collect()
@@ -400,6 +401,33 @@ pub fn deduplicate_sessions(
     }
 
     results
+}
+
+/// Read a JSONL file and return the last 5 valid JSON lines.
+/// Returns None if the file doesn't exist or can't be opened.
+/// Returns Some(vec![]) for an empty file.
+/// Invalid JSON lines are skipped.
+pub fn read_last_lines(path: &Path) -> Option<Vec<serde_json::Value>> {
+    use std::collections::VecDeque;
+
+    let file = File::open(path).ok()?;
+    let reader = std::io::BufReader::new(file);
+    let mut ring: VecDeque<serde_json::Value> = VecDeque::with_capacity(6);
+
+    for line in reader.lines() {
+        let line = match line {
+            Ok(l) => l,
+            Err(_) => continue,
+        };
+        if let Ok(value) = serde_json::from_str::<serde_json::Value>(&line) {
+            if ring.len() == 5 {
+                ring.pop_front();
+            }
+            ring.push_back(value);
+        }
+    }
+
+    Some(ring.into_iter().collect())
 }
 
 /// Parse a JSONL transcript file and return the last `permissionMode` value

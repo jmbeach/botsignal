@@ -1,0 +1,210 @@
+use std::io::Write;
+use std::sync::{Arc, Mutex};
+
+use claudewatch::build_authenticated_router;
+use claudewatch::models::{AppState, NoopNotifier, Session, SessionAddRequest, State};
+use futures_util::StreamExt;
+use tempfile::NamedTempFile;
+use tokio::net::TcpListener;
+use tokio_tungstenite::connect_async;
+
+const API_KEY: &str = "test-ws-last-lines-key";
+
+/// Helper: spawn an authenticated axum server on a random port and return the base URL.
+async fn spawn_server(state: AppState) -> String {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let base_url = format!("http://{}", addr);
+
+    let router = build_authenticated_router(state, API_KEY.to_string());
+    tokio::spawn(async move {
+        axum::serve(listener, router).await.unwrap();
+    });
+
+    base_url
+}
+
+/// Convert an http base URL to a ws URL for the /ws endpoint with token auth.
+fn ws_url(base_url: &str) -> String {
+    let ws_base = base_url.replace("http://", "ws://");
+    format!("{}/ws?token={}", ws_base, API_KEY)
+}
+
+/// Parse a WebSocket text message as JSON.
+fn parse_ws_message(msg: tokio_tungstenite::tungstenite::Message) -> serde_json::Value {
+    match msg {
+        tokio_tungstenite::tungstenite::Message::Text(text) => {
+            serde_json::from_str(&text).expect("WebSocket message should be valid JSON")
+        }
+        other => panic!("Expected text WebSocket message, got: {:?}", other),
+    }
+}
+
+/// Helper: create a temp transcript file with the given number of JSON lines.
+/// Returns the NamedTempFile (keeps it alive) and the path as a String.
+fn create_transcript_file(num_lines: usize) -> (NamedTempFile, String) {
+    let mut file = NamedTempFile::new().unwrap();
+    for i in 0..num_lines {
+        let line = serde_json::json!({"index": i, "message": format!("line {}", i)});
+        writeln!(file, "{}", serde_json::to_string(&line).unwrap()).unwrap();
+    }
+    let path = file.path().to_str().unwrap().to_string();
+    (file, path)
+}
+
+// ---------------------------------------------------------------------------
+// Ticket: cla-tp5t
+// Test WebSocket snapshot includes last_lines
+// WHEN a WebSocket connection is established with pre-populated sessions
+// THEN each session in the snapshot SHALL have a last_lines field
+// ---------------------------------------------------------------------------
+#[tokio::test]
+async fn ws_snapshot_includes_last_lines() {
+    // Create a transcript file with 4 lines (fewer than 5)
+    let (_file, transcript_path) = create_transcript_file(4);
+
+    // Pre-populate state with a session that has a transcript file
+    let mut state_inner = State::with_notifier(NoopNotifier);
+    state_inner.sessions.insert(
+        "ws-snapshot-session".into(),
+        Session {
+            session_id: "ws-snapshot-session".into(),
+            transcript_path: Some(transcript_path),
+            cwd: Some("/home/user/project".into()),
+            permission_mode: Some("default".into()),
+            tmux_pane: None,
+            terminal_app: None,
+            current_state: Some("active".into()),
+            last_lines: None,
+        },
+    );
+    let state: AppState = Arc::new(Mutex::new(state_inner));
+
+    let base_url = spawn_server(state).await;
+
+    // Connect via WebSocket
+    let (mut ws_stream, _response) = connect_async(ws_url(&base_url))
+        .await
+        .expect("WebSocket connection should succeed");
+
+    // Read the initial snapshot message
+    let msg = ws_stream
+        .next()
+        .await
+        .expect("should receive a message")
+        .expect("message should not be an error");
+
+    let json = parse_ws_message(msg);
+
+    // Assert the event type is "snapshot"
+    assert_eq!(json["event"], "snapshot", "first message should be a snapshot event");
+
+    // Assert the snapshot contains our session with last_lines
+    let claudes = json["data"]["claudes"]
+        .as_array()
+        .expect("snapshot data should contain a 'claudes' array");
+    assert_eq!(claudes.len(), 1, "snapshot should contain the pre-populated session");
+
+    let session = &claudes[0];
+    assert_eq!(session["session_id"], "ws-snapshot-session");
+
+    // Assert last_lines is present and is an array
+    let last_lines = session["last_lines"]
+        .as_array()
+        .expect("session in snapshot should have last_lines as an array");
+    assert_eq!(
+        last_lines.len(),
+        4,
+        "last_lines should contain all 4 lines (fewer than the max of 5)"
+    );
+
+    // Verify the content of the lines
+    for (i, line) in last_lines.iter().enumerate() {
+        assert_eq!(
+            line["index"], i as u64,
+            "last_lines should contain the transcript lines in order"
+        );
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Ticket: cla-xf1d
+// Test WebSocket session_added event includes last_lines
+// WHEN a session is added via POST /session-add with a transcript file
+// THEN the session_added event SHALL include last_lines
+// ---------------------------------------------------------------------------
+#[tokio::test]
+async fn ws_session_added_event_includes_last_lines() {
+    // Create a transcript file with 6 lines (more than 5, so only last 5 returned)
+    let (_file, transcript_path) = create_transcript_file(6);
+
+    let state: AppState = Arc::new(Mutex::new(State::with_notifier(NoopNotifier)));
+    let base_url = spawn_server(state).await;
+    let client = reqwest::Client::new();
+
+    // Connect via WebSocket
+    let (mut ws_stream, _response) = connect_async(ws_url(&base_url))
+        .await
+        .expect("WebSocket connection should succeed");
+
+    // Read and discard the initial snapshot (empty state)
+    let _snapshot = ws_stream
+        .next()
+        .await
+        .expect("should receive snapshot")
+        .expect("snapshot should not be an error");
+
+    // Add a session with a transcript file via HTTP
+    let resp = client
+        .post(format!("{}/session-add", base_url))
+        .header("Authorization", format!("Bearer {}", API_KEY))
+        .json(&SessionAddRequest {
+            session_id: "added-with-transcript".into(),
+            transcript_path: Some(transcript_path),
+            cwd: Some("/home/user/project".into()),
+            permission_mode: Some("default".into()),
+            tmux_pane: None,
+            terminal_app: None,
+        })
+        .send()
+        .await
+        .expect("session-add request should complete");
+    assert_eq!(resp.status(), 200, "session-add should succeed");
+
+    // Read the next WebSocket message -- should be session_added
+    let msg = ws_stream
+        .next()
+        .await
+        .expect("should receive a session_added event")
+        .expect("message should not be an error");
+
+    let json = parse_ws_message(msg);
+
+    assert_eq!(
+        json["event"], "session_added",
+        "event type should be session_added"
+    );
+    assert_eq!(
+        json["data"]["session"]["session_id"], "added-with-transcript",
+        "session_added event should contain the new session's ID"
+    );
+
+    // Assert last_lines is present and is an array with 5 entries (last 5 of 6)
+    let last_lines = json["data"]["session"]["last_lines"]
+        .as_array()
+        .expect("session in session_added event should have last_lines as an array");
+    assert_eq!(
+        last_lines.len(),
+        5,
+        "last_lines should contain the last 5 lines from the 6-line transcript"
+    );
+
+    // The last 5 lines should have indices 1..=5
+    for (i, line) in last_lines.iter().enumerate() {
+        assert_eq!(
+            line["index"],
+            (i + 1) as u64,
+            "last_lines should contain the last 5 transcript lines in order"
+        );
+    }
+}
