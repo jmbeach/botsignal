@@ -475,11 +475,32 @@ pub fn parse_permission_mode(transcript_path: &str) -> Option<String> {
 ///
 /// Returns one of: "idle", "active", "waiting_for_permission", "waiting_for_user".
 /// Defaults to "active" for missing, empty, or malformed files.
+///
+/// Reads only the tail of the file (up to 16KB) to avoid loading large
+/// transcripts entirely into memory.
 pub fn infer_session_state(path: &str) -> String {
-    let content = match fs::read_to_string(path) {
-        Ok(c) => c,
+    use std::io::{Read, Seek, SeekFrom};
+
+    let mut file = match fs::File::open(path) {
+        Ok(f) => f,
         Err(_) => return "active".to_string(),
     };
+
+    let file_len = match file.metadata() {
+        Ok(m) => m.len(),
+        Err(_) => return "active".to_string(),
+    };
+
+    const TAIL_SIZE: u64 = 16 * 1024;
+    let start = file_len.saturating_sub(TAIL_SIZE);
+    if start > 0 && file.seek(SeekFrom::Start(start)).is_err() {
+        return "active".to_string();
+    }
+
+    let mut content = String::new();
+    if file.read_to_string(&mut content).is_err() {
+        return "active".to_string();
+    }
 
     // Find the last non-empty line that parses as valid JSON
     for line in content.lines().rev() {
@@ -524,7 +545,8 @@ pub fn infer_session_state(path: &str) -> String {
                     _ => return "active".to_string(),
                 }
             }
-            _ => return "active".to_string(),
+            // Skip non-meaningful entries: system, progress, file-history-snapshot, etc.
+            _ => continue,
         }
     }
 

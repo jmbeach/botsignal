@@ -28,6 +28,7 @@ fn session_struct_has_last_updated_field() {
         tmux_pane: None,
         terminal_app: None,
         current_state: Some("active".into()),
+        last_lines: None,
         last_updated: Some("2026-03-13T00:00:00Z".into()),
     };
 

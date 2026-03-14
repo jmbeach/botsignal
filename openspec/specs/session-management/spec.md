@@ -43,23 +43,40 @@ The system SHALL accept `GET /status` requests to return all active sessions, in
 - **THEN** that session's `last_lines` SHALL be `null`
 
 ### Requirement: Session data model
-Each session object SHALL contain the following fields from the hook payload: `session_id`, `transcript_path`, `cwd`, `permission_mode`, and the optional `tmux_pane` from the CLI argument. Additionally, each session SHALL contain a `current_state` field representing the session's last-known activity state. For sessions discovered via process discovery, `permission_mode` SHALL be populated by parsing the transcript file contents. Each session SHALL also contain an optional `last_lines` field that, when populated, contains the last 5 valid JSON lines from the session's transcript file.
+Each session object SHALL contain the following fields from the hook payload: `session_id`, `transcript_path`, `cwd`, `permission_mode`, `tmux_pane`, `terminal_app`, `current_state`, `last_updated`, and `last_lines`. The `last_updated` field SHALL be a UTC timestamp indicating when the session's state was last changed. The `last_lines` field, when populated, contains the last 5 valid JSON lines from the session's transcript file. For sessions discovered via process discovery, `permission_mode` SHALL be populated by parsing the transcript file contents, and `last_updated` SHALL be set to the transcript file's filesystem modification time.
 
 #### Scenario: Full session payload
 - **WHEN** a session is added with all hook fields present
-- **THEN** the stored session contains `session_id`, `transcript_path`, `cwd`, `permission_mode`, `tmux_pane`, `current_state`, and `last_lines`
+- **THEN** the stored session contains `session_id`, `transcript_path`, `cwd`, `permission_mode`, `tmux_pane`, `terminal_app`, `current_state`, `last_updated`, and `last_lines`
 
-#### Scenario: Session added via hook has active state
+#### Scenario: Session added via hook has active state and current timestamp
 - **WHEN** a session is added via `POST /session-add`
 - **THEN** the session's `current_state` SHALL be `active`
+- **AND** the session's `last_updated` SHALL be set to the current UTC time
 
 #### Scenario: Session discovered via process discovery
 - **WHEN** a session is discovered at startup via process discovery with a valid transcript file
 - **THEN** the stored session's `permission_mode` SHALL be populated from the transcript file's most recent `permissionMode` value
+- **AND** the stored session's `last_updated` SHALL be set to the transcript file's filesystem modification time
 
-#### Scenario: Discovered session with no permission mode in transcript
-- **WHEN** a session is discovered at startup via process discovery and the transcript file contains no `permissionMode` value
-- **THEN** the stored session's `permission_mode` SHALL be `None`
+#### Scenario: Discovered session with unreadable transcript
+- **WHEN** a session is discovered at startup and the transcript file's modification time cannot be read
+- **THEN** the stored session's `last_updated` SHALL be `None`
+
+### Requirement: last_updated updates on hook events
+The system SHALL update a session's `last_updated` timestamp to the current UTC time whenever a hook event modifies the session's state.
+
+#### Scenario: Notify hook updates last_updated
+- **WHEN** a `POST /notify` request is received for an existing session
+- **THEN** the session's `last_updated` SHALL be updated to the current UTC time
+
+#### Scenario: State update updates last_updated
+- **WHEN** a `POST /state-update` request is received for an existing session
+- **THEN** the session's `last_updated` SHALL be updated to the current UTC time
+
+#### Scenario: last_updated exposed in status endpoint
+- **WHEN** a `GET /status` request is received
+- **THEN** each session object in the response SHALL include a `last_updated` field (which MAY be `null`)
 
 ### Requirement: Session add resolves terminal app
 When a session is added via the CLI, the system SHALL use `get_terminal_app()` which tries auto-detection first and falls back to config/env settings. For tmux sessions, `terminal_app` is set to `"tmux"` for focus routing, but the resolved terminal from `get_terminal_app()` is used when activating the terminal window.
