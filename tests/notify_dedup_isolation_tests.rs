@@ -70,6 +70,7 @@ async fn start_server_with_tracking(
                 terminal_app: None,
                 current_state: None,
                 last_lines: None,
+                last_updated: None,
             },
         );
     }

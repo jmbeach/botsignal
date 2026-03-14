@@ -17,6 +17,7 @@ async fn state_event_session_added_variant_exists() {
         terminal_app: None,
         current_state: Some("active".into()),
         last_lines: None,
+        last_updated: None,
     };
 
     // This will fail to compile until StateEvent is defined with a SessionAdded variant
@@ -120,6 +121,7 @@ async fn broadcast_delivers_to_multiple_subscribers() {
             terminal_app: None,
             current_state: Some("active".into()),
             last_lines: None,
+            last_updated: None,
         },
     };
 

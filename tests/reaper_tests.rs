@@ -16,6 +16,7 @@ fn make_session(id: &str, cwd: &str) -> Session {
         terminal_app: None,
         current_state: None,
         last_lines: None,
+        last_updated: None,
     }
 }
 

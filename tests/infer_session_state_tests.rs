@@ -1,0 +1,288 @@
+use claudewatch::process_discovery::infer_session_state;
+use std::fs;
+
+// ---------------------------------------------------------------------------
+// infer_session_state returns "idle" for assistant with stop_reason "end_turn"
+// ---------------------------------------------------------------------------
+
+#[test]
+fn infer_session_state_returns_idle_for_assistant_end_turn() {
+    let tmp = std::env::temp_dir().join(format!(
+        "claudewatch_test_iss_idle_{}",
+        std::process::id()
+    ));
+    let _ = fs::remove_dir_all(&tmp);
+    fs::create_dir_all(&tmp).unwrap();
+
+    let jsonl_path = tmp.join("session.jsonl");
+    let lines = vec![
+        serde_json::json!({"type": "user", "message": {"content": "hello"}, "permissionMode": "default"}),
+        serde_json::json!({"type": "assistant", "message": {"content": [{"type": "text", "text": "Hi there!"}], "stop_reason": "end_turn"}}),
+    ];
+    let content: String = lines
+        .iter()
+        .map(|l| serde_json::to_string(l).unwrap())
+        .collect::<Vec<_>>()
+        .join("\n");
+    fs::write(&jsonl_path, content).unwrap();
+
+    let result = infer_session_state(jsonl_path.to_str().unwrap());
+
+    assert_eq!(
+        result, "idle",
+        "should return idle when last entry is assistant with stop_reason end_turn"
+    );
+
+    let _ = fs::remove_dir_all(&tmp);
+}
+
+// ---------------------------------------------------------------------------
+// infer_session_state returns "active" for user message
+// ---------------------------------------------------------------------------
+
+#[test]
+fn infer_session_state_returns_active_for_user_message() {
+    let tmp = std::env::temp_dir().join(format!(
+        "claudewatch_test_iss_user_{}",
+        std::process::id()
+    ));
+    let _ = fs::remove_dir_all(&tmp);
+    fs::create_dir_all(&tmp).unwrap();
+
+    let jsonl_path = tmp.join("session.jsonl");
+    let lines = vec![
+        serde_json::json!({"type": "assistant", "message": {"content": [{"type": "text", "text": "Hi!"}], "stop_reason": "end_turn"}}),
+        serde_json::json!({"type": "user", "message": {"content": "do something"}, "permissionMode": "default"}),
+    ];
+    let content: String = lines
+        .iter()
+        .map(|l| serde_json::to_string(l).unwrap())
+        .collect::<Vec<_>>()
+        .join("\n");
+    fs::write(&jsonl_path, content).unwrap();
+
+    let result = infer_session_state(jsonl_path.to_str().unwrap());
+
+    assert_eq!(
+        result, "active",
+        "should return active when last entry is a user message"
+    );
+
+    let _ = fs::remove_dir_all(&tmp);
+}
+
+// ---------------------------------------------------------------------------
+// infer_session_state returns "active" for assistant without end_turn
+// ---------------------------------------------------------------------------
+
+#[test]
+fn infer_session_state_returns_active_for_assistant_without_end_turn() {
+    let tmp = std::env::temp_dir().join(format!(
+        "claudewatch_test_iss_streaming_{}",
+        std::process::id()
+    ));
+    let _ = fs::remove_dir_all(&tmp);
+    fs::create_dir_all(&tmp).unwrap();
+
+    let jsonl_path = tmp.join("session.jsonl");
+    let lines = vec![
+        serde_json::json!({"type": "user", "message": {"content": "hello"}, "permissionMode": "default"}),
+        serde_json::json!({"type": "assistant", "message": {"content": [{"type": "text", "text": "Working on it..."}], "stop_reason": null}}),
+    ];
+    let content: String = lines
+        .iter()
+        .map(|l| serde_json::to_string(l).unwrap())
+        .collect::<Vec<_>>()
+        .join("\n");
+    fs::write(&jsonl_path, content).unwrap();
+
+    let result = infer_session_state(jsonl_path.to_str().unwrap());
+
+    assert_eq!(
+        result, "active",
+        "should return active when last entry is assistant without end_turn"
+    );
+
+    let _ = fs::remove_dir_all(&tmp);
+}
+
+// ---------------------------------------------------------------------------
+// infer_session_state returns "waiting_for_permission" for pending tool use
+// (not AskUserQuestion)
+// ---------------------------------------------------------------------------
+
+#[test]
+fn infer_session_state_returns_waiting_for_permission_for_pending_tool_use() {
+    let tmp = std::env::temp_dir().join(format!(
+        "claudewatch_test_iss_perm_{}",
+        std::process::id()
+    ));
+    let _ = fs::remove_dir_all(&tmp);
+    fs::create_dir_all(&tmp).unwrap();
+
+    let jsonl_path = tmp.join("session.jsonl");
+    let lines = vec![
+        serde_json::json!({"type": "user", "message": {"content": "edit the file"}, "permissionMode": "default"}),
+        serde_json::json!({"type": "assistant", "message": {"content": [{"type": "tool_use", "id": "tool_1", "name": "Edit", "input": {"path": "foo.rs"}}], "stop_reason": "tool_use"}}),
+    ];
+    let content: String = lines
+        .iter()
+        .map(|l| serde_json::to_string(l).unwrap())
+        .collect::<Vec<_>>()
+        .join("\n");
+    fs::write(&jsonl_path, content).unwrap();
+
+    let result = infer_session_state(jsonl_path.to_str().unwrap());
+
+    assert_eq!(
+        result, "waiting_for_permission",
+        "should return waiting_for_permission when last entry has pending tool use (not AskUserQuestion)"
+    );
+
+    let _ = fs::remove_dir_all(&tmp);
+}
+
+// ---------------------------------------------------------------------------
+// infer_session_state returns "waiting_for_user" for AskUserQuestion tool use
+// ---------------------------------------------------------------------------
+
+#[test]
+fn infer_session_state_returns_waiting_for_user_for_ask_user_question() {
+    let tmp = std::env::temp_dir().join(format!(
+        "claudewatch_test_iss_askuser_{}",
+        std::process::id()
+    ));
+    let _ = fs::remove_dir_all(&tmp);
+    fs::create_dir_all(&tmp).unwrap();
+
+    let jsonl_path = tmp.join("session.jsonl");
+    let lines = vec![
+        serde_json::json!({"type": "user", "message": {"content": "help me"}, "permissionMode": "default"}),
+        serde_json::json!({"type": "assistant", "message": {"content": [{"type": "tool_use", "id": "tool_2", "name": "AskUserQuestion", "input": {"question": "What do you want?"}}], "stop_reason": "tool_use"}}),
+    ];
+    let content: String = lines
+        .iter()
+        .map(|l| serde_json::to_string(l).unwrap())
+        .collect::<Vec<_>>()
+        .join("\n");
+    fs::write(&jsonl_path, content).unwrap();
+
+    let result = infer_session_state(jsonl_path.to_str().unwrap());
+
+    assert_eq!(
+        result, "waiting_for_user",
+        "should return waiting_for_user when last entry has AskUserQuestion tool use"
+    );
+
+    let _ = fs::remove_dir_all(&tmp);
+}
+
+// ---------------------------------------------------------------------------
+// infer_session_state returns "active" for empty file
+// ---------------------------------------------------------------------------
+
+#[test]
+fn infer_session_state_returns_active_for_empty_file() {
+    let tmp = std::env::temp_dir().join(format!(
+        "claudewatch_test_iss_empty_{}",
+        std::process::id()
+    ));
+    let _ = fs::remove_dir_all(&tmp);
+    fs::create_dir_all(&tmp).unwrap();
+
+    let jsonl_path = tmp.join("session.jsonl");
+    fs::write(&jsonl_path, "").unwrap();
+
+    let result = infer_session_state(jsonl_path.to_str().unwrap());
+
+    assert_eq!(
+        result, "active",
+        "should return active as fallback for empty file"
+    );
+
+    let _ = fs::remove_dir_all(&tmp);
+}
+
+// ---------------------------------------------------------------------------
+// infer_session_state returns "active" for missing/nonexistent file
+// ---------------------------------------------------------------------------
+
+#[test]
+fn infer_session_state_returns_active_for_missing_file() {
+    let result = infer_session_state("/nonexistent/path/session.jsonl");
+
+    assert_eq!(
+        result, "active",
+        "should return active as fallback for nonexistent file"
+    );
+}
+
+// ---------------------------------------------------------------------------
+// infer_session_state returns "active" for all malformed JSON lines
+// ---------------------------------------------------------------------------
+
+#[test]
+fn infer_session_state_returns_active_for_all_malformed_lines() {
+    let tmp = std::env::temp_dir().join(format!(
+        "claudewatch_test_iss_malformed_{}",
+        std::process::id()
+    ));
+    let _ = fs::remove_dir_all(&tmp);
+    fs::create_dir_all(&tmp).unwrap();
+
+    let jsonl_path = tmp.join("session.jsonl");
+    let content = "not valid json\n{{broken line}}\nalso not json\n";
+    fs::write(&jsonl_path, content).unwrap();
+
+    let result = infer_session_state(jsonl_path.to_str().unwrap());
+
+    assert_eq!(
+        result, "active",
+        "should return active as fallback when all lines are malformed JSON"
+    );
+
+    let _ = fs::remove_dir_all(&tmp);
+}
+
+// ---------------------------------------------------------------------------
+// infer_session_state reads efficiently from end of large file
+// (1000+ lines, last is assistant end_turn, returns idle)
+// ---------------------------------------------------------------------------
+
+#[test]
+fn infer_session_state_handles_large_file_efficiently() {
+    let tmp = std::env::temp_dir().join(format!(
+        "claudewatch_test_iss_large_{}",
+        std::process::id()
+    ));
+    let _ = fs::remove_dir_all(&tmp);
+    fs::create_dir_all(&tmp).unwrap();
+
+    let jsonl_path = tmp.join("session.jsonl");
+
+    // Build a large transcript with 1000+ lines
+    let mut lines_vec: Vec<String> = Vec::with_capacity(1002);
+    for i in 0..500 {
+        let user_line = serde_json::json!({"type": "user", "message": {"content": format!("message {}", i)}, "permissionMode": "default"});
+        let assistant_line = serde_json::json!({"type": "assistant", "message": {"content": [{"type": "text", "text": format!("response {}", i)}], "stop_reason": "end_turn"}});
+        lines_vec.push(serde_json::to_string(&user_line).unwrap());
+        lines_vec.push(serde_json::to_string(&assistant_line).unwrap());
+    }
+    // Add final pair — last entry is assistant with end_turn
+    let final_user = serde_json::json!({"type": "user", "message": {"content": "final question"}, "permissionMode": "default"});
+    let final_assistant = serde_json::json!({"type": "assistant", "message": {"content": [{"type": "text", "text": "final answer"}], "stop_reason": "end_turn"}});
+    lines_vec.push(serde_json::to_string(&final_user).unwrap());
+    lines_vec.push(serde_json::to_string(&final_assistant).unwrap());
+
+    let content = lines_vec.join("\n");
+    fs::write(&jsonl_path, content).unwrap();
+
+    let result = infer_session_state(jsonl_path.to_str().unwrap());
+
+    assert_eq!(
+        result, "idle",
+        "should return idle for large file where last entry is assistant with end_turn"
+    );
+
+    let _ = fs::remove_dir_all(&tmp);
+}

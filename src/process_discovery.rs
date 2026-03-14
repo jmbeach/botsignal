@@ -261,6 +261,18 @@ pub fn discover_sessions_with_processes(
             let permission_mode =
                 transcript_path.as_deref().and_then(parse_permission_mode);
 
+            let current_state = transcript_path
+                .as_deref()
+                .map(infer_session_state)
+                .or_else(|| Some("active".to_string()));
+
+            let last_updated = transcript_path.as_deref().and_then(|p| {
+                let meta = fs::metadata(p).ok()?;
+                let mtime = meta.modified().ok()?;
+                let dt: chrono::DateTime<chrono::Utc> = mtime.into();
+                Some(dt.to_rfc3339())
+            });
+
             Some(Session {
                 session_id,
                 cwd: Some(proc.cwd.clone()),
@@ -268,8 +280,9 @@ pub fn discover_sessions_with_processes(
                 tmux_pane,
                 permission_mode,
                 terminal_app,
-                current_state: None,
+                current_state,
                 last_lines: None,
+                last_updated,
             })
         })
         .collect()
@@ -455,4 +468,65 @@ pub fn parse_permission_mode(transcript_path: &str) -> Option<String> {
     }
 
     last_mode
+}
+
+/// Read a JSONL transcript file and infer the current session state from its
+/// last valid entry.
+///
+/// Returns one of: "idle", "active", "waiting_for_permission", "waiting_for_user".
+/// Defaults to "active" for missing, empty, or malformed files.
+pub fn infer_session_state(path: &str) -> String {
+    let content = match fs::read_to_string(path) {
+        Ok(c) => c,
+        Err(_) => return "active".to_string(),
+    };
+
+    // Find the last non-empty line that parses as valid JSON
+    for line in content.lines().rev() {
+        let line = line.trim();
+        if line.is_empty() {
+            continue;
+        }
+        let value: serde_json::Value = match serde_json::from_str(line) {
+            Ok(v) => v,
+            Err(_) => continue,
+        };
+
+        let entry_type = value.get("type").and_then(|t| t.as_str()).unwrap_or("");
+
+        match entry_type {
+            "user" => return "active".to_string(),
+            "assistant" => {
+                let message = match value.get("message") {
+                    Some(m) => m,
+                    None => return "active".to_string(),
+                };
+                let stop_reason = message.get("stop_reason").and_then(|s| s.as_str());
+
+                match stop_reason {
+                    Some("end_turn") => return "idle".to_string(),
+                    Some("tool_use") => {
+                        // Check content array for tool_use entries
+                        if let Some(content_arr) = message.get("content").and_then(|c| c.as_array())
+                        {
+                            let has_ask_user = content_arr.iter().any(|item| {
+                                item.get("type").and_then(|t| t.as_str()) == Some("tool_use")
+                                    && item.get("name").and_then(|n| n.as_str())
+                                        == Some("AskUserQuestion")
+                            });
+                            if has_ask_user {
+                                return "waiting_for_user".to_string();
+                            }
+                            return "waiting_for_permission".to_string();
+                        }
+                        return "waiting_for_permission".to_string();
+                    }
+                    _ => return "active".to_string(),
+                }
+            }
+            _ => return "active".to_string(),
+        }
+    }
+
+    "active".to_string()
 }

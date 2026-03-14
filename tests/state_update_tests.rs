@@ -30,6 +30,7 @@ async fn start_server_with_session(session_id: &str) -> String {
             terminal_app: None,
             current_state: None,
             last_lines: None,
+            last_updated: None,
         },
     );
     let state: AppState = Arc::new(Mutex::new(state_inner));

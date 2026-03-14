@@ -493,6 +493,7 @@ async fn notify_filters_tmux_terminal_app_to_default() {
             terminal_app: Some("tmux".into()),
             current_state: None,
             last_lines: None,
+            last_updated: None,
         },
     );
     let state: AppState = Arc::new(Mutex::new(state_inner));
@@ -569,6 +570,7 @@ async fn notify_passes_real_terminal_app_when_not_tmux() {
             terminal_app: Some("Ghostty".into()),
             current_state: None,
             last_lines: None,
+            last_updated: None,
         },
     );
     let state: AppState = Arc::new(Mutex::new(state_inner));
@@ -617,6 +619,7 @@ async fn notify_route_passes_pane_id_and_terminal_app_to_notifier() {
             terminal_app: None,
             current_state: None,
             last_lines: None,
+            last_updated: None,
         },
     );
     let state: AppState = Arc::new(Mutex::new(state_inner));

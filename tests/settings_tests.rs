@@ -188,6 +188,7 @@ async fn start_recording_server() -> (String, Arc<Mutex<Vec<RecordedCall>>>) {
             terminal_app: None,
             current_state: None,
             last_lines: None,
+            last_updated: None,
         },
     );
     let state: AppState = Arc::new(Mutex::new(state_inner));

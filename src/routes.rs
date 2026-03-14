@@ -52,6 +52,7 @@ pub async fn session_add(
         terminal_app: req.terminal_app,
         current_state: Some("active".to_string()),
         last_lines: None,
+        last_updated: Some(chrono::Utc::now().to_rfc3339()),
     };
     let mut s = lock_state(&state);
     s.sessions.insert(req.session_id, session.clone());
@@ -160,6 +161,7 @@ pub async fn notify(
                 _ => "waiting_for_user",
             };
             session.current_state = Some(new_state.to_string());
+            session.last_updated = Some(chrono::Utc::now().to_rfc3339());
             s.broadcast(StateEvent::StateChanged {
                 session_id: req.session_id.clone(),
                 state: new_state.to_string(),
@@ -184,6 +186,7 @@ pub async fn state_update(
     match s.sessions.get_mut(&req.session_id) {
         Some(session) => {
             session.current_state = Some(req.state.clone());
+            session.last_updated = Some(chrono::Utc::now().to_rfc3339());
             s.broadcast(StateEvent::StateChanged { session_id: req.session_id, state: req.state });
             StatusCode::OK
         }
