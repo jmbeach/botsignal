@@ -170,6 +170,15 @@ impl CommandRunner for RealCommandRunner {
     }
 }
 
+/// No-op command runner that does nothing (for tests).
+pub struct NoopCommandRunner;
+
+impl CommandRunner for NoopCommandRunner {
+    fn run(&self, _program: &str, _args: &[&str]) -> Result<(), std::io::Error> {
+        Ok(())
+    }
+}
+
 /// Focus a specific tmux pane by switching to its session, selecting its window, then the pane.
 /// Runs `tmux switch-client -t <pane_id>`, `tmux select-window -t <pane_id>`,
 /// and `tmux select-pane -t <pane_id>`.

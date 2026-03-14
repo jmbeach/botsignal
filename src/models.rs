@@ -325,6 +325,8 @@ pub struct State {
     pub pending_list: PendingList,
     pub tmux_resolver: TmuxResolver,
     pub broadcast_tx: broadcast::Sender<StateEvent>,
+    pub command_runner: Arc<dyn crate::tmux::CommandRunner>,
+    pub app_activator: Arc<dyn crate::tmux::NativeAppActivator>,
 }
 
 impl Default for State {
@@ -349,6 +351,8 @@ impl Default for State {
             pending_list: pending,
             tmux_resolver: Arc::new(crate::tmux::resolve_tmux_context),
             broadcast_tx,
+            command_runner: Arc::new(crate::tmux::RealCommandRunner),
+            app_activator: Arc::new(crate::tmux::RealNativeAppActivator),
         }
     }
 }
@@ -364,6 +368,8 @@ impl State {
             pending_list: Arc::new(Mutex::new(VecDeque::new())),
             tmux_resolver: Arc::new(|_| None),
             broadcast_tx,
+            command_runner: Arc::new(crate::tmux::NoopCommandRunner),
+            app_activator: Arc::new(crate::tmux::NoopNativeAppActivator),
         }
     }
 
@@ -377,6 +383,8 @@ impl State {
             pending_list,
             tmux_resolver: Arc::new(|_| None),
             broadcast_tx,
+            command_runner: Arc::new(crate::tmux::NoopCommandRunner),
+            app_activator: Arc::new(crate::tmux::NoopNativeAppActivator),
         }
     }
 
