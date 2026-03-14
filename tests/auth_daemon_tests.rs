@@ -22,6 +22,7 @@ fn state_with_session() -> AppState {
             terminal_app: None,
             current_state: None,
             last_lines: None,
+            last_updated: None,
         },
     );
     Arc::new(Mutex::new(state_inner))

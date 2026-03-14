@@ -130,6 +130,7 @@ async fn tmux_pane_parsing_detects_claude_sessions() {
                     terminal_app: Some("tmux".to_string()),
                     current_state: None,
                     last_lines: None,
+                    last_updated: None,
                 })
             } else {
                 None
@@ -185,6 +186,7 @@ async fn no_claude_panes_returns_empty_list() {
                     terminal_app: Some("tmux".to_string()),
                     current_state: None,
                     last_lines: None,
+                    last_updated: None,
                 })
             } else {
                 None
