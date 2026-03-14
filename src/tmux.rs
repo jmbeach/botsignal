@@ -658,6 +658,7 @@ pub fn scan_tmux_panes() -> Vec<Session> {
                     tmux_pane: Some(pane_id.to_string()),
                     terminal_app: Some("tmux".to_string()),
                     current_state: None,
+                    last_lines: None,
                 })
             } else {
                 None

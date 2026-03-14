@@ -266,6 +266,7 @@ async fn successful_session_remove() {
                 tmux_pane: Some("%10".to_string()),
                 terminal_app: None,
                 current_state: None,
+                last_lines: None,
             },
         );
     }

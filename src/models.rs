@@ -411,6 +411,8 @@ pub struct Session {
     pub terminal_app: Option<String>,
     #[serde(default)]
     pub current_state: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_lines: Option<Vec<serde_json::Value>>,
 }
 
 /// Hook payload received from Claude Code via stdin

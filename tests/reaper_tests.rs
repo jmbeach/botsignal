@@ -15,6 +15,7 @@ fn make_session(id: &str, cwd: &str) -> Session {
         tmux_pane: None,
         terminal_app: None,
         current_state: None,
+        last_lines: None,
     }
 }
 

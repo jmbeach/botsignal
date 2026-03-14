@@ -11,6 +11,19 @@ use axum::Extension;
 use tracing::{debug, info};
 
 use crate::models::*;
+use crate::process_discovery::read_last_lines;
+
+fn populate_last_lines(session: &mut Session) {
+    if let Some(ref path) = session.transcript_path {
+        session.last_lines = read_last_lines(std::path::Path::new(path));
+    }
+}
+
+fn populate_last_lines_vec(sessions: &mut [Session]) {
+    for session in sessions.iter_mut() {
+        populate_last_lines(session);
+    }
+}
 
 fn lock_state(state: &AppState) -> std::sync::MutexGuard<'_, crate::models::State> {
     state.lock().unwrap_or_else(|e| {
@@ -38,6 +51,7 @@ pub async fn session_add(
         tmux_pane: req.tmux_pane,
         terminal_app: req.terminal_app,
         current_state: Some("active".to_string()),
+        last_lines: None,
     };
     let mut s = lock_state(&state);
     s.sessions.insert(req.session_id, session.clone());
@@ -61,7 +75,9 @@ pub async fn session_remove(
 pub async fn status(State(state): State<AppState>) -> Json<StatusResponse> {
     info!("GET /status");
     let s = lock_state(&state);
-    let claudes: Vec<Session> = s.sessions.values().cloned().collect();
+    let mut claudes: Vec<Session> = s.sessions.values().cloned().collect();
+    drop(s);
+    populate_last_lines_vec(&mut claudes);
     debug!(session_count = claudes.len(), "status response");
     Json(StatusResponse { claudes })
 }
@@ -214,12 +230,14 @@ pub async fn ws_handler(
         // Send initial snapshot
         let (snapshot_json, mut rx) = {
             let s = lock_state(&state);
-            let claudes: Vec<Session> = s.sessions.values().cloned().collect();
+            let mut claudes: Vec<Session> = s.sessions.values().cloned().collect();
+            let rx = s.broadcast_tx.subscribe();
+            drop(s);
+            populate_last_lines_vec(&mut claudes);
             let snapshot = serde_json::json!({
                 "event": "snapshot",
                 "data": { "claudes": claudes }
             });
-            let rx = s.broadcast_tx.subscribe();
             (snapshot.to_string(), rx)
         };
 
@@ -231,8 +249,9 @@ pub async fn ws_handler(
         loop {
             match rx.recv().await {
                 Ok(event) => {
-                    let json = match &event {
-                        StateEvent::SessionAdded { session } => {
+                    let json = match event {
+                        StateEvent::SessionAdded { mut session } => {
+                            populate_last_lines(&mut session);
                             serde_json::json!({
                                 "event": "session_added",
                                 "data": { "session": session }
@@ -259,7 +278,9 @@ pub async fn ws_handler(
                     // Send fresh snapshot on lag
                     let snapshot_json = {
                         let s = lock_state(&state);
-                        let claudes: Vec<Session> = s.sessions.values().cloned().collect();
+                        let mut claudes: Vec<Session> = s.sessions.values().cloned().collect();
+                        drop(s);
+                        populate_last_lines_vec(&mut claudes);
                         serde_json::json!({
                             "event": "snapshot",
                             "data": { "claudes": claudes }

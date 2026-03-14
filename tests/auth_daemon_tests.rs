@@ -21,6 +21,7 @@ fn state_with_session() -> AppState {
             tmux_pane: Some("%42".into()),
             terminal_app: None,
             current_state: None,
+            last_lines: None,
         },
     );
     Arc::new(Mutex::new(state_inner))
