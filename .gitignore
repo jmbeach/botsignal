@@ -5,3 +5,4 @@ watch-tests.log
 .claude/settings.local.json
 .DS_Store
 .agent_review.diff
+.claude-cache/

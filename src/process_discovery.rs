@@ -525,7 +525,7 @@ pub fn infer_session_state(path: &str) -> String {
                 let stop_reason = message.get("stop_reason").and_then(|s| s.as_str());
 
                 match stop_reason {
-                    Some("end_turn") => return "idle".to_string(),
+                    Some("end_turn") | Some("stop_sequence") => return "idle".to_string(),
                     Some("tool_use") => {
                         // Check content array for tool_use entries
                         if let Some(content_arr) = message.get("content").and_then(|c| c.as_array())

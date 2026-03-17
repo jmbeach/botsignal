@@ -76,6 +76,7 @@ async fn ws_snapshot_includes_last_lines() {
             terminal_app: None,
             current_state: Some("active".into()),
             last_lines: None,
+            last_updated: None,
         },
     );
     let state: AppState = Arc::new(Mutex::new(state_inner));

@@ -2,6 +2,7 @@ pub mod models;
 pub mod process_discovery;
 pub mod reaper;
 pub mod routes;
+pub mod state_poller;
 pub mod settings;
 pub mod tmux;
 
