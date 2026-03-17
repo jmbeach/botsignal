@@ -491,7 +491,7 @@ pub fn infer_session_state(path: &str) -> String {
         Err(_) => return "active".to_string(),
     };
 
-    const TAIL_SIZE: u64 = 16 * 1024;
+    const TAIL_SIZE: u64 = 128 * 1024;
     let start = file_len.saturating_sub(TAIL_SIZE);
     if start > 0 && file.seek(SeekFrom::Start(start)).is_err() {
         return "active".to_string();
@@ -542,6 +542,8 @@ pub fn infer_session_state(path: &str) -> String {
                         }
                         return "waiting_for_permission".to_string();
                     }
+                    // Skip assistant messages with no stop_reason (streaming/partial)
+                    None => continue,
                     _ => return "active".to_string(),
                 }
             }

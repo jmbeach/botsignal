@@ -214,6 +214,45 @@ fn infer_session_state_returns_idle_for_assistant_stop_sequence() {
 }
 
 // ---------------------------------------------------------------------------
+// infer_session_state skips assistant messages with no stop_reason (streaming)
+// and finds the real end_turn behind them
+// ---------------------------------------------------------------------------
+
+#[test]
+fn infer_session_state_skips_assistant_with_no_stop_reason() {
+    let tmp = std::env::temp_dir().join(format!(
+        "claudewatch_test_iss_nostop_{}",
+        std::process::id()
+    ));
+    let _ = fs::remove_dir_all(&tmp);
+    fs::create_dir_all(&tmp).unwrap();
+
+    let jsonl_path = tmp.join("session.jsonl");
+    let lines = vec![
+        serde_json::json!({"type": "user", "message": {"content": "hello"}, "permissionMode": "default"}),
+        serde_json::json!({"type": "assistant", "message": {"content": [{"type": "text", "text": "Done."}], "stop_reason": "end_turn"}}),
+        serde_json::json!({"type": "system", "subtype": "stop_hook_summary"}),
+        // Streaming/partial assistant message with no stop_reason (null)
+        serde_json::json!({"type": "assistant", "message": {"content": [{"type": "text", "text": "partial"}], "stop_reason": null}}),
+    ];
+    let content: String = lines
+        .iter()
+        .map(|l| serde_json::to_string(l).unwrap())
+        .collect::<Vec<_>>()
+        .join("\n");
+    fs::write(&jsonl_path, content).unwrap();
+
+    let result = infer_session_state(jsonl_path.to_str().unwrap());
+
+    assert_eq!(
+        result, "idle",
+        "should skip assistant with null stop_reason and find end_turn"
+    );
+
+    let _ = fs::remove_dir_all(&tmp);
+}
+
+// ---------------------------------------------------------------------------
 // infer_session_state returns "active" for empty file
 // ---------------------------------------------------------------------------
 
