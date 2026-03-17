@@ -178,6 +178,42 @@ fn infer_session_state_returns_waiting_for_user_for_ask_user_question() {
 }
 
 // ---------------------------------------------------------------------------
+// infer_session_state returns "idle" for assistant with stop_reason "stop_sequence"
+// (e.g. API errors, interrupts that produce synthetic messages)
+// ---------------------------------------------------------------------------
+
+#[test]
+fn infer_session_state_returns_idle_for_assistant_stop_sequence() {
+    let tmp = std::env::temp_dir().join(format!(
+        "claudewatch_test_iss_stopseq_{}",
+        std::process::id()
+    ));
+    let _ = fs::remove_dir_all(&tmp);
+    fs::create_dir_all(&tmp).unwrap();
+
+    let jsonl_path = tmp.join("session.jsonl");
+    let lines = vec![
+        serde_json::json!({"type": "user", "message": {"content": "hello"}, "permissionMode": "default"}),
+        serde_json::json!({"type": "assistant", "message": {"content": [{"type": "text", "text": "API Error: Unable to connect"}], "stop_reason": "stop_sequence"}}),
+    ];
+    let content: String = lines
+        .iter()
+        .map(|l| serde_json::to_string(l).unwrap())
+        .collect::<Vec<_>>()
+        .join("\n");
+    fs::write(&jsonl_path, content).unwrap();
+
+    let result = infer_session_state(jsonl_path.to_str().unwrap());
+
+    assert_eq!(
+        result, "idle",
+        "should return idle when last entry is assistant with stop_reason stop_sequence"
+    );
+
+    let _ = fs::remove_dir_all(&tmp);
+}
+
+// ---------------------------------------------------------------------------
 // infer_session_state returns "active" for empty file
 // ---------------------------------------------------------------------------
 

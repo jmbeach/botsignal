@@ -10,6 +10,8 @@ pub enum StateEvent {
     SessionAdded { session: Session },
     SessionRemoved { session_id: String },
     StateChanged { session_id: String, state: String },
+    /// Full session update (e.g. from state poller) — includes all details.
+    SessionUpdated { session: Session },
 }
 
 /// Trait for sending desktop notifications, mockable in tests.

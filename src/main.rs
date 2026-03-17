@@ -99,6 +99,7 @@ async fn main() {
             claudewatch::tmux::check_accessibility_permissions();
 
             claudewatch::reaper::spawn_reaper(state.clone());
+            claudewatch::state_poller::spawn_state_poller(state.clone());
 
             let config_path = claudewatch::settings::config_path();
             let had_key = claudewatch::settings::load_settings(&config_path)

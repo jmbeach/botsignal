@@ -312,6 +312,13 @@ pub async fn ws_handler(
                                 "data": { "session_id": session_id, "state": state }
                             })
                         }
+                        StateEvent::SessionUpdated { mut session } => {
+                            populate_last_lines(&mut session);
+                            serde_json::json!({
+                                "event": "session_updated",
+                                "data": { "session": session }
+                            })
+                        }
                     };
                     if socket.send(Message::Text(json.to_string().into())).await.is_err() {
                         break;

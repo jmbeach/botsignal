@@ -47,6 +47,7 @@ async fn status_includes_last_lines_from_transcript_file() {
             terminal_app: None,
             current_state: Some("active".into()),
             last_lines: None,
+            last_updated: None,
         },
     );
     let state: AppState = Arc::new(Mutex::new(state_inner));
@@ -89,6 +90,7 @@ async fn status_returns_null_last_lines_for_missing_transcript() {
             terminal_app: None,
             current_state: Some("active".into()),
             last_lines: None,
+            last_updated: None,
         },
     );
     let state: AppState = Arc::new(Mutex::new(state_inner));

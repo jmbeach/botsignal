@@ -16,6 +16,7 @@ fn session_with_last_lines_none_omits_field_in_json() {
         terminal_app: None,
         current_state: None,
         last_lines: None,
+        last_updated: None,
     };
 
     let json = serde_json::to_value(&session).unwrap();
@@ -42,6 +43,7 @@ fn session_with_last_lines_some_includes_field_in_json() {
         terminal_app: None,
         current_state: None,
         last_lines: Some(lines.clone()),
+        last_updated: None,
     };
 
     let json = serde_json::to_value(&session).unwrap();
