@@ -659,16 +659,24 @@ pub fn scan_tmux_panes() -> Vec<Session> {
         .filter_map(|line| {
             let (pane_id, cmd) = line.split_once(' ')?;
             if cmd == "claude" {
+                let pane_str = pane_id.to_string();
+                let (tmux_session_name, tmux_window_name) =
+                    resolve_tmux_context(&pane_str)
+                        .map(|ctx| (Some(ctx.session_name), Some(ctx.window_name)))
+                        .unwrap_or((None, None));
                 Some(Session {
                     session_id: format!("tmux-{}", pane_id),
                     transcript_path: None,
                     cwd: None,
                     permission_mode: None,
-                    tmux_pane: Some(pane_id.to_string()),
+                    tmux_pane: Some(pane_str),
                     terminal_app: Some("tmux".to_string()),
                     current_state: Some("active".to_string()),
                     last_lines: None,
                     last_updated: None,
+                    branch: None,
+                    tmux_session_name,
+                    tmux_window_name,
                 })
             } else {
                 None

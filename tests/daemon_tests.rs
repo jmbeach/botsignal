@@ -131,6 +131,9 @@ async fn tmux_pane_parsing_detects_claude_sessions() {
                     current_state: None,
                     last_lines: None,
                     last_updated: None,
+                    branch: None,
+                    tmux_session_name: None,
+                    tmux_window_name: None,
                 })
             } else {
                 None
@@ -187,6 +190,9 @@ async fn no_claude_panes_returns_empty_list() {
                     current_state: None,
                     last_lines: None,
                     last_updated: None,
+                    branch: None,
+                    tmux_session_name: None,
+                    tmux_window_name: None,
                 })
             } else {
                 None

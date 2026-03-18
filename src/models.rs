@@ -425,6 +425,12 @@ pub struct Session {
     pub last_lines: Option<Vec<serde_json::Value>>,
     #[serde(default)]
     pub last_updated: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub branch: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tmux_session_name: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tmux_window_name: Option<String>,
 }
 
 /// Hook payload received from Claude Code via stdin
