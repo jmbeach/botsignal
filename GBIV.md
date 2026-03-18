@@ -1,16 +1,9 @@
-- [red] Serve a websocket for use with frontends
-- Detect startup state of existing sessions
-  At startup should detect from json lines:
-  Idle — Last entry is a completed assistant message with stop_reason: "end_turn"
-  Running — Recent user message or assistant message still streaming/executing tools
-  WaitingForInput - Last entry is a PreToolUse hook or AskUserQuestion tool use 
-
-
+- [red] Add support for pinning a session (just updates session state to indicate pinned true)
+- [orange] Include branch name, tmux session name, and tmux window name (if applicable for each)
+- Disable notifications from teammates by default
 - Should setup a strategy pattern for determining notification protocol. Want to support users on linux at least
   Focusing windows would also need its own strategy
-- Switch to cargo-nextest
 - Configurable sound for notifications
-- Disable notifications from teammates by default
 - I didn't get a notification for this. I think I need a PreToolUse for AskUserQuestion
  ☐ Lookup
 
