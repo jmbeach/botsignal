@@ -4,7 +4,27 @@ use std::fs::{self, File};
 use std::io::BufRead;
 use std::path::Path;
 use std::time::SystemTime;
+use std::process::Command;
 use sysinfo::{ProcessRefreshKind, RefreshKind, System, UpdateKind};
+
+/// Resolve the current git branch for a given working directory.
+/// Returns `None` if the directory is not a git repo or git is unavailable.
+pub fn resolve_git_branch(cwd: &str) -> Option<String> {
+    let output = Command::new("git")
+        .args(["rev-parse", "--abbrev-ref", "HEAD"])
+        .current_dir(cwd)
+        .output()
+        .ok()?;
+    if !output.status.success() {
+        return None;
+    }
+    let branch = String::from_utf8_lossy(&output.stdout).trim().to_string();
+    if branch.is_empty() {
+        None
+    } else {
+        Some(branch)
+    }
+}
 
 #[derive(Debug, Clone)]
 pub struct CandidateSession {
@@ -273,6 +293,13 @@ pub fn discover_sessions_with_processes(
                 Some(dt.to_rfc3339())
             });
 
+            let branch = resolve_git_branch(&proc.cwd);
+            let (tmux_session_name, tmux_window_name) = tmux_pane
+                .as_deref()
+                .and_then(crate::tmux::resolve_tmux_context)
+                .map(|ctx| (Some(ctx.session_name), Some(ctx.window_name)))
+                .unwrap_or((None, None));
+
             Some(Session {
                 session_id,
                 cwd: Some(proc.cwd.clone()),
@@ -283,6 +310,9 @@ pub fn discover_sessions_with_processes(
                 current_state,
                 last_lines: None,
                 last_updated,
+                branch,
+                tmux_session_name,
+                tmux_window_name,
             })
         })
         .collect()

@@ -46,6 +46,9 @@ async fn navigate_returns_200_for_valid_session_with_tmux_pane() {
             current_state: None,
             last_lines: None,
             last_updated: None,
+            branch: None,
+            tmux_session_name: None,
+            tmux_window_name: None,
         },
     );
     let state: AppState = Arc::new(Mutex::new(state_inner));
@@ -109,6 +112,9 @@ async fn navigate_returns_422_for_session_without_tmux_pane() {
             current_state: None,
             last_lines: None,
             last_updated: None,
+            branch: None,
+            tmux_session_name: None,
+            tmux_window_name: None,
         },
     );
     let state: AppState = Arc::new(Mutex::new(state_inner));

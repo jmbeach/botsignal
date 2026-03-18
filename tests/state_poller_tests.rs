@@ -15,6 +15,9 @@ fn make_session(id: &str, transcript_path: Option<&str>, current_state: Option<&
         current_state: current_state.map(|s| s.to_string()),
         last_lines: None,
         last_updated: None,
+        branch: None,
+        tmux_session_name: None,
+        tmux_window_name: None,
     }
 }
 

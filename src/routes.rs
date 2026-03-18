@@ -11,7 +11,7 @@ use axum::Extension;
 use tracing::{debug, info};
 
 use crate::models::*;
-use crate::process_discovery::read_last_lines;
+use crate::process_discovery::{read_last_lines, resolve_git_branch};
 
 fn populate_last_lines(session: &mut Session) {
     if let Some(ref path) = session.transcript_path {
@@ -43,6 +43,13 @@ pub async fn session_add(
             .as_deref()
             .and_then(crate::process_discovery::parse_permission_mode)
     });
+    let branch = req.cwd.as_deref().and_then(resolve_git_branch);
+    let (tmux_session_name, tmux_window_name) = req
+        .tmux_pane
+        .as_deref()
+        .and_then(crate::tmux::resolve_tmux_context)
+        .map(|ctx| (Some(ctx.session_name), Some(ctx.window_name)))
+        .unwrap_or((None, None));
     let session = Session {
         session_id: req.session_id.clone(),
         transcript_path: req.transcript_path,
@@ -53,6 +60,9 @@ pub async fn session_add(
         current_state: Some("active".to_string()),
         last_lines: None,
         last_updated: Some(chrono::Utc::now().to_rfc3339()),
+        branch,
+        tmux_session_name,
+        tmux_window_name,
     };
     let mut s = lock_state(&state);
     s.sessions.insert(req.session_id, session.clone());

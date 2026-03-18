@@ -268,6 +268,9 @@ async fn successful_session_remove() {
                 current_state: None,
                 last_lines: None,
                 last_updated: None,
+                branch: None,
+                tmux_session_name: None,
+                tmux_window_name: None,
             },
         );
     }

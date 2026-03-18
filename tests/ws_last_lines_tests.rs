@@ -77,6 +77,9 @@ async fn ws_snapshot_includes_last_lines() {
             current_state: Some("active".into()),
             last_lines: None,
             last_updated: None,
+            branch: None,
+            tmux_session_name: None,
+            tmux_window_name: None,
         },
     );
     let state: AppState = Arc::new(Mutex::new(state_inner));

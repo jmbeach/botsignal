@@ -18,6 +18,7 @@ needs updating for new terminals)?
 ─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
   4. Chat about this
   5. Skip interview and plan immediately
+- scan_tmux_panes only matches cmd == "claude" but Claude CLI sometimes reports its version string (e.g. 2.1.76) as the process name, causing panes to not be detected at startup. Consider removing scan_tmux_panes entirely and relying on discover_sessions which uses actual process inspection via sysinfo + build_pane_pid_map.
 - Package as plugin to simplify installation
 
 ---
