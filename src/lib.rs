@@ -134,10 +134,21 @@ pub fn build_authenticated_router_with_bind_addr(
     api_key: impl Into<String>,
     bind_addr: IpAddr,
 ) -> axum::Router {
+    use axum::http::HeaderValue;
     use axum::routing::get;
+    use tower_http::cors::{AllowOrigin, Any, CorsLayer};
 
     let api_key: Arc<String> = Arc::new(api_key.into());
     let bind_addr: Arc<IpAddr> = Arc::new(bind_addr);
+
+    let cors = CorsLayer::new()
+        .allow_origin(AllowOrigin::predicate(|origin: &HeaderValue, _| {
+            origin.to_str().is_ok_and(|s| {
+                s.starts_with("http://localhost:") || s.starts_with("http://127.0.0.1:")
+            })
+        }))
+        .allow_methods(Any)
+        .allow_headers(Any);
 
     axum::Router::new()
         .route("/ws", get(routes::ws_handler))
@@ -148,4 +159,5 @@ pub fn build_authenticated_router_with_bind_addr(
         .layer(Extension(api_key))
         .layer(Extension(bind_addr))
         .with_state(state)
+        .layer(cors)
 }
