@@ -63,6 +63,7 @@ pub async fn session_add(
         branch,
         tmux_session_name,
         tmux_window_name,
+        pinned: false,
     };
     let mut s = lock_state(&state);
     s.sessions.insert(req.session_id, session.clone());
@@ -238,6 +239,26 @@ pub async fn state_update(
             session.current_state = Some(req.state.clone());
             session.last_updated = Some(chrono::Utc::now().to_rfc3339());
             s.broadcast(StateEvent::StateChanged { session_id: req.session_id, state: req.state });
+            StatusCode::OK
+        }
+        None => StatusCode::NOT_FOUND,
+    }
+}
+
+pub async fn pin(
+    State(state): State<AppState>,
+    Json(req): Json<PinRequest>,
+) -> StatusCode {
+    info!(session_id = %req.session_id, pinned = %req.pinned, "POST /pin");
+    let mut s = lock_state(&state);
+    match s.sessions.get_mut(&req.session_id) {
+        Some(session) => {
+            session.pinned = req.pinned;
+            let current_state = session.current_state.clone().unwrap_or_else(|| "unknown".to_string());
+            s.broadcast(StateEvent::StateChanged {
+                session_id: req.session_id,
+                state: current_state,
+            });
             StatusCode::OK
         }
         None => StatusCode::NOT_FOUND,

@@ -271,6 +271,7 @@ async fn successful_session_remove() {
                 branch: None,
                 tmux_session_name: None,
                 tmux_window_name: None,
+                pinned: false,
             },
         );
     }

@@ -326,6 +326,7 @@ pub fn discover_sessions_with_processes(
                 branch,
                 tmux_session_name,
                 tmux_window_name,
+                pinned: false,
             })
         })
         .collect()

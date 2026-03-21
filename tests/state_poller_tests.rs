@@ -18,6 +18,7 @@ fn make_session(id: &str, transcript_path: Option<&str>, current_state: Option<&
         branch: None,
         tmux_session_name: None,
         tmux_window_name: None,
+        pinned: false,
     }
 }
 

@@ -431,6 +431,15 @@ pub struct Session {
     pub tmux_session_name: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tmux_window_name: Option<String>,
+    #[serde(default)]
+    pub pinned: bool,
+}
+
+/// Request body for POST /pin
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PinRequest {
+    pub session_id: String,
+    pub pinned: bool,
 }
 
 /// Hook payload received from Claude Code via stdin

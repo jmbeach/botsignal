@@ -18,6 +18,7 @@ fn session_with_all_context_fields_serializes_to_json() {
         branch: Some("feature/foo".into()),
         tmux_session_name: Some("dev".into()),
         tmux_window_name: Some("editor".into()),
+        pinned: false,
     };
 
     let json = serde_json::to_value(&session).unwrap();
@@ -55,6 +56,7 @@ fn session_with_context_fields_none_omits_from_json() {
         branch: None,
         tmux_session_name: None,
         tmux_window_name: None,
+        pinned: false,
     };
 
     let json = serde_json::to_value(&session).unwrap();
@@ -109,6 +111,7 @@ fn round_trip_preserves_context_field_values() {
         branch: Some("main".into()),
         tmux_session_name: Some("work".into()),
         tmux_window_name: Some("build".into()),
+        pinned: false,
     };
 
     let json_str = serde_json::to_string(&session).unwrap();

@@ -74,6 +74,7 @@ async fn start_server_with_tracking(
                 branch: None,
                 tmux_session_name: None,
                 tmux_window_name: None,
+                pinned: false,
             },
         );
     }
