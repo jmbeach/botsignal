@@ -1,4 +1,3 @@
-use crate::models::Session;
 use std::collections::HashMap;
 use std::process::Command;
 
@@ -629,58 +628,3 @@ fn click_window_titlebar(window_ref: accessibility_sys::AXUIElementRef) {
     }
 }
 
-/// Scan tmux panes for running Claude sessions.
-/// Returns an empty vec if tmux is not available.
-pub fn scan_tmux_panes() -> Vec<Session> {
-    let output = match Command::new("tmux")
-        .args([
-            "list-panes",
-            "-a",
-            "-F",
-            "#{pane_id} #{pane_current_command}",
-        ])
-        .output()
-    {
-        Ok(o) => o,
-        Err(_) => {
-            eprintln!("Warning: tmux not available, skipping pane scan");
-            return Vec::new();
-        }
-    };
-
-    if !output.status.success() {
-        eprintln!("Warning: tmux command failed, skipping pane scan");
-        return Vec::new();
-    }
-
-    let stdout = String::from_utf8_lossy(&output.stdout);
-    stdout
-        .lines()
-        .filter_map(|line| {
-            let (pane_id, cmd) = line.split_once(' ')?;
-            if cmd == "claude" {
-                let pane_str = pane_id.to_string();
-                let (tmux_session_name, tmux_window_name) =
-                    resolve_tmux_context(&pane_str)
-                        .map(|ctx| (Some(ctx.session_name), Some(ctx.window_name)))
-                        .unwrap_or((None, None));
-                Some(Session {
-                    session_id: format!("tmux-{}", pane_id),
-                    transcript_path: None,
-                    cwd: None,
-                    permission_mode: None,
-                    tmux_pane: Some(pane_str),
-                    terminal_app: Some("tmux".to_string()),
-                    current_state: Some("active".to_string()),
-                    last_lines: None,
-                    last_updated: None,
-                    branch: None,
-                    tmux_session_name,
-                    tmux_window_name,
-                })
-            } else {
-                None
-            }
-        })
-        .collect()
-}

@@ -128,14 +128,27 @@ pub fn detect_terminal_app() -> Option<String> {
     })
 }
 
+/// Check whether a sysinfo Process represents a Claude CLI instance.
+/// Prefers the executable path (immune to process-title changes) and
+/// falls back to the kernel process name.
+fn is_claude_process(p: &sysinfo::Process) -> bool {
+    if let Some(file_name) = p.exe().and_then(|ep| ep.file_name().map(|f| f.to_os_string())) {
+        return file_name.to_string_lossy() == "claude";
+    }
+    p.name().to_string_lossy() == "claude"
+}
+
 pub fn enumerate_claude_processes() -> Vec<ProcessInfo> {
     let sys = System::new_with_specifics(
-        RefreshKind::nothing()
-            .with_processes(ProcessRefreshKind::nothing().with_cwd(UpdateKind::Always)),
+        RefreshKind::nothing().with_processes(
+            ProcessRefreshKind::nothing()
+                .with_cwd(UpdateKind::Always)
+                .with_exe(UpdateKind::Always),
+        ),
     );
     sys.processes()
         .values()
-        .filter(|p| p.name().to_string_lossy() == "claude")
+        .filter(|p| is_claude_process(p))
         .filter_map(|p| {
             let pid = p.pid().as_u32();
             let parent_pid = p.parent().map(|ppid| ppid.as_u32());
