@@ -45,14 +45,6 @@ enum Commands {
     Keygen,
 }
 
-fn truncate_message(s: &str, max: usize) -> String {
-    if s.len() > max {
-        let truncated: String = s.chars().take(max - 3).collect();
-        format!("{truncated}...")
-    } else {
-        s.to_string()
-    }
-}
 
 /// Load API key and bind address from settings for CLI subcommands.
 /// Precedence for API key: CLAUDEWATCH_API_KEY env var > config file > auto-generate.
@@ -277,62 +269,14 @@ async fn main() {
                 }
             };
 
-            // Detect hook type and map fields to a NotifyRequest
-            let hook_event = raw.get("hook_event_name").and_then(|v| v.as_str());
-            let req = match hook_event {
-                Some("Stop") => {
-                    let session_id =
-                        raw["session_id"].as_str().unwrap_or("unknown").to_string();
-                    let last_msg = raw
-                        .get("last_assistant_message")
-                        .and_then(|v| v.as_str())
-                        .unwrap_or("Task completed");
-                    let message = truncate_message(last_msg, 200);
-                    NotifyRequest {
-                        session_id,
-                        title: "Claude finished".to_string(),
-                        message,
-                        notification_type: Some("stop".to_string()),
-                        tmux_pane,
-                    }
-                }
-                Some("PreToolUse") => {
-                    let tool_name = raw
-                        .get("tool_name")
-                        .and_then(|v| v.as_str())
-                        .unwrap_or("");
-                    if tool_name != "AskUserQuestion" {
-                        // Only AskUserQuestion needs a notification; exit silently for others
-                        return;
-                    }
-                    let session_id =
-                        raw["session_id"].as_str().unwrap_or("unknown").to_string();
-                    let question = raw
-                        .get("tool_input")
-                        .and_then(|v| v.get("question"))
-                        .and_then(|v| v.as_str())
-                        .unwrap_or("Claude has a question");
-                    let message = truncate_message(question, 200);
-                    NotifyRequest {
-                        session_id,
-                        title: "Claude has a question".to_string(),
-                        message,
-                        notification_type: None,
-                        tmux_pane,
-                    }
-                }
-                _ => {
-                    let mut req: NotifyRequest = match serde_json::from_value(raw) {
-                        Ok(r) => r,
-                        Err(e) => {
-                            eprintln!("Error: invalid hook JSON: {}", e);
-                            std::process::exit(1);
-                        }
-                    };
-                    req.tmux_pane = tmux_pane;
-                    req
+            let mut req = match claudewatch::build_notify_request(&raw) {
+                Some(r) => r,
+                None => {
+                    // Non-AskUserQuestion PreToolUse, or invalid JSON (logged by build_notify_request)
+                    return;
                 }
             };
+            req.tmux_pane = tmux_pane;
 
             let port = claudewatch::get_port();
             let url = format!("http://{}:{}/notify", bind_addr, port);
