@@ -52,7 +52,7 @@ curl http://127.0.0.1:3456/status
 
 ## Wiring Up Claude Code Hooks
 
-Configure your Claude Code hooks (`SessionStart`, `SessionEnd`, `Notification`, `Stop`, `UserPromptSubmit`) to call the CLI subcommands. For example in your Claude Code hooks config:
+Configure your Claude Code hooks (`SessionStart`, `SessionEnd`, `Notification`, `Stop`, `UserPromptSubmit`, `PreToolUse`) to call the CLI subcommands. For example in your Claude Code hooks config:
 
 ```jsonc
 "hooks": {
@@ -102,6 +102,17 @@ Configure your Claude Code hooks (`SessionStart`, `SessionEnd`, `Notification`, 
         {
           "type": "command",
           "command": "claudewatch state-active $TMUX_PANE"
+        }
+      ]
+    }
+  ],
+  "PreToolUse": [
+    {
+      "matcher": "AskUserQuestion",
+      "hooks": [
+        {
+          "type": "command",
+          "command": "claudewatch notify $TMUX_PANE"
         }
       ]
     }
