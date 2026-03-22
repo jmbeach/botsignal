@@ -218,7 +218,8 @@ pub async fn navigate(
         (app, pane, s.command_runner.clone(), s.app_activator.clone())
     };
 
-    if let Err(e) = crate::tmux::activate_terminal(&terminal_app, &*runner, &*activator) {
+    let active_pid = crate::tmux::frontmost_pid();
+    if let Err(e) = crate::tmux::activate_terminal(&terminal_app, &*runner, &*activator, active_pid) {
         tracing::warn!(terminal_app = %terminal_app, error = %e, "activate_terminal failed during navigate");
     }
     if let Err(e) = crate::tmux::focus_tmux_pane(&tmux_pane, &*runner) {

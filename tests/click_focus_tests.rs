@@ -78,7 +78,7 @@ fn activate_terminal_succeeds_for_any_app() {
     let runner = RecordingCommandRunner::new();
     let activator = NoopNativeAppActivator;
     // With NoopNativeAppActivator, falls back to `open -a`
-    let result = activate_terminal("Ghostty", &runner, &activator);
+    let result = activate_terminal("Ghostty", &runner, &activator, None);
     assert!(result.is_ok());
 }
 
@@ -89,7 +89,7 @@ fn activate_terminal_falls_back_to_open_for_nonexistent_app() {
     // NoopNativeAppActivator simulates app not found, so fallback to `open -a`
     let runner = RecordingCommandRunner::new();
     let activator = NoopNativeAppActivator;
-    let result = activate_terminal("NonExistentApp12345", &runner, &activator);
+    let result = activate_terminal("NonExistentApp12345", &runner, &activator, None);
     assert!(result.is_ok());
 
     let cmds = runner.recorded();
@@ -105,7 +105,7 @@ fn activate_terminal_native_uses_runner_for_osascript_when_app_is_found() {
     // MockNativeAppActivator pretends the app is found (no real macOS API calls)
     let runner = RecordingCommandRunner::new();
     let activator = MockNativeAppActivator { pid: 12345 };
-    let result = activate_terminal("Finder", &runner, &activator);
+    let result = activate_terminal("Finder", &runner, &activator, None);
     assert!(result.is_ok());
 
     let cmds = runner.recorded();
@@ -381,11 +381,11 @@ fn activate_terminal_rejects_invalid_app_name() {
 
     let runner = RecordingCommandRunner::new();
     let activator = NoopNativeAppActivator;
-    let result = activate_terminal("-malicious", &runner, &activator);
+    let result = activate_terminal("-malicious", &runner, &activator, None);
     assert!(result.is_err(), "should reject app name starting with dash");
     assert_eq!(runner.recorded().len(), 0, "no commands should be executed");
 
-    let result2 = activate_terminal("", &runner, &activator);
+    let result2 = activate_terminal("", &runner, &activator, None);
     assert!(result2.is_err(), "should reject empty app name");
 }
 

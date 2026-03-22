@@ -118,8 +118,6 @@ pub trait NativeAppActivator: Send + Sync {
     fn find_app(&self, app_name: &str) -> Option<i32>;
     /// Raise the frontmost window of an app by PID using Accessibility APIs (no click).
     fn raise_window(&self, pid: i32);
-    /// Check if the app with the given PID is currently the active (frontmost) application.
-    fn is_app_active(&self, pid: i32) -> bool;
     /// Simulate a click on the window title bar to restore first-responder status.
     fn click_titlebar(&self, pid: i32);
 }
@@ -134,9 +132,6 @@ impl NativeAppActivator for RealNativeAppActivator {
     fn raise_window(&self, pid: i32) {
         ax_raise_window(pid);
     }
-    fn is_app_active(&self, pid: i32) -> bool {
-        is_app_active(pid)
-    }
     fn click_titlebar(&self, pid: i32) {
         ax_click_titlebar(pid);
     }
@@ -150,9 +145,6 @@ impl NativeAppActivator for NoopNativeAppActivator {
         None
     }
     fn raise_window(&self, _pid: i32) {}
-    fn is_app_active(&self, _pid: i32) -> bool {
-        false
-    }
     fn click_titlebar(&self, _pid: i32) {}
 }
 
@@ -166,9 +158,6 @@ impl NativeAppActivator for MockNativeAppActivator {
         Some(self.pid)
     }
     fn raise_window(&self, _pid: i32) {}
-    fn is_app_active(&self, _pid: i32) -> bool {
-        false
-    }
     fn click_titlebar(&self, _pid: i32) {}
 }
 
@@ -217,10 +206,11 @@ pub fn activate_terminal(
     app_name: &str,
     runner: &dyn CommandRunner,
     activator: &dyn NativeAppActivator,
+    frontmost_pid: Option<i32>,
 ) -> Result<(), std::io::Error> {
     validate_app_name(app_name)?;
     if let Some(pid) = activator.find_app(app_name) {
-        let was_active = activator.is_app_active(pid);
+        let was_active = frontmost_pid == Some(pid);
 
         let t1 = std::time::Instant::now();
         activator.raise_window(pid);
@@ -432,21 +422,11 @@ fn ax_raise_window(pid: i32) {
     }
 }
 
-/// Check if the app with the given PID is currently the active (frontmost) application.
-fn is_app_active(pid: i32) -> bool {
-    use objc2_foundation::NSArray;
-
+/// Return the PID of the currently frontmost (active) application, or None.
+pub fn frontmost_pid() -> Option<i32> {
     let workspace = unsafe { objc2_app_kit::NSWorkspace::sharedWorkspace() };
-    let apps = unsafe { workspace.runningApplications() };
-    let count = NSArray::count(&apps);
-
-    for i in 0..count {
-        let app = unsafe { apps.objectAtIndex(i) };
-        if unsafe { app.processIdentifier() } == pid {
-            return unsafe { app.isActive() };
-        }
-    }
-    false
+    let app = unsafe { workspace.frontmostApplication() }?;
+    Some(unsafe { app.processIdentifier() })
 }
 
 /// Find the frontmost window of an app by PID and click its title bar.
