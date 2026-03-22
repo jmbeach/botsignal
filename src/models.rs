@@ -122,10 +122,16 @@ impl NotificationPoller {
     pub fn spawn_polling_thread(&self) {
         let pending = self.pending.clone();
         std::thread::spawn(move || {
-            use crate::tmux::{RealCommandRunner, activate_terminal, focus_tmux_pane};
+            use crate::tmux::{RealCommandRunner, activate_terminal, focus_tmux_pane, frontmost_pid};
             let runner = RealCommandRunner;
 
             loop {
+                // Snapshot frontmost app PID before checking notifications.
+                // This must happen before try_wait() because clicking a
+                // notification deactivates the terminal, making a later
+                // check unreliable.
+                let active_pid = frontmost_pid();
+
                 // Phase 1: Collect completed notifications while holding the lock
                 let completed: Vec<(Option<String>, String, bool)>;
                 let had_pending;
@@ -197,7 +203,7 @@ impl NotificationPoller {
                         "Click detected, activating"
                     );
                     let activator = crate::tmux::RealNativeAppActivator;
-                    if let Err(e) = activate_terminal(terminal_app, &runner, &activator) {
+                    if let Err(e) = activate_terminal(terminal_app, &runner, &activator, active_pid) {
                         eprintln!(
                             "[claudewatch] Failed to activate terminal '{}': {}",
                             terminal_app, e

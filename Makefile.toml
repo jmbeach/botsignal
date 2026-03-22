@@ -1,5 +1,5 @@
 [tasks.watch]
-script = ["RUST_LOG=debug cargo watch -w src -- sh -c 'cargo clippy 2>&1 | tee watch.log; cargo run start 2>&1 | tee -a watch.log'"]
+script = ["RUST_LOG=debug cargo watch -w src -- sh -c 'cargo clippy 2>&1 | tee watch.log; cargo run --color never start 2>&1 | tee -a watch.log'"]
 
 [tasks.watch-tests]
 script = ["cargo watch -w src -- sh -c 'cargo nextest run 2>&1 | tee watch-tests.log && echo \"Test run finished at $(date +%Y-%m-%dT%H:%M:%S)\" >> watch-tests.log'"]
