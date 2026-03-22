@@ -4,7 +4,7 @@
 
 Claude Code supports **hooks** -- lifecycle callbacks that fire at specific points during a session. claudewatch relies on these hooks to track active Claude sessions on your machine. By configuring hooks in your Claude Code settings, every session automatically registers and deregisters itself with the claudewatch daemon.
 
-Claude Code supports six hook events relevant to claudewatch:
+Claude Code supports seven hook events relevant to claudewatch:
 
 | Hook Event           | When It Fires                                      |
 |----------------------|----------------------------------------------------|
@@ -14,6 +14,7 @@ Claude Code supports six hook events relevant to claudewatch:
 | `Stop`               | When Claude finishes a response (task completion)   |
 | `UserPromptSubmit`   | When the user submits a prompt, before Claude processes it |
 | `PreToolUse`         | Before Claude uses a tool (filtered to `AskUserQuestion`) |
+| `PostToolUse`        | After a tool completes (filtered to `AskUserQuestion`)    |
 
 ## Prerequisites
 
@@ -92,6 +93,17 @@ Add the following to your `~/.claude/settings.json` file:
           }
         ]
       }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "AskUserQuestion",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "claudewatch state-active $TMUX_PANE"
+          }
+        ]
+      }
     ]
   }
 }
@@ -167,6 +179,7 @@ The `$TMUX_PANE` environment variable is set automatically by tmux in every pane
 - **Stop** -- `claudewatch notify $TMUX_PANE` also handles Stop events. When it detects `hook_event_name: "Stop"` in the payload, it constructs a "Claude finished" notification using the `last_assistant_message` as the body and POSTs to `/notify`.
 - **UserPromptSubmit** -- `claudewatch state-active $TMUX_PANE` reads the hook JSON from stdin, extracts the `session_id`, and POSTs to `/state-update` to set the session state back to `active`. This completes the idle→active cycle so sessions show as running while Claude is processing.
 - **PreToolUse (AskUserQuestion)** -- `claudewatch notify $TMUX_PANE` fires when Claude is about to ask the user a question via the `AskUserQuestion` tool. The `matcher` field ensures this hook only triggers for that specific tool, not every tool use. This sends a notification so you know Claude needs your input.
+- **PostToolUse (AskUserQuestion)** -- `claudewatch state-active $TMUX_PANE` fires after the user answers Claude's question. This transitions the session state from `waiting_for_user` back to `active`, completing the question→answer cycle.
 
 ## Verifying the Setup
 
