@@ -116,8 +116,12 @@ pub trait CommandRunner: Send + Sync {
 pub trait NativeAppActivator: Send + Sync {
     /// Find a running app by name and return its PID, or None if not running.
     fn find_app(&self, app_name: &str) -> Option<i32>;
-    /// Raise the frontmost window of an app by PID using Accessibility APIs.
+    /// Raise the frontmost window of an app by PID using Accessibility APIs (no click).
     fn raise_window(&self, pid: i32);
+    /// Check if the app with the given PID is currently the active (frontmost) application.
+    fn is_app_active(&self, pid: i32) -> bool;
+    /// Simulate a click on the window title bar to restore first-responder status.
+    fn click_titlebar(&self, pid: i32);
 }
 
 /// Real implementation that calls macOS native APIs.
@@ -130,6 +134,12 @@ impl NativeAppActivator for RealNativeAppActivator {
     fn raise_window(&self, pid: i32) {
         ax_raise_window(pid);
     }
+    fn is_app_active(&self, pid: i32) -> bool {
+        is_app_active(pid)
+    }
+    fn click_titlebar(&self, pid: i32) {
+        ax_click_titlebar(pid);
+    }
 }
 
 /// No-op activator that never finds any app (for tests).
@@ -140,6 +150,10 @@ impl NativeAppActivator for NoopNativeAppActivator {
         None
     }
     fn raise_window(&self, _pid: i32) {}
+    fn is_app_active(&self, _pid: i32) -> bool {
+        false
+    }
+    fn click_titlebar(&self, _pid: i32) {}
 }
 
 /// Mock activator that pretends the app is found with a given PID (for tests).
@@ -152,6 +166,10 @@ impl NativeAppActivator for MockNativeAppActivator {
         Some(self.pid)
     }
     fn raise_window(&self, _pid: i32) {}
+    fn is_app_active(&self, _pid: i32) -> bool {
+        false
+    }
+    fn click_titlebar(&self, _pid: i32) {}
 }
 
 /// Real command runner that executes via std::process::Command.
@@ -202,13 +220,29 @@ pub fn activate_terminal(
 ) -> Result<(), std::io::Error> {
     validate_app_name(app_name)?;
     if let Some(pid) = activator.find_app(app_name) {
+        let was_active = activator.is_app_active(pid);
+
         let t1 = std::time::Instant::now();
         activator.raise_window(pid);
         tracing::debug!("ax_raise_window took {:?}", t1.elapsed());
+
         // open -a handles desktop/Space switching
         if let Err(e) = runner.run("open", &["-a", app_name]) {
             tracing::debug!("open -a {app_name} failed: {e}");
         }
+
+        // Only click title bar if terminal was already active on this Space.
+        // The click restores first-responder which AX APIs don't handle when
+        // the app is already frontmost. When switching Spaces, open -a
+        // activates the app fresh and the click is unnecessary (and would
+        // land on the wrong window before the Space transition completes).
+        if was_active {
+            tracing::debug!("App was already active, clicking title bar for first-responder");
+            activator.click_titlebar(pid);
+        } else {
+            tracing::debug!("App was not active (likely Space switch), skipping title bar click");
+        }
+
         return Ok(());
     }
     // Fallback: app may not be running yet, use open -a to launch it
@@ -261,45 +295,45 @@ pub fn check_accessibility_permissions() {
     }
 }
 
-/// Use the Accessibility API to raise the frontmost window of an app,
-/// giving it keyboard focus. Sets kAXFrontmostAttribute on the app and
-/// kAXMainAttribute on the window to ensure keyboard focus is restored
-/// even when the app is already the frontmost application.
-fn ax_raise_window(pid: i32) {
+/// Returned by `ax_get_app_and_window` — caller must CFRelease both refs when done.
+struct AXAppWindow {
+    app_ref: accessibility_sys::AXUIElementRef,
+    window_ref: core_foundation::base::CFTypeRef,
+}
+
+impl Drop for AXAppWindow {
+    fn drop(&mut self) {
+        unsafe {
+            core_foundation::base::CFRelease(self.window_ref);
+            core_foundation::base::CFRelease(self.app_ref as _);
+        }
+    }
+}
+
+/// Get the AXUIElement for an app and its frontmost window.
+/// Returns None if accessibility is not trusted, the app element can't be
+/// created, or no window is found. The returned refs are +1 retained and
+/// released automatically when AXAppWindow is dropped.
+fn ax_get_app_and_window(pid: i32) -> Option<AXAppWindow> {
     use accessibility_sys::{
         AXIsProcessTrusted, AXUIElementCopyAttributeValue, AXUIElementCreateApplication,
-        AXUIElementPerformAction, AXUIElementSetAttributeValue, kAXFocusedWindowAttribute,
-        kAXFrontmostAttribute, kAXMainAttribute, kAXRaiseAction, kAXWindowsAttribute,
+        kAXFocusedWindowAttribute, kAXWindowsAttribute,
     };
     use core_foundation::array::CFArray;
     use core_foundation::base::{CFType, TCFType};
-    use core_foundation::boolean::CFBoolean;
     use core_foundation::string::CFString;
     use std::ptr;
 
     unsafe {
         if !AXIsProcessTrusted() {
-            tracing::debug!("AXRaise skipped: accessibility not trusted");
-            return;
+            tracing::debug!("ax_get_app_and_window skipped: accessibility not trusted");
+            return None;
         }
 
         let app_ref = AXUIElementCreateApplication(pid);
         if app_ref.is_null() {
             tracing::debug!("AXUIElementCreateApplication returned null for pid {pid}");
-            return;
-        }
-
-        // Force the application to be frontmost (keyboard focus)
-        let frontmost_attr = CFString::from_static_string(kAXFrontmostAttribute);
-        let frontmost_err = AXUIElementSetAttributeValue(
-            app_ref,
-            frontmost_attr.as_concrete_TypeRef(),
-            CFBoolean::true_value().as_CFTypeRef(),
-        );
-        if frontmost_err != 0 {
-            tracing::debug!("AXSetFrontmost failed (err={frontmost_err})");
-        } else {
-            tracing::debug!("AXSetFrontmost succeeded");
+            return None;
         }
 
         // Try to get the focused window first
@@ -321,23 +355,62 @@ fn ax_raise_window(pid: i32) {
             if windows_err != 0 || windows_ref.is_null() {
                 tracing::debug!("AXWindows also failed (err={windows_err}), giving up");
                 core_foundation::base::CFRelease(app_ref as _);
-                return;
+                return None;
             }
             let windows: CFArray<CFType> = CFArray::wrap_under_create_rule(windows_ref as _);
             if windows.is_empty() {
                 tracing::debug!("AXWindows returned empty array");
                 core_foundation::base::CFRelease(app_ref as _);
-                return;
+                return None;
             }
             window_ref = windows.get(0).unwrap().as_CFTypeRef();
-            // Retain since we'll use it after the array could be dropped
+            // Retain since we'll use it after the array is dropped
             core_foundation::base::CFRetain(window_ref);
         }
 
-        // window_ref is +1 retained (either from CopyAttributeValue or explicit CFRetain above)
+        Some(AXAppWindow {
+            app_ref,
+            window_ref,
+        })
+    }
+}
+
+/// Use the Accessibility API to raise the frontmost window of an app,
+/// giving it keyboard focus. Sets kAXFrontmostAttribute on the app and
+/// kAXMainAttribute on the window to ensure keyboard focus is restored
+/// even when the app is already the frontmost application.
+fn ax_raise_window(pid: i32) {
+    use accessibility_sys::{
+        AXUIElementPerformAction, AXUIElementSetAttributeValue, kAXFrontmostAttribute,
+        kAXMainAttribute, kAXRaiseAction,
+    };
+    use core_foundation::base::TCFType;
+    use core_foundation::boolean::CFBoolean;
+    use core_foundation::string::CFString;
+
+    let aw = match ax_get_app_and_window(pid) {
+        Some(aw) => aw,
+        None => return,
+    };
+
+    unsafe {
+        // Force the application to be frontmost (keyboard focus)
+        let frontmost_attr = CFString::from_static_string(kAXFrontmostAttribute);
+        let frontmost_err = AXUIElementSetAttributeValue(
+            aw.app_ref,
+            frontmost_attr.as_concrete_TypeRef(),
+            CFBoolean::true_value().as_CFTypeRef(),
+        );
+        if frontmost_err != 0 {
+            tracing::debug!("AXSetFrontmost failed (err={frontmost_err})");
+        } else {
+            tracing::debug!("AXSetFrontmost succeeded");
+        }
+
         // Perform kAXRaiseAction on the window (Z-order)
         let action = CFString::from_static_string(kAXRaiseAction);
-        let raise_err = AXUIElementPerformAction(window_ref as _, action.as_concrete_TypeRef());
+        let raise_err =
+            AXUIElementPerformAction(aw.window_ref as _, action.as_concrete_TypeRef());
         if raise_err != 0 {
             tracing::debug!("AXRaise failed (err={raise_err})");
         } else {
@@ -347,7 +420,7 @@ fn ax_raise_window(pid: i32) {
         // Set the window as the main window (key window for keyboard input)
         let main_attr = CFString::from_static_string(kAXMainAttribute);
         let main_err = AXUIElementSetAttributeValue(
-            window_ref as _,
+            aw.window_ref as _,
             main_attr.as_concrete_TypeRef(),
             CFBoolean::true_value().as_CFTypeRef(),
         );
@@ -356,15 +429,30 @@ fn ax_raise_window(pid: i32) {
         } else {
             tracing::debug!("AXSetMain succeeded");
         }
+    }
+}
 
-        // Synthesize a mouse click on the window's title bar to restore
-        // first-responder status within the window. This is needed because
-        // app/window-level activation APIs don't restore the terminal view's
-        // first-responder when the app was already frontmost.
-        click_window_titlebar(window_ref as _);
+/// Check if the app with the given PID is currently the active (frontmost) application.
+fn is_app_active(pid: i32) -> bool {
+    use objc2_foundation::NSArray;
 
-        core_foundation::base::CFRelease(window_ref);
-        core_foundation::base::CFRelease(app_ref as _);
+    let workspace = unsafe { objc2_app_kit::NSWorkspace::sharedWorkspace() };
+    let apps = unsafe { workspace.runningApplications() };
+    let count = NSArray::count(&apps);
+
+    for i in 0..count {
+        let app = unsafe { apps.objectAtIndex(i) };
+        if unsafe { app.processIdentifier() } == pid {
+            return unsafe { app.isActive() };
+        }
+    }
+    false
+}
+
+/// Find the frontmost window of an app by PID and click its title bar.
+fn ax_click_titlebar(pid: i32) {
+    if let Some(aw) = ax_get_app_and_window(pid) {
+        click_window_titlebar(aw.window_ref as _);
     }
 }
 
