@@ -50,6 +50,11 @@ pub async fn session_add(
         .and_then(crate::tmux::resolve_tmux_context)
         .map(|ctx| (Some(ctx.session_name), Some(ctx.window_name)))
         .unwrap_or((None, None));
+    let current_state = req
+        .transcript_path
+        .as_deref()
+        .map(crate::process_discovery::infer_session_state)
+        .unwrap_or_else(|| "active".to_string());
     let session = Session {
         session_id: req.session_id.clone(),
         transcript_path: req.transcript_path,
@@ -57,7 +62,7 @@ pub async fn session_add(
         permission_mode,
         tmux_pane: req.tmux_pane,
         terminal_app: req.terminal_app,
-        current_state: Some("active".to_string()),
+        current_state: Some(current_state),
         last_lines: None,
         last_updated: Some(chrono::Utc::now().to_rfc3339()),
         branch,

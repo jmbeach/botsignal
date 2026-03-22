@@ -560,7 +560,26 @@ pub fn infer_session_state(path: &str) -> String {
         let entry_type = value.get("type").and_then(|t| t.as_str()).unwrap_or("");
 
         match entry_type {
-            "user" => return "active".to_string(),
+            "user" => {
+                // Skip meta entries (system-generated wrappers)
+                if value.get("isMeta").and_then(|v| v.as_bool()).unwrap_or(false) {
+                    continue;
+                }
+                // Skip local command entries (/exit, stdout, caveats)
+                if let Some(content) = value
+                    .get("message")
+                    .and_then(|m| m.get("content"))
+                    .and_then(|c| c.as_str())
+                {
+                    if content.contains("<command-name>")
+                        || content.contains("<local-command-stdout>")
+                        || content.contains("<local-command-caveat>")
+                    {
+                        continue;
+                    }
+                }
+                return "active".to_string();
+            }
             "assistant" => {
                 let message = match value.get("message") {
                     Some(m) => m,
