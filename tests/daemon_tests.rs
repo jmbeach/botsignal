@@ -1,7 +1,7 @@
 use std::net::TcpListener as StdTcpListener;
 use std::sync::{Arc, Mutex};
 
-use claudewatch::models::{AppState, NoopNotifier, Session, State, StatusResponse};
+use claudewatch::models::{AppState, NoopNotifier, State, StatusResponse};
 use claudewatch::{DEFAULT_PORT, build_router};
 use tokio::net::TcpListener;
 
@@ -100,109 +100,6 @@ async fn port_already_in_use_fails_to_bind() {
     assert!(
         result.is_err(),
         "binding to an already-occupied port should fail"
-    );
-}
-
-// ---------------------------------------------------------------------------
-// Scenario 4: tmux is running with Claude sessions
-// Test the parsing logic of scan_tmux_panes by exercising the same parsing
-// algorithm against mock `tmux list-panes` output.
-// ---------------------------------------------------------------------------
-#[tokio::test]
-async fn tmux_pane_parsing_detects_claude_sessions() {
-    // Simulate the output of:
-    //   tmux list-panes -a -F '#{pane_id} #{pane_current_command}'
-    let mock_output = "%0 bash\n%1 claude\n%2 vim\n%3 claude\n";
-
-    let sessions: Vec<Session> = mock_output
-        .lines()
-        .filter_map(|line| {
-            let mut parts = line.splitn(2, ' ');
-            let pane_id = parts.next()?;
-            let cmd = parts.next()?;
-            if cmd == "claude" {
-                Some(Session {
-                    session_id: format!("tmux-{}", pane_id),
-                    transcript_path: None,
-                    cwd: None,
-                    permission_mode: None,
-                    tmux_pane: Some(pane_id.to_string()),
-                    terminal_app: Some("tmux".to_string()),
-                    current_state: None,
-                    last_lines: None,
-                    last_updated: None,
-                    branch: None,
-                    tmux_session_name: None,
-                    tmux_window_name: None,
-                })
-            } else {
-                None
-            }
-        })
-        .collect();
-
-    assert_eq!(sessions.len(), 2, "should detect exactly 2 claude panes");
-    assert_eq!(sessions[0].session_id, "tmux-%1");
-    assert_eq!(sessions[0].tmux_pane.as_deref(), Some("%1"));
-    assert_eq!(sessions[1].session_id, "tmux-%3");
-    assert_eq!(sessions[1].tmux_pane.as_deref(), Some("%3"));
-}
-
-// ---------------------------------------------------------------------------
-// Scenario 5: tmux is not available
-// WHEN tmux is not installed or not running
-// THEN scan_tmux_panes returns an empty vec gracefully (no panic)
-// ---------------------------------------------------------------------------
-#[tokio::test]
-async fn tmux_not_available_returns_empty_vec() {
-    // In CI or environments without tmux, scan_tmux_panes should not panic
-    // and should return an empty vec. If tmux IS running, it may return
-    // sessions, but the key contract is: it never panics.
-    let sessions = claudewatch::tmux::scan_tmux_panes();
-    // Assert the function completed without panic. If tmux is truly
-    // unavailable the vec will be empty.
-    let _ = sessions;
-}
-
-// ---------------------------------------------------------------------------
-// Scenario 6: No Claude panes found
-// WHEN tmux is running but no panes are running `claude`
-// THEN the parsing returns an empty session list
-// ---------------------------------------------------------------------------
-#[tokio::test]
-async fn no_claude_panes_returns_empty_list() {
-    let mock_output = "%0 bash\n%1 vim\n%2 zsh\n";
-
-    let sessions: Vec<Session> = mock_output
-        .lines()
-        .filter_map(|line| {
-            let mut parts = line.splitn(2, ' ');
-            let pane_id = parts.next()?;
-            let cmd = parts.next()?;
-            if cmd == "claude" {
-                Some(Session {
-                    session_id: format!("tmux-{}", pane_id),
-                    transcript_path: None,
-                    cwd: None,
-                    permission_mode: None,
-                    tmux_pane: Some(pane_id.to_string()),
-                    terminal_app: Some("tmux".to_string()),
-                    current_state: None,
-                    last_lines: None,
-                    last_updated: None,
-                    branch: None,
-                    tmux_session_name: None,
-                    tmux_window_name: None,
-                })
-            } else {
-                None
-            }
-        })
-        .collect();
-
-    assert!(
-        sessions.is_empty(),
-        "no claude commands means empty session list"
     );
 }
 

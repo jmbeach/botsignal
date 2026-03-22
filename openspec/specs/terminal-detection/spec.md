@@ -76,3 +76,22 @@ The config file and `CLAUDEWATCH_TERMINAL` serve as fallbacks for when auto-dete
 #### Scenario: Default when nothing works
 - **WHEN** auto-detection returns None, no `CLAUDEWATCH_TERMINAL` is set, and config file has default terminal
 - **THEN** the resolved terminal app SHALL be `"Terminal"`
+
+### Requirement: Unified session discovery at startup
+The daemon SHALL use `discover_sessions()` as the sole mechanism for detecting Claude sessions at startup. The system SHALL NOT use tmux `pane_current_command` string matching for session detection.
+
+#### Scenario: Claude session detected in tmux pane at startup
+- **WHEN** the daemon starts up
+- **AND** a Claude process is running inside a tmux pane
+- **THEN** `discover_sessions()` SHALL detect the session by matching the Claude process's parent PID to the pane's shell PID via `build_pane_pid_map()`
+- **AND** the session SHALL include the correct `tmux_pane`, `tmux_session_name`, and `tmux_window_name`
+
+#### Scenario: Claude CLI reports version string as process name
+- **WHEN** the daemon starts up
+- **AND** a Claude CLI process is running but reports its version string (e.g. `"2.1.76"`) as the tmux `pane_current_command`
+- **THEN** the session SHALL still be detected because `discover_sessions()` uses OS-level process inspection rather than tmux command name matching
+
+#### Scenario: No Claude sessions running
+- **WHEN** the daemon starts up
+- **AND** no Claude processes are running in any tmux panes
+- **THEN** `discover_sessions()` SHALL return an empty list for tmux-based sessions

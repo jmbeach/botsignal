@@ -76,15 +76,6 @@ async fn main() {
         Commands::Start => {
             let state: AppState = Arc::new(Mutex::new(State::default()));
 
-            // Scan tmux panes on startup
-            let sessions = claudewatch::tmux::scan_tmux_panes();
-            {
-                let mut s = state.lock().unwrap();
-                for session in sessions {
-                    s.sessions.insert(session.session_id.clone(), session);
-                }
-            }
-
             // Discover pre-existing Claude sessions via process scanning
             let discovered = claudewatch::process_discovery::discover_sessions();
             {
