@@ -20,6 +20,7 @@ fn session_with_last_lines_none_omits_field_in_json() {
         branch: None,
         tmux_session_name: None,
         tmux_window_name: None,
+        pinned: false,
     };
 
     let json = serde_json::to_value(&session).unwrap();
@@ -50,6 +51,7 @@ fn session_with_last_lines_some_includes_field_in_json() {
         branch: None,
         tmux_session_name: None,
         tmux_window_name: None,
+        pinned: false,
     };
 
     let json = serde_json::to_value(&session).unwrap();

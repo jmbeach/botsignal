@@ -26,6 +26,7 @@ fn state_with_session() -> AppState {
             branch: None,
             tmux_session_name: None,
             tmux_window_name: None,
+            pinned: false,
         },
     );
     Arc::new(Mutex::new(state_inner))

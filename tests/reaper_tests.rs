@@ -20,6 +20,7 @@ fn make_session(id: &str, cwd: &str) -> Session {
         branch: None,
         tmux_session_name: None,
         tmux_window_name: None,
+        pinned: false,
     }
 }
 

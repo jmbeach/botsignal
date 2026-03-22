@@ -33,6 +33,7 @@ fn session_struct_has_last_updated_field() {
         branch: None,
         tmux_session_name: None,
         tmux_window_name: None,
+        pinned: false,
     };
 
     let json = serde_json::to_value(&session).unwrap();

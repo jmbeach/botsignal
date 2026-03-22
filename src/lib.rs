@@ -54,6 +54,7 @@ fn routes() -> axum::Router<AppState> {
         .route("/notify", post(routes::notify))
         .route("/state-update", post(routes::state_update))
         .route("/navigate", post(routes::navigate))
+        .route("/pin", post(routes::pin))
         .route("/status", get(routes::status))
 }
 

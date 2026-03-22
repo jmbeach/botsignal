@@ -497,6 +497,7 @@ async fn notify_filters_tmux_terminal_app_to_default() {
             branch: None,
             tmux_session_name: None,
             tmux_window_name: None,
+            pinned: false,
         },
     );
     let state: AppState = Arc::new(Mutex::new(state_inner));
@@ -577,6 +578,7 @@ async fn notify_passes_real_terminal_app_when_not_tmux() {
             branch: None,
             tmux_session_name: None,
             tmux_window_name: None,
+            pinned: false,
         },
     );
     let state: AppState = Arc::new(Mutex::new(state_inner));
@@ -629,6 +631,7 @@ async fn notify_route_passes_pane_id_and_terminal_app_to_notifier() {
             branch: None,
             tmux_session_name: None,
             tmux_window_name: None,
+            pinned: false,
         },
     );
     let state: AppState = Arc::new(Mutex::new(state_inner));
