@@ -196,13 +196,30 @@ impl NotificationPoller {
                     if !should_focus {
                         continue;
                     }
+
+                    // Skip focus actions if the user is already on the correct pane
+                    let activator = crate::tmux::RealNativeAppActivator;
+                    if crate::tmux::should_suppress_notification(
+                        pane_id.as_deref(),
+                        terminal_app,
+                        &runner,
+                        &activator,
+                        active_pid,
+                    ) {
+                        tracing::info!(
+                            terminal = %terminal_app,
+                            pane = ?pane_id,
+                            "Click focus skipped — pane is already focused"
+                        );
+                        continue;
+                    }
+
                     let click_start = std::time::Instant::now();
                     tracing::debug!(
                         terminal = %terminal_app,
                         pane = ?pane_id,
                         "Click detected, activating"
                     );
-                    let activator = crate::tmux::RealNativeAppActivator;
                     if let Err(e) = activate_terminal(terminal_app, &runner, &activator, active_pid) {
                         eprintln!(
                             "[claudewatch] Failed to activate terminal '{}': {}",

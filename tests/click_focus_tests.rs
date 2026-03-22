@@ -27,6 +27,18 @@ impl CommandRunner for RecordingCommandRunner {
         ));
         Ok(())
     }
+
+    fn run_with_output(&self, program: &str, args: &[&str]) -> Result<std::process::Output, std::io::Error> {
+        self.commands.lock().unwrap().push((
+            program.to_string(),
+            args.iter().map(|s| s.to_string()).collect(),
+        ));
+        Ok(std::process::Output {
+            status: std::process::ExitStatus::default(),
+            stdout: Vec::new(),
+            stderr: Vec::new(),
+        })
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -423,6 +435,15 @@ impl CommandRunner for FailingCommandRunner {
         } else {
             Ok(())
         }
+    }
+
+    fn run_with_output(&self, program: &str, args: &[&str]) -> Result<std::process::Output, std::io::Error> {
+        self.run(program, args)?;
+        Ok(std::process::Output {
+            status: std::process::ExitStatus::default(),
+            stdout: Vec::new(),
+            stderr: Vec::new(),
+        })
     }
 }
 

@@ -110,6 +110,7 @@ pub fn build_pane_pid_map() -> HashMap<u32, String> {
 /// Trait for running shell commands, mockable in tests.
 pub trait CommandRunner: Send + Sync {
     fn run(&self, program: &str, args: &[&str]) -> Result<(), std::io::Error>;
+    fn run_with_output(&self, program: &str, args: &[&str]) -> Result<std::process::Output, std::io::Error>;
 }
 
 /// Trait for native macOS app activation, mockable in tests.
@@ -120,6 +121,10 @@ pub trait NativeAppActivator: Send + Sync {
     fn raise_window(&self, pid: i32);
     /// Simulate a click on the window title bar to restore first-responder status.
     fn click_titlebar(&self, pid: i32);
+    /// Return the number of windows for the app with the given PID.
+    fn window_count(&self, pid: i32) -> usize;
+    /// Return the PID of the currently frontmost (active) application, or None.
+    fn frontmost_pid(&self) -> Option<i32>;
 }
 
 /// Real implementation that calls macOS native APIs.
@@ -135,6 +140,12 @@ impl NativeAppActivator for RealNativeAppActivator {
     fn click_titlebar(&self, pid: i32) {
         ax_click_titlebar(pid);
     }
+    fn window_count(&self, pid: i32) -> usize {
+        ax_window_count(pid)
+    }
+    fn frontmost_pid(&self) -> Option<i32> {
+        frontmost_pid()
+    }
 }
 
 /// No-op activator that never finds any app (for tests).
@@ -146,6 +157,12 @@ impl NativeAppActivator for NoopNativeAppActivator {
     }
     fn raise_window(&self, _pid: i32) {}
     fn click_titlebar(&self, _pid: i32) {}
+    fn window_count(&self, _pid: i32) -> usize {
+        0
+    }
+    fn frontmost_pid(&self) -> Option<i32> {
+        None
+    }
 }
 
 /// Mock activator that pretends the app is found with a given PID (for tests).
@@ -159,6 +176,12 @@ impl NativeAppActivator for MockNativeAppActivator {
     }
     fn raise_window(&self, _pid: i32) {}
     fn click_titlebar(&self, _pid: i32) {}
+    fn window_count(&self, _pid: i32) -> usize {
+        1
+    }
+    fn frontmost_pid(&self) -> Option<i32> {
+        Some(self.pid)
+    }
 }
 
 /// Real command runner that executes via std::process::Command.
@@ -174,6 +197,10 @@ impl CommandRunner for RealCommandRunner {
         }
         Ok(())
     }
+
+    fn run_with_output(&self, program: &str, args: &[&str]) -> Result<std::process::Output, std::io::Error> {
+        Command::new(program).args(args).output()
+    }
 }
 
 /// No-op command runner that does nothing (for tests).
@@ -182,6 +209,14 @@ pub struct NoopCommandRunner;
 impl CommandRunner for NoopCommandRunner {
     fn run(&self, _program: &str, _args: &[&str]) -> Result<(), std::io::Error> {
         Ok(())
+    }
+
+    fn run_with_output(&self, _program: &str, _args: &[&str]) -> Result<std::process::Output, std::io::Error> {
+        Ok(std::process::Output {
+            status: std::process::ExitStatus::default(),
+            stdout: Vec::new(),
+            stderr: Vec::new(),
+        })
     }
 }
 
@@ -419,6 +454,112 @@ fn ax_raise_window(pid: i32) {
         } else {
             tracing::debug!("AXSetMain succeeded");
         }
+    }
+}
+
+/// Check whether a tmux pane is fully focused: session attached, window active, pane active.
+/// Returns false on any error (fail-open).
+pub fn is_pane_focused(pane_id: &str, runner: &dyn CommandRunner) -> bool {
+    if validate_pane_id(pane_id).is_err() {
+        return false;
+    }
+    let output = match runner.run_with_output(
+        "tmux",
+        &[
+            "display-message",
+            "-p",
+            "-t",
+            pane_id,
+            "#{session_attached} #{window_active} #{pane_active}",
+        ],
+    ) {
+        Ok(o) => o,
+        Err(_) => return false,
+    };
+    if !output.status.success() {
+        return false;
+    }
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let parts: Vec<&str> = stdout.split_whitespace().collect();
+    parts.len() == 3 && parts[0] == "1" && parts[1] == "1" && parts[2] == "1"
+}
+
+/// Determine whether a desktop notification should be suppressed because the user
+/// is already looking at the relevant pane/window.
+///
+/// For tmux sessions (`tmux_pane` is `Some`): suppress when the pane is fully focused
+/// AND the terminal app is the frontmost application.
+///
+/// For non-tmux sessions (`tmux_pane` is `None`): suppress when the terminal app is
+/// frontmost AND has exactly one window.
+pub fn should_suppress_notification(
+    tmux_pane: Option<&str>,
+    terminal_app: &str,
+    runner: &dyn CommandRunner,
+    activator: &dyn NativeAppActivator,
+    frontmost_pid: Option<i32>,
+) -> bool {
+    // Check if the terminal app is frontmost
+    let terminal_pid = match activator.find_app(terminal_app) {
+        Some(pid) => pid,
+        None => return false,
+    };
+    let is_frontmost = frontmost_pid == Some(terminal_pid);
+    if !is_frontmost {
+        return false;
+    }
+
+    match tmux_pane {
+        Some(pane_id) => {
+            // Tmux session: pane must be fully focused AND terminal frontmost
+            is_pane_focused(pane_id, runner)
+        }
+        None => {
+            // Non-tmux session: terminal must be frontmost with exactly one window
+            activator.window_count(terminal_pid) == 1
+        }
+    }
+}
+
+/// Query the number of windows for an app by PID using the Accessibility API.
+/// Returns 0 on failure.
+fn ax_window_count(pid: i32) -> usize {
+    use accessibility_sys::{
+        AXIsProcessTrusted, AXUIElementCopyAttributeValue, AXUIElementCreateApplication,
+        kAXWindowsAttribute,
+    };
+    use core_foundation::array::CFArray;
+    use core_foundation::base::{CFType, TCFType};
+    use core_foundation::string::CFString;
+    use std::ptr;
+
+    unsafe {
+        if !AXIsProcessTrusted() {
+            return 0;
+        }
+
+        let app_ref = AXUIElementCreateApplication(pid);
+        if app_ref.is_null() {
+            return 0;
+        }
+
+        let attr = CFString::from_static_string(kAXWindowsAttribute);
+        let mut windows_ref: core_foundation::base::CFTypeRef = ptr::null();
+        let err = AXUIElementCopyAttributeValue(
+            app_ref,
+            attr.as_concrete_TypeRef(),
+            &mut windows_ref,
+        );
+
+        if err != 0 || windows_ref.is_null() {
+            core_foundation::base::CFRelease(app_ref as _);
+            return 0;
+        }
+
+        let windows: CFArray<CFType> = CFArray::wrap_under_create_rule(windows_ref as _);
+        let count = windows.len() as usize;
+        core_foundation::base::CFRelease(app_ref as _);
+        count
     }
 }
 
