@@ -142,9 +142,9 @@ pub async fn notify(
     });
 
     // Clone the Arc<dyn Notifier> and PendingList so we can work without holding the state lock
-    let (notifier, pending_list) = {
+    let (notifier, pending_list, command_runner, app_activator) = {
         let s = lock_state(&state);
-        (s.notifier.clone(), s.pending_list.clone())
+        (s.notifier.clone(), s.pending_list.clone(), s.command_runner.clone(), s.app_activator.clone())
     };
 
     // Dedup: dismiss any existing pending notification for this session before sending the new one.
@@ -158,14 +158,28 @@ pub async fn notify(
         remove_pending_for_session(&mut list, &req.session_id);
     }
 
-    notifier.send(
-        &req.title,
-        subtitle.as_deref(),
-        &req.message,
-        &req.session_id,
+    // Check if the user is already looking at the pane — if so, skip the notification.
+    let active_pid = app_activator.frontmost_pid();
+    let suppressed = crate::tmux::should_suppress_notification(
         req.tmux_pane.as_deref(),
         &terminal_app,
+        &*command_runner,
+        &*app_activator,
+        active_pid,
     );
+
+    if suppressed {
+        info!(session_id = %req.session_id, "notification suppressed — pane is focused");
+    } else {
+        notifier.send(
+            &req.title,
+            subtitle.as_deref(),
+            &req.message,
+            &req.session_id,
+            req.tmux_pane.as_deref(),
+            &terminal_app,
+        );
+    }
 
     // Update session state based on notification type
     {
