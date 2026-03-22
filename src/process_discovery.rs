@@ -566,17 +566,17 @@ pub fn infer_session_state(path: &str) -> String {
                     continue;
                 }
                 // Skip local command entries (/exit, stdout, caveats)
-                if let Some(content) = value
+                if value
                     .get("message")
                     .and_then(|m| m.get("content"))
                     .and_then(|c| c.as_str())
+                    .is_some_and(|content| {
+                        content.contains("<command-name>")
+                            || content.contains("<local-command-stdout>")
+                            || content.contains("<local-command-caveat>")
+                    })
                 {
-                    if content.contains("<command-name>")
-                        || content.contains("<local-command-stdout>")
-                        || content.contains("<local-command-caveat>")
-                    {
-                        continue;
-                    }
+                    continue;
                 }
                 return "active".to_string();
             }
