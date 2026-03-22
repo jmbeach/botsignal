@@ -16,7 +16,83 @@ use axum::{
     response::{IntoResponse, Response},
     Extension, Json,
 };
-use models::AppState;
+use models::{AppState, NotifyRequest};
+
+/// Truncate a string to `max` characters, appending "..." if truncated.
+pub fn truncate_message(s: &str, max: usize) -> String {
+    let char_count = s.chars().count();
+    if char_count > max {
+        let truncated: String = s.chars().take(max - 3).collect();
+        format!("{truncated}...")
+    } else {
+        s.to_string()
+    }
+}
+
+/// Build a `NotifyRequest` from a raw hook JSON payload.
+///
+/// Returns `None` for `PreToolUse` events that are not `AskUserQuestion`.
+/// For all other recognized hook events, returns `Some(NotifyRequest)`.
+pub fn build_notify_request(raw: &serde_json::Value) -> Option<NotifyRequest> {
+    let hook_event = raw.get("hook_event_name").and_then(|v| v.as_str());
+    match hook_event {
+        Some("Stop") => {
+            let session_id = raw["session_id"].as_str().unwrap_or("unknown").to_string();
+            let last_msg = raw
+                .get("last_assistant_message")
+                .and_then(|v| v.as_str())
+                .unwrap_or("Task completed");
+            let message = truncate_message(last_msg, 200);
+            Some(NotifyRequest {
+                session_id,
+                title: "Claude finished".to_string(),
+                message,
+                notification_type: Some("stop".to_string()),
+                tmux_pane: None,
+            })
+        }
+        Some("PreToolUse") => {
+            let tool_name = raw
+                .get("tool_name")
+                .and_then(|v| v.as_str())
+                .unwrap_or("");
+            if tool_name != "AskUserQuestion" {
+                return None;
+            }
+            let session_id = raw["session_id"].as_str().unwrap_or("unknown").to_string();
+            let question_opt = raw
+                .get("tool_input")
+                .and_then(|v| v.get("question"))
+                .and_then(|v| v.as_str());
+
+            let title = match question_opt {
+                Some(q) => {
+                    let prefixed = format!("Q: {}", q);
+                    truncate_message(&prefixed, 80)
+                }
+                None => "Claude has a question".to_string(),
+            };
+
+            let message_source = question_opt.unwrap_or("Claude has a question");
+            let message = truncate_message(message_source, 200);
+
+            Some(NotifyRequest {
+                session_id,
+                title,
+                message,
+                notification_type: None,
+                tmux_pane: None,
+            })
+        }
+        _ => match serde_json::from_value(raw.clone()) {
+            Ok(req) => Some(req),
+            Err(e) => {
+                eprintln!("Error: invalid hook JSON: {}", e);
+                None
+            }
+        },
+    }
+}
 
 /// Default port for the claudewatch daemon
 pub const DEFAULT_PORT: u16 = 3456;

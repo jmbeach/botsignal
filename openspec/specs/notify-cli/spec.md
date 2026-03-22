@@ -1,7 +1,7 @@
 ## Requirements
 
 ### Requirement: CLI notify command reads hook JSON from stdin and forwards to daemon
-The `claudewatch notify` command SHALL read the Notification hook JSON payload from stdin, optionally accept a tmux pane ID argument, and forward the combined payload to the daemon's `/notify` endpoint.
+The `claudewatch notify` command SHALL read the Notification hook JSON payload from stdin, optionally accept a tmux pane ID argument, and forward the combined payload to the daemon's `/notify` endpoint. For `PreToolUse` events where `tool_name` is `AskUserQuestion`, the CLI SHALL use a truncated preview of the question text as the notification title, prefixed with `"Q: "` and truncated to 80 characters.
 
 #### Scenario: Successful notify with tmux pane
 - **WHEN** the user runs `claudewatch notify %42` and provides valid Notification hook JSON on stdin
@@ -12,6 +12,20 @@ The `claudewatch notify` command SHALL read the Notification hook JSON payload f
 - **WHEN** the user runs `claudewatch notify` (no pane argument) and provides valid Notification hook JSON on stdin
 - **THEN** the CLI SHALL POST to `/notify` without a `tmux_pane` field
 - **THEN** the CLI SHALL exit with code 0
+
+#### Scenario: AskUserQuestion notification title uses question preview
+- **WHEN** the CLI receives a `PreToolUse` hook payload with `tool_name: "AskUserQuestion"` and `tool_input.question` containing "What database should we use for the new analytics service?"
+- **THEN** the notification title SHALL be `"Q: What database should we use for the new analytics service?"` (truncated to 80 characters if longer)
+- **THEN** the notification message body SHALL contain the question text truncated to 200 characters
+
+#### Scenario: AskUserQuestion with missing question text
+- **WHEN** the CLI receives a `PreToolUse` hook payload with `tool_name: "AskUserQuestion"` but `tool_input.question` is absent
+- **THEN** the notification title SHALL fall back to `"Claude has a question"`
+
+#### Scenario: AskUserQuestion with long question text
+- **WHEN** the CLI receives a `PreToolUse` hook payload with `tool_name: "AskUserQuestion"` and `tool_input.question` is longer than 80 characters
+- **THEN** the notification title SHALL be truncated to 80 characters with `"..."` appended
+- **THEN** the notification message body SHALL contain the full question truncated to 200 characters
 
 ### Requirement: CLI handles daemon not running
 The CLI SHALL handle the case where the daemon is not reachable.
