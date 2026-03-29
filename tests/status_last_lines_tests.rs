@@ -15,7 +15,6 @@ async fn start_server(state: AppState) -> String {
 }
 
 // ---------------------------------------------------------------------------
-// Ticket: cla-kl5j
 // Test GET /status includes last_lines in response
 // WHEN a session has a transcript file with several JSON lines
 // THEN GET /status SHALL include last_lines with up to 5 parsed JSON values
@@ -74,7 +73,6 @@ async fn status_includes_last_lines_from_transcript_file() {
 }
 
 // ---------------------------------------------------------------------------
-// Ticket: cla-a7xh
 // Test GET /status returns null last_lines for missing transcript
 // WHEN a session's transcript_path points to a non-existent file
 // THEN GET /status SHALL return last_lines as null for that session

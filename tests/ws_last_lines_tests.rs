@@ -53,7 +53,6 @@ fn create_transcript_file(num_lines: usize) -> (NamedTempFile, String) {
 }
 
 // ---------------------------------------------------------------------------
-// Ticket: cla-tp5t
 // Test WebSocket snapshot includes last_lines
 // WHEN a WebSocket connection is established with pre-populated sessions
 // THEN each session in the snapshot SHALL have a last_lines field
@@ -133,7 +132,6 @@ async fn ws_snapshot_includes_last_lines() {
 }
 
 // ---------------------------------------------------------------------------
-// Ticket: cla-xf1d
 // Test WebSocket session_added event includes last_lines
 // WHEN a session is added via POST /session-add with a transcript file
 // THEN the session_added event SHALL include last_lines

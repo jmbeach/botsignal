@@ -4,7 +4,6 @@ use tempfile::NamedTempFile;
 
 // ---------------------------------------------------------------------------
 // read_last_lines returns last 5 lines from file with >5 lines
-// Ticket: cla-imiz
 // ---------------------------------------------------------------------------
 
 #[test]
@@ -29,7 +28,6 @@ fn read_last_lines_returns_last_5_from_10_line_file() {
 
 // ---------------------------------------------------------------------------
 // read_last_lines returns all lines from file with <5 lines
-// Ticket: cla-z6sv
 // ---------------------------------------------------------------------------
 
 #[test]
@@ -52,7 +50,6 @@ fn read_last_lines_returns_all_from_3_line_file() {
 
 // ---------------------------------------------------------------------------
 // read_last_lines returns None for missing file
-// Ticket: cla-xq0z
 // ---------------------------------------------------------------------------
 
 #[test]
@@ -69,7 +66,6 @@ fn read_last_lines_returns_none_for_missing_file() {
 
 // ---------------------------------------------------------------------------
 // read_last_lines skips invalid JSON lines
-// Ticket: cla-qo93
 // ---------------------------------------------------------------------------
 
 #[test]
@@ -99,7 +95,6 @@ fn read_last_lines_skips_invalid_json_lines() {
 
 // ---------------------------------------------------------------------------
 // read_last_lines returns empty vec for empty file
-// Ticket: cla-d5zd
 // ---------------------------------------------------------------------------
 
 #[test]

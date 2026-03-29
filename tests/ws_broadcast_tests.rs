@@ -1,7 +1,6 @@
 use claudewatch::models::{State, StateEvent};
 
 // ---------------------------------------------------------------------------
-// Ticket: cla-o6a6
 // Test: StateEvent enum exists with the expected variants
 // ---------------------------------------------------------------------------
 
@@ -73,7 +72,6 @@ async fn state_event_state_changed_variant_exists() {
 }
 
 // ---------------------------------------------------------------------------
-// Ticket: cla-o6a6
 // Test: State has a broadcast sender and we can subscribe/receive events
 // ---------------------------------------------------------------------------
 

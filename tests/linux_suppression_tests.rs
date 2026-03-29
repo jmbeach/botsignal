@@ -15,7 +15,6 @@
 //   4. non-tmux + terminal frontmost + exactly 1 window          → suppress
 //   5. non-tmux + terminal frontmost + multiple windows          → don't suppress
 //
-// Ticket: cla-ca9z
 
 #[cfg(target_os = "linux")]
 mod linux_suppression_tests {

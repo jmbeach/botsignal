@@ -12,7 +12,6 @@
 //   - `claudewatch::platform` exists
 //   - `LinuxPlatform` and its test-seam constructor exist
 //
-// Ticket: cla-y7qa
 
 #[cfg(target_os = "linux")]
 mod linux_notification_content_tests {

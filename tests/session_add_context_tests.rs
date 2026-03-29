@@ -1,4 +1,3 @@
-// Ticket: cla-kpaq
 // Integration tests for POST /session-add enrichment with context fields
 
 use claudewatch::models::{

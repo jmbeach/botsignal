@@ -1,7 +1,6 @@
 #![cfg(target_os = "linux")]
 // Tests for the wm_class_for() function defined in LinuxPlatform.
 //
-// Ticket: cla-bstt
 
 use claudewatch::platform::linux::wm_class_for;
 

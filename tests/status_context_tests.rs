@@ -1,4 +1,3 @@
-// Ticket: cla-fl47
 // Integration tests for /status response with context fields
 
 use claudewatch::models::{

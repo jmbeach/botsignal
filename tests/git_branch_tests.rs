@@ -1,4 +1,3 @@
-// Ticket: cla-v1rx
 // Unit tests for resolve_git_branch function
 
 use claudewatch::process_discovery::resolve_git_branch;

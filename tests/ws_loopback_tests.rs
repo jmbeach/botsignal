@@ -35,7 +35,6 @@ async fn spawn_server_with_bind_addr(
 }
 
 // ---------------------------------------------------------------------------
-// Ticket: cla-fher
 // Scenario: Non-loopback bind address rejected
 // WHEN a client sends a WebSocket upgrade request to GET /ws
 //   AND the daemon is bound to a non-loopback address (e.g., 0.0.0.0)
@@ -73,7 +72,6 @@ async fn ws_rejected_on_non_loopback_bind_address() {
 }
 
 // ---------------------------------------------------------------------------
-// Ticket: cla-lc94
 // Scenario: Loopback bind address allowed
 // WHEN a client sends a WebSocket upgrade request to GET /ws?token=<valid_key>
 //   AND the daemon is bound to a loopback address (127.0.0.1)

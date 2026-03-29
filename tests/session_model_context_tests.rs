@@ -1,4 +1,3 @@
-// Ticket: cla-u19j
 // Session serialization tests for branch, tmux_session_name, tmux_window_name fields
 
 use claudewatch::models::Session;

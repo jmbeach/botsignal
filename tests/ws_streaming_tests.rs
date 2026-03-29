@@ -47,7 +47,6 @@ fn parse_ws_message(msg: tokio_tungstenite::tungstenite::Message) -> serde_json:
 }
 
 // ---------------------------------------------------------------------------
-// Ticket: cla-k8tp
 // Scenario: Client receives snapshot on connect (with pre-populated sessions)
 // WHEN a WebSocket connection is established to a server with existing sessions
 // THEN the first message SHALL be a snapshot containing all current sessions
@@ -135,7 +134,6 @@ async fn client_receives_snapshot_with_pre_populated_sessions() {
 }
 
 // ---------------------------------------------------------------------------
-// Ticket: cla-hr8q
 // Scenario: session_added event sent when POST /session-add is called
 // WHEN a session is added via POST /session-add
 // THEN all connected WebSocket clients SHALL receive a session_added event
@@ -195,7 +193,6 @@ async fn session_added_event_sent_on_session_add() {
 }
 
 // ---------------------------------------------------------------------------
-// Ticket: cla-k7v0
 // Scenario: session_removed event sent when POST /session-remove is called
 // WHEN a session is removed via POST /session-remove
 // THEN all connected WebSocket clients SHALL receive a session_removed event
@@ -266,7 +263,6 @@ async fn session_removed_event_sent_on_session_remove() {
 }
 
 // ---------------------------------------------------------------------------
-// Ticket: cla-9zfi
 // Scenario: state_changed event sent when POST /state-update is called
 // WHEN a session's state is updated via POST /state-update
 // THEN all connected WebSocket clients SHALL receive a state_changed event
@@ -342,7 +338,6 @@ async fn state_changed_event_sent_on_state_update() {
 }
 
 // ---------------------------------------------------------------------------
-// Ticket: cla-lu4x
 // Scenario: state_changed event sent when POST /notify is called
 // WHEN a notification with type "stop" is sent via POST /notify
 // THEN all connected WebSocket clients SHALL receive a state_changed event

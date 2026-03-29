@@ -2,7 +2,6 @@
 // xdotool commands are issued via the mock CommandRunner, and that tmux pane
 // focus commands follow the window activation.
 //
-// Ticket: cla-tc1r
 
 #[cfg(target_os = "linux")]
 mod linux_activation_tests {

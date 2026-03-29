@@ -10,7 +10,6 @@
 // return value or a side-channel (e.g. recorded warnings) exposed by
 // LinuxPlatform's test API.
 //
-// Ticket: cla-140x
 
 #[cfg(target_os = "linux")]
 mod linux_prerequisites_tests {

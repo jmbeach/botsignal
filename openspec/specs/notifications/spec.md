@@ -7,7 +7,7 @@ The system SHALL accept `POST /notify` requests containing Claude notification h
 
 #### Scenario: Notification for unknown session
 - **WHEN** a `POST /notify` request is received with a `session_id` that is not currently tracked
-- **THEN** the daemon responds with `200 OK` and sends the notification via `platform.send_notification()`
+- **THEN** the daemon responds with `404 Not Found`
 
 ### Requirement: Notification data model
 Each notification SHALL contain: `session_id`, `message`, `title`, and `notification_type`. Valid notification types are: `permission_prompt`, `idle_prompt`, `auth_success`, `elicitation_dialog`. The notification data model SHALL be platform-independent; platform-specific behavior is encapsulated in the `Platform` implementation.
