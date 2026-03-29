@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="assets/logo.svg" alt="botsignal logo" width="128" />
+</p>
+
 # botsignal
 
 A CLI daemon that monitors and aggregates Claude Code sessions running on your machine. If you run multiple Claude instances across tmux panes, `botsignal` gives you a single REST API to query session status and manage sessions.

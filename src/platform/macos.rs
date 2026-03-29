@@ -87,6 +87,9 @@ impl Platform for MacPlatform {
         if let Some(sub) = subtitle {
             alerter.subtitle(sub);
         }
+        if let Some(icon_path) = crate::icon::ensure_icon_on_disk() {
+            alerter.app_icon(icon_path.to_str().unwrap_or_default());
+        }
 
         eprintln!(
             "[botsignal] Sending notification: title={:?}, pane={:?}, terminal={:?}, group={:?}",

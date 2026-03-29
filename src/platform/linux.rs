@@ -329,6 +329,9 @@ impl LinuxPlatform {
             .body(&body)
             .appname("botsignal")
             .action("focus", "Focus");
+        if let Some(icon_path) = crate::icon::ensure_icon_on_disk() {
+            notification.icon(icon_path.to_str().unwrap_or_default());
+        }
 
         // Replace the prior notification for this session if one exists.
         if let Some(id) = prior_id {
