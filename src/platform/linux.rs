@@ -307,7 +307,7 @@ impl LinuxPlatform {
         // Look up prior notification ID for this session to replace it.
         let prior_id: Option<u32> = {
             let ids = pending_ids.lock().unwrap_or_else(|e| {
-                eprintln!("[claudewatch] Recovered poisoned mutex in send_notification (pending_ids)");
+                eprintln!("[botsignal] Recovered poisoned mutex in send_notification (pending_ids)");
                 e.into_inner()
             });
             ids.get(session_id).copied()
@@ -319,7 +319,7 @@ impl LinuxPlatform {
         };
 
         eprintln!(
-            "[claudewatch] Sending Linux notification: title={:?}, pane={:?}, terminal={:?}, session={:?}",
+            "[botsignal] Sending Linux notification: title={:?}, pane={:?}, terminal={:?}, session={:?}",
             title, pane_id, terminal_app, session_id
         );
 
@@ -327,7 +327,7 @@ impl LinuxPlatform {
         notification
             .summary(title)
             .body(&body)
-            .appname("claudewatch")
+            .appname("botsignal")
             .action("focus", "Focus");
 
         // Replace the prior notification for this session if one exists.
@@ -338,12 +338,12 @@ impl LinuxPlatform {
         match notification.show() {
             Ok(handle) => {
                 let id = handle.id();
-                eprintln!("[claudewatch] Linux notification sent, D-Bus ID={}", id);
+                eprintln!("[botsignal] Linux notification sent, D-Bus ID={}", id);
 
                 // Store the notification ID (new or replaced).
                 {
                     let mut ids = pending_ids.lock().unwrap_or_else(|e| {
-                        eprintln!("[claudewatch] Recovered poisoned mutex storing notification ID");
+                        eprintln!("[botsignal] Recovered poisoned mutex storing notification ID");
                         e.into_inner()
                     });
                     ids.insert(session_id.to_string(), id);
@@ -366,7 +366,7 @@ impl LinuxPlatform {
                 });
             }
             Err(e) => {
-                eprintln!("[claudewatch] Failed to send Linux notification: {:?}", e);
+                eprintln!("[botsignal] Failed to send Linux notification: {:?}", e);
             }
         }
     }
@@ -380,7 +380,7 @@ impl Platform for LinuxPlatform {
             }
             Err(_) => {
                 let msg = "xdotool not found in PATH — terminal activation and window focusing will not work. Install xdotool to enable click-to-focus.".to_string();
-                eprintln!("[claudewatch] WARNING: {}", msg);
+                eprintln!("[botsignal] WARNING: {}", msg);
                 tracing::warn!("{}", msg);
                 self.prerequisite_warnings
                     .lock()
@@ -408,7 +408,7 @@ impl Platform for LinuxPlatform {
                 let notification = SentNotification {
                     summary: title.to_string(),
                     body,
-                    app_name: "claudewatch".to_string(),
+                    app_name: "botsignal".to_string(),
                 };
                 sent.lock()
                     .unwrap_or_else(|e| e.into_inner())
@@ -471,7 +471,7 @@ impl Platform for LinuxPlatform {
                             // Activate the terminal window.
                             if let Err(e) = self.activate_window(&event.terminal_app) {
                                 eprintln!(
-                                    "[claudewatch] Failed to activate terminal '{}': {}",
+                                    "[botsignal] Failed to activate terminal '{}': {}",
                                     event.terminal_app, e
                                 );
                             }
@@ -482,7 +482,7 @@ impl Platform for LinuxPlatform {
                                     focus_tmux_pane(pane_id, &*self.command_runner)
                                 {
                                     eprintln!(
-                                        "[claudewatch] Failed to focus tmux pane '{}': {}",
+                                        "[botsignal] Failed to focus tmux pane '{}': {}",
                                         pane_id, e
                                     );
                                 }

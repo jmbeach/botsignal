@@ -19,7 +19,7 @@ struct StateUpdate {
 /// Phase 1: Lock state, collect sessions that have transcript paths, unlock.
 fn collect_sessions_to_check(state: &AppState) -> Vec<SessionPollInfo> {
     let guard = state.lock().unwrap_or_else(|e| {
-        eprintln!("[claudewatch] Recovered poisoned mutex in collect_sessions_to_check");
+        eprintln!("[botsignal] Recovered poisoned mutex in collect_sessions_to_check");
         e.into_inner()
     });
     guard
@@ -88,7 +88,7 @@ fn apply_state_updates(state: &AppState, updates: &[StateUpdate]) {
     }
 
     let mut guard = state.lock().unwrap_or_else(|e| {
-        eprintln!("[claudewatch] Recovered poisoned mutex in apply_state_updates");
+        eprintln!("[botsignal] Recovered poisoned mutex in apply_state_updates");
         e.into_inner()
     });
 

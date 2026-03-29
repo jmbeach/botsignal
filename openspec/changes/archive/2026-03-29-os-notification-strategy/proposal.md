@@ -1,6 +1,6 @@
 ## Why
 
-Claudewatch is currently macOS-only — notifications use `alerter_rs` (a macOS-specific binary) and terminal focusing relies on macOS Accessibility APIs, NSWorkspace, and CoreGraphics. Linux users cannot use claudewatch at all. Introducing a unified `Platform` trait for all OS-specific behavior will make the codebase cross-platform, starting with Linux support (Windows can follow later based on demand).
+Claudewatch is currently macOS-only — notifications use `alerter_rs` (a macOS-specific binary) and terminal focusing relies on macOS Accessibility APIs, NSWorkspace, and CoreGraphics. Linux users cannot use botsignal at all. Introducing a unified `Platform` trait for all OS-specific behavior will make the codebase cross-platform, starting with Linux support (Windows can follow later based on demand).
 
 ## What Changes
 

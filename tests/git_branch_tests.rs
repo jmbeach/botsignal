@@ -1,6 +1,6 @@
 // Unit tests for resolve_git_branch function
 
-use claudewatch::process_discovery::resolve_git_branch;
+use botsignal::process_discovery::resolve_git_branch;
 use std::process::Command;
 use tempfile::TempDir;
 
@@ -65,7 +65,7 @@ fn returns_none_for_non_git_directory() {
 
 #[test]
 fn returns_none_for_nonexistent_path() {
-    let branch = resolve_git_branch("/tmp/claudewatch-nonexistent-path-abc123");
+    let branch = resolve_git_branch("/tmp/botsignal-nonexistent-path-abc123");
     assert!(
         branch.is_none(),
         "expected None for nonexistent path"

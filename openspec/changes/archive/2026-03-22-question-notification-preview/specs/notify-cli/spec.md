@@ -1,15 +1,15 @@
 ## MODIFIED Requirements
 
 ### Requirement: CLI notify command reads hook JSON from stdin and forwards to daemon
-The `claudewatch notify` command SHALL read the Notification hook JSON payload from stdin, optionally accept a tmux pane ID argument, and forward the combined payload to the daemon's `/notify` endpoint. For `PreToolUse` events where `tool_name` is `AskUserQuestion`, the CLI SHALL use a truncated preview of the question text as the notification title, prefixed with `"Q: "` and truncated to 80 characters.
+The `botsignal notify` command SHALL read the Notification hook JSON payload from stdin, optionally accept a tmux pane ID argument, and forward the combined payload to the daemon's `/notify` endpoint. For `PreToolUse` events where `tool_name` is `AskUserQuestion`, the CLI SHALL use a truncated preview of the question text as the notification title, prefixed with `"Q: "` and truncated to 80 characters.
 
 #### Scenario: Successful notify with tmux pane
-- **WHEN** the user runs `claudewatch notify %42` and provides valid Notification hook JSON on stdin
+- **WHEN** the user runs `botsignal notify %42` and provides valid Notification hook JSON on stdin
 - **THEN** the CLI SHALL POST to `http://127.0.0.1:{port}/notify` with the hook fields plus `tmux_pane` set to "%42"
 - **THEN** the CLI SHALL exit with code 0
 
 #### Scenario: Successful notify without tmux pane
-- **WHEN** the user runs `claudewatch notify` (no pane argument) and provides valid Notification hook JSON on stdin
+- **WHEN** the user runs `botsignal notify` (no pane argument) and provides valid Notification hook JSON on stdin
 - **THEN** the CLI SHALL POST to `/notify` without a `tmux_pane` field
 - **THEN** the CLI SHALL exit with code 0
 

@@ -12,7 +12,7 @@
 ---
 
 - Disable notifications from teammates by default
-- [chore] Make it clear that you don't have to use tmux to use claudewatch
+- [chore] Make it clear that you don't have to use tmux to use botsignal
 
 # GBIV.md
 

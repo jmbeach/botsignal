@@ -1,10 +1,10 @@
-# Wiring Up Claude Code Hooks to claudewatch
+# Wiring Up Claude Code Hooks to botsignal
 
 ## Overview
 
-Claude Code supports **hooks** -- lifecycle callbacks that fire at specific points during a session. claudewatch relies on these hooks to track active Claude sessions on your machine. By configuring hooks in your Claude Code settings, every session automatically registers and deregisters itself with the claudewatch daemon.
+Claude Code supports **hooks** -- lifecycle callbacks that fire at specific points during a session. botsignal relies on these hooks to track active Claude sessions on your machine. By configuring hooks in your Claude Code settings, every session automatically registers and deregisters itself with the botsignal daemon.
 
-Claude Code supports seven hook events relevant to claudewatch:
+Claude Code supports seven hook events relevant to botsignal:
 
 | Hook Event           | When It Fires                                      |
 |----------------------|----------------------------------------------------|
@@ -18,13 +18,13 @@ Claude Code supports seven hook events relevant to claudewatch:
 
 ## Prerequisites
 
-The claudewatch daemon must be running before any hooks fire. Start it with:
+The botsignal daemon must be running before any hooks fire. Start it with:
 
 ```bash
-claudewatch start
+botsignal start
 ```
 
-By default, the daemon listens on `127.0.0.1:3456`. You can override the port by setting the `CLAUDEWATCH_PORT` environment variable.
+By default, the daemon listens on `127.0.0.1:3456`. You can override the port by setting the `BOTSIGNAL_PORT` environment variable.
 
 ## Hook Configuration
 
@@ -38,7 +38,7 @@ Add the following to your `~/.claude/settings.json` file:
         "hooks": [
           {
             "type": "command",
-            "command": "claudewatch session-add $TMUX_PANE"
+            "command": "botsignal session-add $TMUX_PANE"
           }
         ]
       }
@@ -48,7 +48,7 @@ Add the following to your `~/.claude/settings.json` file:
         "hooks": [
           {
             "type": "command",
-            "command": "claudewatch session-remove"
+            "command": "botsignal session-remove"
           }
         ]
       }
@@ -58,7 +58,7 @@ Add the following to your `~/.claude/settings.json` file:
         "hooks": [
           {
             "type": "command",
-            "command": "claudewatch notify $TMUX_PANE"
+            "command": "botsignal notify $TMUX_PANE"
           }
         ]
       }
@@ -68,7 +68,7 @@ Add the following to your `~/.claude/settings.json` file:
         "hooks": [
           {
             "type": "command",
-            "command": "claudewatch notify $TMUX_PANE"
+            "command": "botsignal notify $TMUX_PANE"
           }
         ]
       }
@@ -78,7 +78,7 @@ Add the following to your `~/.claude/settings.json` file:
         "hooks": [
           {
             "type": "command",
-            "command": "claudewatch state-active $TMUX_PANE"
+            "command": "botsignal state-active $TMUX_PANE"
           }
         ]
       }
@@ -89,7 +89,7 @@ Add the following to your `~/.claude/settings.json` file:
         "hooks": [
           {
             "type": "command",
-            "command": "claudewatch notify $TMUX_PANE"
+            "command": "botsignal notify $TMUX_PANE"
           }
         ]
       }
@@ -100,7 +100,7 @@ Add the following to your `~/.claude/settings.json` file:
         "hooks": [
           {
             "type": "command",
-            "command": "claudewatch state-active $TMUX_PANE"
+            "command": "botsignal state-active $TMUX_PANE"
           }
         ]
       }
@@ -113,7 +113,7 @@ Add the following to your `~/.claude/settings.json` file:
 
 ### stdin Payloads
 
-Claude Code automatically pipes a JSON payload to stdin when executing a hook command. You do not need to pass the payload as an argument -- the claudewatch subcommands (`session-add`, `session-remove`) read it from stdin.
+Claude Code automatically pipes a JSON payload to stdin when executing a hook command. You do not need to pass the payload as an argument -- the botsignal subcommands (`session-add`, `session-remove`) read it from stdin.
 
 A typical `Notification` payload looks like:
 
@@ -166,20 +166,20 @@ A typical `SessionStart` payload looks like:
 
 ### The $TMUX_PANE Variable
 
-The `$TMUX_PANE` environment variable is set automatically by tmux in every pane (e.g. `%42`). When the hook command runs, the shell expands `$TMUX_PANE` before invoking claudewatch, so the daemon can associate the session with its tmux pane.
+The `$TMUX_PANE` environment variable is set automatically by tmux in every pane (e.g. `%42`). When the hook command runs, the shell expands `$TMUX_PANE` before invoking botsignal, so the daemon can associate the session with its tmux pane.
 
-- If you are running Claude Code inside tmux, `$TMUX_PANE` resolves to the pane ID and claudewatch records it alongside the session.
-- If you are **not** using tmux, `$TMUX_PANE` is unset and expands to an empty string. The `tmux_pane` argument is optional, so claudewatch still works -- it simply will not have a pane association for that session.
+- If you are running Claude Code inside tmux, `$TMUX_PANE` resolves to the pane ID and botsignal records it alongside the session.
+- If you are **not** using tmux, `$TMUX_PANE` is unset and expands to an empty string. The `tmux_pane` argument is optional, so botsignal still works -- it simply will not have a pane association for that session.
 
 ### What Each Hook Does
 
-- **SessionStart** -- `claudewatch session-add $TMUX_PANE` reads the hook JSON from stdin, extracts the `session_id`, `transcript_path`, `cwd`, and `permission_mode`, then POSTs a request to the daemon's `/session-add` endpoint.
-- **SessionEnd** -- `claudewatch session-remove` reads the hook JSON from stdin, extracts the `session_id`, and POSTs to `/session-remove` to deregister the session.
-- **Notification** -- `claudewatch notify $TMUX_PANE` reads the hook JSON from stdin, extracts the `session_id`, `message`, `title`, and `notification_type`, then POSTs to the daemon's `/notify` endpoint to send a macOS notification.
-- **Stop** -- `claudewatch notify $TMUX_PANE` also handles Stop events. When it detects `hook_event_name: "Stop"` in the payload, it constructs a "Claude finished" notification using the `last_assistant_message` as the body and POSTs to `/notify`.
-- **UserPromptSubmit** -- `claudewatch state-active $TMUX_PANE` reads the hook JSON from stdin, extracts the `session_id`, and POSTs to `/state-update` to set the session state back to `active`. This completes the idle→active cycle so sessions show as running while Claude is processing.
-- **PreToolUse (AskUserQuestion)** -- `claudewatch notify $TMUX_PANE` fires when Claude is about to ask the user a question via the `AskUserQuestion` tool. The `matcher` field ensures this hook only triggers for that specific tool, not every tool use. This sends a notification so you know Claude needs your input.
-- **PostToolUse (AskUserQuestion)** -- `claudewatch state-active $TMUX_PANE` fires after the user answers Claude's question. This transitions the session state from `waiting_for_user` back to `active`, completing the question→answer cycle.
+- **SessionStart** -- `botsignal session-add $TMUX_PANE` reads the hook JSON from stdin, extracts the `session_id`, `transcript_path`, `cwd`, and `permission_mode`, then POSTs a request to the daemon's `/session-add` endpoint.
+- **SessionEnd** -- `botsignal session-remove` reads the hook JSON from stdin, extracts the `session_id`, and POSTs to `/session-remove` to deregister the session.
+- **Notification** -- `botsignal notify $TMUX_PANE` reads the hook JSON from stdin, extracts the `session_id`, `message`, `title`, and `notification_type`, then POSTs to the daemon's `/notify` endpoint to send a macOS notification.
+- **Stop** -- `botsignal notify $TMUX_PANE` also handles Stop events. When it detects `hook_event_name: "Stop"` in the payload, it constructs a "Claude finished" notification using the `last_assistant_message` as the body and POSTs to `/notify`.
+- **UserPromptSubmit** -- `botsignal state-active $TMUX_PANE` reads the hook JSON from stdin, extracts the `session_id`, and POSTs to `/state-update` to set the session state back to `active`. This completes the idle→active cycle so sessions show as running while Claude is processing.
+- **PreToolUse (AskUserQuestion)** -- `botsignal notify $TMUX_PANE` fires when Claude is about to ask the user a question via the `AskUserQuestion` tool. The `matcher` field ensures this hook only triggers for that specific tool, not every tool use. This sends a notification so you know Claude needs your input.
+- **PostToolUse (AskUserQuestion)** -- `botsignal state-active $TMUX_PANE` fires after the user answers Claude's question. This transitions the session state from `waiting_for_user` back to `active`, completing the question→answer cycle.
 
 ## Verifying the Setup
 

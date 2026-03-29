@@ -1,4 +1,4 @@
-use claudewatch::settings::generate_api_key;
+use botsignal::settings::generate_api_key;
 
 // ---------------------------------------------------------------------------
 // Test that generate_api_key() returns exactly 64 lowercase hex chars

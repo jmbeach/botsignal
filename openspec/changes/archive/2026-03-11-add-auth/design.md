@@ -2,7 +2,7 @@
 
 Claudewatch is a Rust/Axum daemon that monitors Claude Code sessions and exposes a REST API on `127.0.0.1:3456`. Currently it has no authentication—security relies entirely on localhost-only binding. The user wants to expose the daemon on the network (bind `0.0.0.0`) to access it from other devices, which requires authentication to prevent unauthorized access.
 
-The settings system uses `~/.config/claudewatch/settings.toml` (TOML) with environment variable overrides. The CLI subcommands (`session-add`, `session-remove`, `notify`) communicate with the daemon via HTTP POST.
+The settings system uses `~/.config/botsignal/settings.toml` (TOML) with environment variable overrides. The CLI subcommands (`session-add`, `session-remove`, `notify`) communicate with the daemon via HTTP POST.
 
 ## Goals / Non-Goals
 
@@ -51,13 +51,13 @@ The settings system uses `~/.config/claudewatch/settings.toml` (TOML) with envir
 
 **Rationale**: Centralizes auth logic. All existing and future routes are protected automatically. Axum's `middleware::from_fn` pattern makes this straightforward.
 
-### 5. Bind address: New `bind` config field + `CLAUDEWATCH_BIND` env var
+### 5. Bind address: New `bind` config field + `BOTSIGNAL_BIND` env var
 
-**Choice**: Add a `bind` field to `Settings` (default `127.0.0.1`) and a `CLAUDEWATCH_BIND` environment variable override. The daemon uses this as the listen address.
+**Choice**: Add a `bind` field to `Settings` (default `127.0.0.1`) and a `BOTSIGNAL_BIND` environment variable override. The daemon uses this as the listen address.
 
-**Rationale**: Follows the existing pattern for `port`/`CLAUDEWATCH_PORT`. Users who want network access set `bind = "0.0.0.0"` in config or export the env var.
+**Rationale**: Follows the existing pattern for `port`/`BOTSIGNAL_PORT`. Users who want network access set `bind = "0.0.0.0"` in config or export the env var.
 
-### 6. Key regeneration: `claudewatch keygen` subcommand
+### 6. Key regeneration: `botsignal keygen` subcommand
 
 **Choice**: Add a `keygen` CLI subcommand that generates a new key, writes it to the config file, and prints it to stdout.
 

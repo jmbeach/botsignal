@@ -12,4 +12,4 @@
 ## 3. Verification
 
 - [x] 3.1 Run all tests and confirm they pass
-- [x] 3.2 Manually verify the hook flow: `echo '{"session_id":"test"}' | claudewatch state-active`
+- [x] 3.2 Manually verify the hook flow: `echo '{"session_id":"test"}' | botsignal state-active`

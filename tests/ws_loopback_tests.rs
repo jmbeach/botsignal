@@ -1,13 +1,13 @@
 use std::sync::{Arc, Mutex};
 
-use claudewatch::models::{AppState, State};
+use botsignal::models::{AppState, State};
 // This import will fail until build_authenticated_router_with_bind_addr is implemented.
-use claudewatch::build_authenticated_router_with_bind_addr;
+use botsignal::build_authenticated_router_with_bind_addr;
 use tokio::net::TcpListener;
 
 /// Helper: create a fresh AppState with no sessions.
 fn empty_state() -> AppState {
-    Arc::new(Mutex::new(State::with_platform(claudewatch::platform::NoopPlatform)))
+    Arc::new(Mutex::new(State::with_platform(botsignal::platform::NoopPlatform)))
 }
 
 /// Helper: spawn an authenticated axum server with a specific bind address and return the base URL.

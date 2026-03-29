@@ -7,7 +7,7 @@ The current notification system uses the `mac-notification-sys` crate, which wra
 ## Goals / Non-Goals
 
 **Goals:**
-- Clicking a claudewatch notification focuses the correct tmux pane (switches session, selects window, selects pane)
+- Clicking a botsignal notification focuses the correct tmux pane (switches session, selects window, selects pane)
 - Clicking also activates the user's terminal application (Ghostty, iTerm2, Terminal, etc.)
 - For non-tmux users, clicking a notification activates their terminal application
 - Minimal changes to the existing notification flow
@@ -50,14 +50,14 @@ The current notification system uses the `mac-notification-sys` crate, which wra
 
 ### Decision 5: Configurable terminal app via config file and env var
 
-**Choice**: Support a settings file at `~/.config/claudewatch/settings.toml` with a `terminal` key. Also support the `CLAUDEWATCH_TERMINAL` environment variable as an override. Precedence: env var > config file > default (`"Terminal"`).
+**Choice**: Support a settings file at `~/.config/botsignal/settings.toml` with a `terminal` key. Also support the `BOTSIGNAL_TERMINAL` environment variable as an override. Precedence: env var > config file > default (`"Terminal"`).
 
 **Config file format**:
 ```toml
 terminal = "Ghostty"
 ```
 
-**Rationale**: Users run different terminal apps (Ghostty, iTerm2, Alacritty, Kitty, WezTerm, Terminal.app). There's no reliable way to auto-detect which terminal owns a tmux session. A config file at `~/.config/claudewatch/settings.toml` is the standard XDG-style location and only needs to be set once. The env var override is useful for per-session or CI overrides. Even for tmux users, the terminal app must be activated first — tmux commands select panes within tmux but don't raise the terminal window.
+**Rationale**: Users run different terminal apps (Ghostty, iTerm2, Alacritty, Kitty, WezTerm, Terminal.app). There's no reliable way to auto-detect which terminal owns a tmux session. A config file at `~/.config/botsignal/settings.toml` is the standard XDG-style location and only needs to be set once. The env var override is useful for per-session or CI overrides. Even for tmux users, the terminal app must be activated first — tmux commands select panes within tmux but don't raise the terminal window.
 
 ### Decision 6: Modify `Notifier` trait for async click handling
 

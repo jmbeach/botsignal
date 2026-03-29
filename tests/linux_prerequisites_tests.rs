@@ -13,9 +13,9 @@
 
 #[cfg(target_os = "linux")]
 mod linux_prerequisites_tests {
-    use claudewatch::platform::linux::LinuxPlatform;
-    use claudewatch::platform::Platform;
-    use claudewatch::tmux::CommandRunner;
+    use botsignal::platform::linux::LinuxPlatform;
+    use botsignal::platform::Platform;
+    use botsignal::tmux::CommandRunner;
     use std::sync::Mutex;
 
     // -----------------------------------------------------------------------

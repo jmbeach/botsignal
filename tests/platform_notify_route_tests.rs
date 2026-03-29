@@ -2,15 +2,15 @@
 //
 // These tests FAIL intentionally — they describe the target API after the
 // Platform refactor.  They will not compile until:
-//   - `claudewatch::platform` module exists with the `Platform` trait
-//   - `claudewatch::platform::MockPlatform` (or a test double here) implements it
+//   - `botsignal::platform` module exists with the `Platform` trait
+//   - `botsignal::platform::MockPlatform` (or a test double here) implements it
 //   - `State::with_platform` constructor exists
 //   - POST /notify calls `platform.should_suppress_notification()` and
 //     `platform.send_notification()` instead of the old notifier/pending_list
 //     pattern
 
-use claudewatch::models::{AppState, Session, State};
-use claudewatch::platform::Platform;
+use botsignal::models::{AppState, Session, State};
+use botsignal::platform::Platform;
 use std::sync::{Arc, Mutex};
 
 // ---------------------------------------------------------------------------
@@ -126,7 +126,7 @@ async fn start_server_with_platform(platform: MockPlatform) -> (String, Arc<Mute
         },
     );
     let state: AppState = Arc::new(Mutex::new(state_inner));
-    let app = claudewatch::build_router(state);
+    let app = botsignal::build_router(state);
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();
     tokio::spawn(async move {
@@ -248,7 +248,7 @@ async fn state_does_not_expose_pending_list() {
     let state_inner = State::with_platform(platform);
 
     // The following line must NOT compile after the refactor:
-    // let _: &claudewatch::models::PendingList = &state_inner.pending_list;
+    // let _: &botsignal::models::PendingList = &state_inner.pending_list;
     //
     // Instead we assert only that `platform` is accessible, confirming the new API.
     // If this compiles, the State struct has a `platform` field and no `pending_list`.

@@ -27,7 +27,7 @@ fn populate_last_lines_vec(sessions: &mut [Session]) {
 
 fn lock_state(state: &AppState) -> std::sync::MutexGuard<'_, crate::models::State> {
     state.lock().unwrap_or_else(|e| {
-        eprintln!("[claudewatch] Recovered poisoned mutex in route handler");
+        eprintln!("[botsignal] Recovered poisoned mutex in route handler");
         e.into_inner()
     })
 }

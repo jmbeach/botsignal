@@ -1,13 +1,13 @@
 ## Why
 
-There is no unified way to see the state of all Claude Code sessions running on your machine. Users running multiple Claude instances across tmux panes have no central dashboard or API to query session status, receive notifications, or manage sessions. `claudewatch` solves this by providing a CLI daemon with a REST API that aggregates session state from Claude Code hooks.
+There is no unified way to see the state of all Claude Code sessions running on your machine. Users running multiple Claude instances across tmux panes have no central dashboard or API to query session status, receive notifications, or manage sessions. `botsignal` solves this by providing a CLI daemon with a REST API that aggregates session state from Claude Code hooks.
 
 ## What Changes
 
-- Introduce `claudewatch`, a new Rust CLI binary with subcommands:
-  - `claudewatch start` — launches an HTTP daemon serving a REST API
-  - `claudewatch session-add <tmux_pane>` — CLI command that reads hook JSON from stdin and posts to the daemon's `/session-add` endpoint
-  - `claudewatch session-remove` — CLI command that reads hook JSON from stdin and posts to `/session-remove`
+- Introduce `botsignal`, a new Rust CLI binary with subcommands:
+  - `botsignal start` — launches an HTTP daemon serving a REST API
+  - `botsignal session-add <tmux_pane>` — CLI command that reads hook JSON from stdin and posts to the daemon's `/session-add` endpoint
+  - `botsignal session-remove` — CLI command that reads hook JSON from stdin and posts to `/session-remove`
 - The daemon tracks active Claude sessions in memory, keyed by `session_id`
 - On startup, the daemon scans tmux panes to detect already-running Claude instances
 - REST endpoints:
@@ -32,5 +32,5 @@ There is no unified way to see the state of all Claude Code sessions running on 
 ## Impact
 
 - New Rust crate with dependencies on axum, tokio, serde, and tmux CLI interaction
-- Users must configure Claude Code hooks to point at the `claudewatch` binary
+- Users must configure Claude Code hooks to point at the `botsignal` binary
 - No breaking changes to any existing systems

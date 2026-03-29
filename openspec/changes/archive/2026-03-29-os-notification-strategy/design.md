@@ -11,7 +11,7 @@ These subsystems have trait abstractions (`Notifier`, `NativeAppActivator`, `Com
 ## Goals / Non-Goals
 
 **Goals:**
-- Make claudewatch compile and run on Linux with functional notifications, click-to-focus, and terminal activation
+- Make botsignal compile and run on Linux with functional notifications, click-to-focus, and terminal activation
 - Preserve all existing macOS behavior unchanged
 - Use compile-time platform selection (`#[cfg]`) — no runtime overhead
 - Consolidate all OS-specific behavior behind a single `Platform` trait
@@ -160,7 +160,7 @@ All macOS-specific code (`ax_*` functions, `frontmost_pid`, `check_accessibility
 ## Risks / Trade-offs
 
 - **[X11 only on Linux]** → `xdotool` requires X11. Wayland compositors are not supported. Mitigation: document the requirement; notifications still work on Wayland, only activation is X11-dependent.
-- **[Linux notification click variance]** → D-Bus notification actions behave differently across GNOME, KDE, dunst, etc. Mitigation: click-to-focus is best-effort on Linux; the user can always use `claudewatch navigate` or the web UI.
+- **[Linux notification click variance]** → D-Bus notification actions behave differently across GNOME, KDE, dunst, etc. Mitigation: click-to-focus is best-effort on Linux; the user can always use `botsignal navigate` or the web UI.
 - **[xdotool must be installed]** → External dependency on Linux. Mitigation: `check_prerequisites()` warns at startup if missing.
 - **[WM_CLASS mapping maintenance]** → New terminals require adding to the hardcoded map. Mitigation: fallback to raw app name; same terminals we already detect.
 - **[Thread per notification on Linux]** → One thread per in-flight notification for `wait_for_action_blocking`. Mitigation: max ~100 pending (matching current macOS limit), threads are mostly blocked in D-Bus wait, cheap.

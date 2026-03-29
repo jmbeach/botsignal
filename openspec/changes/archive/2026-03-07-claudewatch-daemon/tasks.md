@@ -7,11 +7,11 @@
 
 - [ ] 2.1 Implement CLI subcommand parsing with clap: `start`, `session-add <tmux_pane>`, `session-remove`
 - [ ] 2.2 Implement stdin JSON reading for `session-add` and `session-remove` subcommands
-- [ ] 2.3 Implement HTTP POST forwarding from CLI subcommands to daemon (using reqwest blocking client, respecting CLAUDEWATCH_PORT)
+- [ ] 2.3 Implement HTTP POST forwarding from CLI subcommands to daemon (using reqwest blocking client, respecting BOTSIGNAL_PORT)
 
 ## 3. Daemon Core
 
-- [ ] 3.1 Implement `claudewatch start` — launch axum HTTP server on configurable port (default 3456, CLAUDEWATCH_PORT env var)
+- [ ] 3.1 Implement `botsignal start` — launch axum HTTP server on configurable port (default 3456, BOTSIGNAL_PORT env var)
 - [ ] 3.2 Implement graceful shutdown on SIGINT/SIGTERM using tokio signal handling
 
 ## 4. Session Management Endpoints
@@ -33,7 +33,7 @@
 
 - [ ] 7.1 Create README.md with project overview, installation instructions, usage examples, and API reference
 - [ ] 7.2 Create docs/Endpoints.md with all REST endpoints, request/response schemas, and examples; link to it from README.md
-- [ ] 7.3 Document how to wire up Claude Code hooks (SessionStart, SessionEnd, Notification) to call claudewatch CLI subcommands, including example ~/.claude/settings.json configuration
+- [ ] 7.3 Document how to wire up Claude Code hooks (SessionStart, SessionEnd, Notification) to call botsignal CLI subcommands, including example ~/.claude/settings.json configuration
 
 ## 8. Testing
 

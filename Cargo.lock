@@ -348,6 +348,37 @@ dependencies = [
 ]
 
 [[package]]
+name = "botsignal"
+version = "0.1.0"
+dependencies = [
+ "accessibility-sys",
+ "alerter_rs",
+ "axum",
+ "chrono",
+ "clap",
+ "core-foundation 0.10.1",
+ "dirs",
+ "futures-util",
+ "notify-rust",
+ "objc2 0.5.2",
+ "objc2-app-kit",
+ "objc2-foundation 0.2.2",
+ "rand 0.8.5",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "sysinfo",
+ "tempfile",
+ "tokio",
+ "tokio-test",
+ "tokio-tungstenite 0.26.2",
+ "toml",
+ "tower-http",
+ "tracing",
+ "tracing-subscriber",
+]
+
+[[package]]
 name = "bumpalo"
 version = "3.20.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -427,37 +458,6 @@ name = "clap_lex"
 version = "1.0.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3a822ea5bc7590f9d40f1ba12c0dc3c2760f3482c6984db1573ad11031420831"
-
-[[package]]
-name = "claudewatch"
-version = "0.1.0"
-dependencies = [
- "accessibility-sys",
- "alerter_rs",
- "axum",
- "chrono",
- "clap",
- "core-foundation 0.10.1",
- "dirs",
- "futures-util",
- "notify-rust",
- "objc2 0.5.2",
- "objc2-app-kit",
- "objc2-foundation 0.2.2",
- "rand 0.8.5",
- "reqwest",
- "serde",
- "serde_json",
- "sysinfo",
- "tempfile",
- "tokio",
- "tokio-test",
- "tokio-tungstenite 0.26.2",
- "toml",
- "tower-http",
- "tracing",
- "tracing-subscriber",
-]
 
 [[package]]
 name = "colorchoice"

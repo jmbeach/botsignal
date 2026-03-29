@@ -3,8 +3,8 @@
 // After the Platform refactor, suppression is handled by platform.should_suppress_notification()
 // and the route calls platform.send_notification() only when not suppressed.
 
-use claudewatch::models::{AppState, NotifyRequest, Session, State};
-use claudewatch::platform::Platform;
+use botsignal::models::{AppState, NotifyRequest, Session, State};
+use botsignal::platform::Platform;
 use std::sync::{Arc, Mutex};
 
 // ---------------------------------------------------------------------------
@@ -76,7 +76,7 @@ async fn start_server_with_suppressing_platform() -> (String, Arc<Mutex<usize>>)
     );
 
     let state: AppState = Arc::new(Mutex::new(state_inner));
-    let app = claudewatch::build_router(state);
+    let app = botsignal::build_router(state);
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();
     tokio::spawn(async move {
@@ -144,7 +144,7 @@ async fn notify_suppresses_send_but_still_updates_state_when_pane_is_focused() {
 
 #[test]
 fn should_suppress_returns_false_when_no_tmux_pane_and_terminal_not_frontmost() {
-    let platform = claudewatch::platform::NoopPlatform;
+    let platform = botsignal::platform::NoopPlatform;
     let suppress = platform.should_suppress_notification(None, "Terminal");
     assert!(
         !suppress,

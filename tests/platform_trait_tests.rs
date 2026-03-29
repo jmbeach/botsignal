@@ -1,12 +1,12 @@
 // Tests for cla-y4tv: Platform trait exists with required methods
 //
 // These tests will FAIL until:
-//   - `claudewatch::platform` module is created (src/platform/mod.rs)
+//   - `botsignal::platform` module is created (src/platform/mod.rs)
 //   - The `Platform` trait is defined with the required methods
 //   - `NoopPlatform` is defined and implements `Platform`
 //   - `pub mod platform;` is added to src/lib.rs
 
-use claudewatch::platform::{NoopPlatform, Platform};
+use botsignal::platform::{NoopPlatform, Platform};
 use std::sync::Arc;
 
 // ---------------------------------------------------------------------------
@@ -16,7 +16,7 @@ use std::sync::Arc;
 
 #[test]
 fn platform_trait_is_object_safe_and_noop_platform_can_be_used_as_dyn_platform() {
-    // This will fail to compile until `claudewatch::platform` exists and
+    // This will fail to compile until `botsignal::platform` exists and
     // `Platform` is an object-safe trait.
     let platform: Arc<dyn Platform> = Arc::new(NoopPlatform);
     // Just confirming we can hold it — no panic expected.

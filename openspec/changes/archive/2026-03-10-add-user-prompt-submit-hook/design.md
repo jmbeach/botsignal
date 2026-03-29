@@ -21,9 +21,9 @@ The existing `/state-update` endpoint already supports setting arbitrary valid s
 
 Add a dedicated `state-active` subcommand rather than a generic `state-update` CLI command.
 
-**Rationale**: The hook config needs a simple one-liner command. A dedicated `state-active` subcommand is cleaner than `claudewatch state-update --state active`. It follows the same pattern as `session-add`, `session-remove`, and `notify` — each is a thin CLI wrapper around a POST endpoint.
+**Rationale**: The hook config needs a simple one-liner command. A dedicated `state-active` subcommand is cleaner than `botsignal state-update --state active`. It follows the same pattern as `session-add`, `session-remove`, and `notify` — each is a thin CLI wrapper around a POST endpoint.
 
-**Alternatives considered**: A generic `claudewatch state-update <state>` subcommand was considered but adds unnecessary flexibility at the CLI level when the only use case is setting `active` from the `UserPromptSubmit` hook.
+**Alternatives considered**: A generic `botsignal state-update <state>` subcommand was considered but adds unnecessary flexibility at the CLI level when the only use case is setting `active` from the `UserPromptSubmit` hook.
 
 ### Decision 2: Hook payload handling
 

@@ -1,6 +1,6 @@
 # Claw REST API Endpoints
 
-The daemon listens on `127.0.0.1:3456` by default (configurable via `CLAUDEWATCH_PORT`).
+The daemon listens on `127.0.0.1:3456` by default (configurable via `BOTSIGNAL_PORT`).
 
 ---
 

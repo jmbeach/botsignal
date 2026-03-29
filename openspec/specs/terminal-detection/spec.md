@@ -51,22 +51,22 @@ The system SHALL resolve the terminal app name using the following precedence (h
 
 1. Auto-detection via environment variable sniffing
 2. Auto-detection via process-tree walking
-3. `CLAUDEWATCH_TERMINAL` environment variable (fallback)
+3. `BOTSIGNAL_TERMINAL` environment variable (fallback)
 4. Config file `terminal` setting (fallback)
 5. Default: `"Terminal"`
 
-The config file and `CLAUDEWATCH_TERMINAL` serve as fallbacks for when auto-detection cannot determine the terminal — most importantly for tmux sessions where the hosting terminal emulator is not discoverable from the process tree or environment.
+The config file and `BOTSIGNAL_TERMINAL` serve as fallbacks for when auto-detection cannot determine the terminal — most importantly for tmux sessions where the hosting terminal emulator is not discoverable from the process tree or environment.
 
 #### Scenario: Auto-detection succeeds
 - **WHEN** the process is running inside Ghostty (with `GHOSTTY_RESOURCES_DIR` set) and config file has `terminal = "kitty"`
 - **THEN** the resolved terminal app SHALL be `"Ghostty"` (auto-detection wins over fallback)
 
-#### Scenario: Auto-detection fails, CLAUDEWATCH_TERMINAL fallback
-- **WHEN** auto-detection returns None (e.g., inside tmux) and `CLAUDEWATCH_TERMINAL` is set to `"Ghostty"`
+#### Scenario: Auto-detection fails, BOTSIGNAL_TERMINAL fallback
+- **WHEN** auto-detection returns None (e.g., inside tmux) and `BOTSIGNAL_TERMINAL` is set to `"Ghostty"`
 - **THEN** the resolved terminal app SHALL be `"Ghostty"`
 
 #### Scenario: Auto-detection fails, config file fallback
-- **WHEN** auto-detection returns None and `CLAUDEWATCH_TERMINAL` is not set and config file has `terminal = "Ghostty"`
+- **WHEN** auto-detection returns None and `BOTSIGNAL_TERMINAL` is not set and config file has `terminal = "Ghostty"`
 - **THEN** the resolved terminal app SHALL be `"Ghostty"`
 
 #### Scenario: tmux session uses config fallback
@@ -74,7 +74,7 @@ The config file and `CLAUDEWATCH_TERMINAL` serve as fallbacks for when auto-dete
 - **THEN** the resolved terminal app for activation purposes SHALL be `"Ghostty"`
 
 #### Scenario: Default when nothing works
-- **WHEN** auto-detection returns None, no `CLAUDEWATCH_TERMINAL` is set, and config file has default terminal
+- **WHEN** auto-detection returns None, no `BOTSIGNAL_TERMINAL` is set, and config file has default terminal
 - **THEN** the resolved terminal app SHALL be `"Terminal"`
 
 ### Requirement: Unified session discovery at startup

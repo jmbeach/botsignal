@@ -1,4 +1,4 @@
-use claudewatch::process_discovery::detect_terminal_from_env;
+use botsignal::process_discovery::detect_terminal_from_env;
 use std::sync::Mutex;
 
 // Global mutex to serialize tests that manipulate environment variables.

@@ -4,19 +4,19 @@
 //   title    → summary
 //   message  → body
 //   subtitle → prepended to body as "{subtitle}\n{message}"
-//   app name → "claudewatch"
+//   app name → "botsignal"
 //
 // These tests capture what send_notification passes to notify-rust by
 // inspecting a RecordingNotificationSink (or an equivalent test seam provided
 // by LinuxPlatform). They will fail to compile until:
-//   - `claudewatch::platform` exists
+//   - `botsignal::platform` exists
 //   - `LinuxPlatform` and its test-seam constructor exist
 //
 
 #[cfg(target_os = "linux")]
 mod linux_notification_content_tests {
-    use claudewatch::platform::linux::{LinuxPlatform, SentNotification};
-    use claudewatch::platform::Platform;
+    use botsignal::platform::linux::{LinuxPlatform, SentNotification};
+    use botsignal::platform::Platform;
 
     // -----------------------------------------------------------------------
     // cla-y7qa: Notification with subtitle — body is "subtitle\nmessage"
@@ -83,11 +83,11 @@ mod linux_notification_content_tests {
     }
 
     // -----------------------------------------------------------------------
-    // cla-y7qa: App name is always "claudewatch"
+    // cla-y7qa: App name is always "botsignal"
     // -----------------------------------------------------------------------
 
     #[test]
-    fn send_notification_sets_app_name_to_claudewatch() {
+    fn send_notification_sets_app_name_to_botsignal() {
         let platform = LinuxPlatform::new_recording();
 
         platform.send_notification(
@@ -105,8 +105,8 @@ mod linux_notification_content_tests {
 
         let n = &sent[0];
         assert_eq!(
-            n.app_name, "claudewatch",
-            "notification app name must always be 'claudewatch'"
+            n.app_name, "botsignal",
+            "notification app name must always be 'botsignal'"
         );
     }
 

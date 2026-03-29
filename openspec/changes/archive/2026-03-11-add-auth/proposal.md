@@ -5,10 +5,10 @@ Claudewatch currently binds to `127.0.0.1`, making it accessible only from the l
 ## What Changes
 
 - Add a shared-secret (API key) authentication mechanism to protect all HTTP endpoints
-- On first run (or via CLI command), generate a random API key and store it in the config file (`~/.config/claudewatch/settings.toml`)
+- On first run (or via CLI command), generate a random API key and store it in the config file (`~/.config/botsignal/settings.toml`)
 - Require all HTTP requests to include the API key via `Authorization: Bearer <key>` header
 - The CLI subcommands (`session-add`, `session-remove`, `notify`) automatically read the key from config and include it in requests to the daemon
-- Add a `--bind` / `CLAUDEWATCH_BIND` option to control the listen address (default remains `127.0.0.1`)
+- Add a `--bind` / `BOTSIGNAL_BIND` option to control the listen address (default remains `127.0.0.1`)
 - Add a CLI command to regenerate the API key
 
 ## Capabilities

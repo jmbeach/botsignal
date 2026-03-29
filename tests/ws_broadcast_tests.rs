@@ -1,4 +1,4 @@
-use claudewatch::models::{State, StateEvent};
+use botsignal::models::{State, StateEvent};
 
 // ---------------------------------------------------------------------------
 // Test: StateEvent enum exists with the expected variants
@@ -7,7 +7,7 @@ use claudewatch::models::{State, StateEvent};
 /// Verify that StateEvent::SessionAdded variant exists and holds a Session.
 #[tokio::test]
 async fn state_event_session_added_variant_exists() {
-    let session = claudewatch::models::Session {
+    let session = botsignal::models::Session {
         session_id: "test-1".into(),
         transcript_path: None,
         cwd: None,
@@ -78,7 +78,7 @@ async fn state_event_state_changed_variant_exists() {
 /// Verify that State has a broadcast channel and we can subscribe to it.
 #[tokio::test]
 async fn state_has_broadcast_channel() {
-    let state_inner = State::with_platform(claudewatch::platform::NoopPlatform);
+    let state_inner = State::with_platform(botsignal::platform::NoopPlatform);
 
     // This will fail to compile until State has a broadcast_tx field
     // of type tokio::sync::broadcast::Sender<StateEvent>
@@ -108,13 +108,13 @@ async fn state_has_broadcast_channel() {
 /// Verify that multiple subscribers receive the same event.
 #[tokio::test]
 async fn broadcast_delivers_to_multiple_subscribers() {
-    let state_inner = State::with_platform(claudewatch::platform::NoopPlatform);
+    let state_inner = State::with_platform(botsignal::platform::NoopPlatform);
 
     let mut rx1 = state_inner.broadcast_tx.subscribe();
     let mut rx2 = state_inner.broadcast_tx.subscribe();
 
     let event = StateEvent::SessionAdded {
-        session: claudewatch::models::Session {
+        session: botsignal::models::Session {
             session_id: "multi-sub-test".into(),
             transcript_path: None,
             cwd: None,

@@ -2,13 +2,13 @@
 //
 // These tests FAIL intentionally — they describe the target API after the
 // Platform refactor.  They will not compile until:
-//   - `claudewatch::platform` module exists with the `Platform` trait
+//   - `botsignal::platform` module exists with the `Platform` trait
 //   - `State::with_platform` constructor exists
 //   - POST /navigate calls `platform.navigate_to_pane(app_name, pane_id)`
 //     instead of the old `activate_terminal` + `focus_tmux_pane` pattern
 
-use claudewatch::models::{AppState, Session, State};
-use claudewatch::platform::Platform;
+use botsignal::models::{AppState, Session, State};
+use botsignal::platform::Platform;
 use std::sync::{Arc, Mutex};
 
 // ---------------------------------------------------------------------------
@@ -139,7 +139,7 @@ async fn make_state_with_no_pane_session(platform: MockPlatform) -> AppState {
 }
 
 async fn start_server(state: AppState) -> String {
-    let app = claudewatch::build_router(state);
+    let app = botsignal::build_router(state);
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();
     tokio::spawn(async move {

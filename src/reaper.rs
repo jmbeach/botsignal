@@ -66,7 +66,7 @@ pub fn run_sweep(state: &mut State, processes: &[ProcessInfo]) {
 /// Lock the shared state and run a sweep.
 pub fn run_sweep_shared(state: &AppState, processes: &[ProcessInfo]) {
     let mut guard = state.lock().unwrap_or_else(|e| {
-        eprintln!("[claudewatch] Recovered poisoned mutex in run_sweep_shared");
+        eprintln!("[botsignal] Recovered poisoned mutex in run_sweep_shared");
         e.into_inner()
     });
     run_sweep(&mut guard, processes);

@@ -1,11 +1,11 @@
-use claudewatch::models::{AppState, Session, State};
+use botsignal::models::{AppState, Session, State};
 use std::io::Write;
 use std::sync::{Arc, Mutex};
 use tempfile::NamedTempFile;
 
 /// Spin up the daemon on a random port and return the base URL.
 async fn start_server(state: AppState) -> String {
-    let app = claudewatch::build_router(state);
+    let app = botsignal::build_router(state);
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();
     tokio::spawn(async move {
@@ -34,7 +34,7 @@ async fn status_includes_last_lines_from_transcript_file() {
     let transcript_path = file.path().to_str().unwrap().to_string();
 
     // Create state with a session pointing to the transcript file
-    let mut state_inner = State::with_platform(claudewatch::platform::NoopPlatform);
+    let mut state_inner = State::with_platform(botsignal::platform::NoopPlatform);
     state_inner.sessions.insert(
         "sess-with-transcript".into(),
         Session {
@@ -80,7 +80,7 @@ async fn status_includes_last_lines_from_transcript_file() {
 #[tokio::test]
 async fn status_returns_null_last_lines_for_missing_transcript() {
     // Create state with a session whose transcript_path does not exist
-    let mut state_inner = State::with_platform(claudewatch::platform::NoopPlatform);
+    let mut state_inner = State::with_platform(botsignal::platform::NoopPlatform);
     state_inner.sessions.insert(
         "sess-missing-transcript".into(),
         Session {

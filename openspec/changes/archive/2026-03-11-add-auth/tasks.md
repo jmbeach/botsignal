@@ -4,7 +4,7 @@
 - [ ] 1.2 Add `api_key` and `bind` fields to the `Settings` struct in `settings.rs`
 - [ ] 1.3 Implement `generate_api_key()` function that produces a 64-char hex string from 32 random bytes
 - [ ] 1.4 Implement `ensure_api_key()` that reads config, generates a key if missing, writes it back, and returns the key
-- [ ] 1.5 Add `get_bind_address()` function following the same precedence pattern as port (`CLAUDEWATCH_BIND` env > config > default `127.0.0.1`)
+- [ ] 1.5 Add `get_bind_address()` function following the same precedence pattern as port (`BOTSIGNAL_BIND` env > config > default `127.0.0.1`)
 
 ## 2. Auth Middleware
 

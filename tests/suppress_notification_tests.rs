@@ -4,7 +4,7 @@
 // Platform implementation. These tests now verify the behavior through the
 // Platform trait interface using mock platforms.
 
-use claudewatch::platform::Platform;
+use botsignal::platform::Platform;
 
 // ---------------------------------------------------------------------------
 // NoopPlatform never suppresses
@@ -12,14 +12,14 @@ use claudewatch::platform::Platform;
 
 #[test]
 fn noop_platform_never_suppresses() {
-    let platform = claudewatch::platform::NoopPlatform;
+    let platform = botsignal::platform::NoopPlatform;
     let result = platform.should_suppress_notification(Some("%42"), "Ghostty");
     assert!(!result, "NoopPlatform::should_suppress_notification should always return false");
 }
 
 #[test]
 fn noop_platform_never_suppresses_without_pane() {
-    let platform = claudewatch::platform::NoopPlatform;
+    let platform = botsignal::platform::NoopPlatform;
     let result = platform.should_suppress_notification(None, "Terminal");
     assert!(!result, "NoopPlatform::should_suppress_notification should return false for non-tmux sessions");
 }

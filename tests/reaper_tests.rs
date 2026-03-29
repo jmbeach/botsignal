@@ -1,6 +1,6 @@
-use claudewatch::models::{Session, State};
-use claudewatch::process_discovery::ProcessInfo;
-use claudewatch::reaper::{check_session_liveness, run_sweep};
+use botsignal::models::{Session, State};
+use botsignal::process_discovery::ProcessInfo;
+use botsignal::reaper::{check_session_liveness, run_sweep};
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 use std::time::SystemTime;
@@ -36,7 +36,7 @@ fn make_process(pid: u32, cwd: &str) -> ProcessInfo {
 
 /// Helper: build a State pre-loaded with sessions.
 fn state_with_sessions(sessions: Vec<Session>) -> State {
-    let mut state = State::with_platform(claudewatch::platform::NoopPlatform);
+    let mut state = State::with_platform(botsignal::platform::NoopPlatform);
     for s in sessions {
         state.sessions.insert(s.session_id.clone(), s);
     }

@@ -1,4 +1,4 @@
-use claudewatch::process_discovery::read_last_lines;
+use botsignal::process_discovery::read_last_lines;
 use std::io::Write;
 use tempfile::NamedTempFile;
 

@@ -1,4 +1,4 @@
-use claudewatch::models::{AppState, Session, State};
+use botsignal::models::{AppState, Session, State};
 use std::sync::{Arc, Mutex};
 
 // ---------------------------------------------------------------------------
@@ -7,7 +7,7 @@ use std::sync::{Arc, Mutex};
 
 /// Spin up an unauthenticated server with pre-populated state and return the base URL.
 async fn start_server_with_state(state: AppState) -> String {
-    let app = claudewatch::build_router(state);
+    let app = botsignal::build_router(state);
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();
     tokio::spawn(async move {
@@ -18,7 +18,7 @@ async fn start_server_with_state(state: AppState) -> String {
 
 /// Spin up an authenticated server with pre-populated state and return the base URL.
 async fn start_authenticated_server_with_state(state: AppState, api_key: String) -> String {
-    let app = claudewatch::build_authenticated_router(state, api_key);
+    let app = botsignal::build_authenticated_router(state, api_key);
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();
     tokio::spawn(async move {
@@ -33,7 +33,7 @@ async fn start_authenticated_server_with_state(state: AppState, api_key: String)
 
 #[tokio::test]
 async fn navigate_returns_200_for_valid_session_with_tmux_pane() {
-    let mut state_inner = State::with_platform(claudewatch::platform::NoopPlatform);
+    let mut state_inner = State::with_platform(botsignal::platform::NoopPlatform);
     state_inner.sessions.insert(
         "abc123".into(),
         Session {
@@ -76,7 +76,7 @@ async fn navigate_returns_200_for_valid_session_with_tmux_pane() {
 
 #[tokio::test]
 async fn navigate_returns_404_for_unknown_session() {
-    let state: AppState = Arc::new(Mutex::new(State::with_platform(claudewatch::platform::NoopPlatform)));
+    let state: AppState = Arc::new(Mutex::new(State::with_platform(botsignal::platform::NoopPlatform)));
     let base = start_server_with_state(state).await;
 
     let client = reqwest::Client::new();
@@ -100,7 +100,7 @@ async fn navigate_returns_404_for_unknown_session() {
 
 #[tokio::test]
 async fn navigate_returns_422_for_session_without_tmux_pane() {
-    let mut state_inner = State::with_platform(claudewatch::platform::NoopPlatform);
+    let mut state_inner = State::with_platform(botsignal::platform::NoopPlatform);
     state_inner.sessions.insert(
         "no-pane-session".into(),
         Session {
@@ -143,7 +143,7 @@ async fn navigate_returns_422_for_session_without_tmux_pane() {
 
 #[tokio::test]
 async fn navigate_returns_401_without_auth_token() {
-    let state: AppState = Arc::new(Mutex::new(State::with_platform(claudewatch::platform::NoopPlatform)));
+    let state: AppState = Arc::new(Mutex::new(State::with_platform(botsignal::platform::NoopPlatform)));
     let base =
         start_authenticated_server_with_state(state, "test-api-key-secret".to_string()).await;
 

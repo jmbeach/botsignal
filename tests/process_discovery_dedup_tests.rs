@@ -1,4 +1,4 @@
-use claudewatch::process_discovery::{
+use botsignal::process_discovery::{
     CandidateSession, ProcessInfo, deduplicate_sessions, encode_path, filter_sessions_by_time,
     match_encoded_path,
 };

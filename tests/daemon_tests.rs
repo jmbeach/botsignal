@@ -1,13 +1,13 @@
 use std::net::TcpListener as StdTcpListener;
 use std::sync::{Arc, Mutex};
 
-use claudewatch::models::{AppState, State, StatusResponse};
-use claudewatch::{DEFAULT_PORT, build_router};
+use botsignal::models::{AppState, State, StatusResponse};
+use botsignal::{DEFAULT_PORT, build_router};
 use tokio::net::TcpListener;
 
 /// Helper: create a fresh AppState with no sessions.
 fn empty_state() -> AppState {
-    Arc::new(Mutex::new(State::with_platform(claudewatch::platform::NoopPlatform)))
+    Arc::new(Mutex::new(State::with_platform(botsignal::platform::NoopPlatform)))
 }
 
 /// Helper: spawn the axum server on a random available port and return the base URL.
@@ -27,7 +27,7 @@ async fn spawn_server(state: AppState) -> (String, tokio::task::JoinHandle<()>) 
 
 // ---------------------------------------------------------------------------
 // Scenario 1: Default startup
-// WHEN user runs claudewatch start without specifying a port
+// WHEN user runs botsignal start without specifying a port
 // THEN the daemon starts listening on 127.0.0.1:3456
 // ---------------------------------------------------------------------------
 #[tokio::test]

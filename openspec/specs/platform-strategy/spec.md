@@ -46,7 +46,7 @@ Each `Platform` implementation SHALL encapsulate its own internal state (pending
 - **THEN** the platform SHALL close the prior notification via its D-Bus ID before sending the new one
 
 ### Requirement: Linux notification content mapping
-`LinuxPlatform` SHALL map notification fields as follows: `title` → notification summary, `message` → notification body. When `subtitle` is present, the body SHALL be `"{subtitle}\n{message}"`. The application name SHALL be "claudewatch".
+`LinuxPlatform` SHALL map notification fields as follows: `title` → notification summary, `message` → notification body. When `subtitle` is present, the body SHALL be `"{subtitle}\n{message}"`. The application name SHALL be "botsignal".
 
 #### Scenario: Linux notification with subtitle
 - **WHEN** a notification is sent on Linux with title "Claude", subtitle "Session abc", and message "Claude has a question"

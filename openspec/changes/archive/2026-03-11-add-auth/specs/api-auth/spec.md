@@ -16,7 +16,7 @@ The system SHALL store the API key in the `api_key` field of `settings.toml`.
 
 #### Scenario: Key written to config file
 - **WHEN** a new API key is generated
-- **THEN** the key is written to `~/.config/claudewatch/settings.toml` under the `api_key` field
+- **THEN** the key is written to `~/.config/botsignal/settings.toml` under the `api_key` field
 
 #### Scenario: Config file does not exist
 - **WHEN** a new API key is generated and the config file does not exist
@@ -53,12 +53,12 @@ The system SHALL auto-generate an API key on daemon startup if no `api_key` is p
 - **THEN** the daemon uses the existing key and does not overwrite it
 
 ### Requirement: keygen subcommand
-The system SHALL provide a `claudewatch keygen` subcommand that generates a new API key, writes it to the config file, and prints it to stdout.
+The system SHALL provide a `botsignal keygen` subcommand that generates a new API key, writes it to the config file, and prints it to stdout.
 
 #### Scenario: Generate new key
-- **WHEN** user runs `claudewatch keygen`
+- **WHEN** user runs `botsignal keygen`
 - **THEN** a new API key is generated, written to `settings.toml`, and printed to stdout
 
 #### Scenario: Overwrite existing key
-- **WHEN** user runs `claudewatch keygen` and a key already exists in the config
+- **WHEN** user runs `botsignal keygen` and a key already exists in the config
 - **THEN** the existing key is replaced with the new key

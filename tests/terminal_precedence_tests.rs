@@ -3,8 +3,8 @@ use std::io::Write;
 use std::sync::Mutex;
 use std::time::SystemTime;
 
-use claudewatch::process_discovery::{discover_sessions_with_processes, ProcessInfo};
-use claudewatch::settings::get_terminal_app;
+use botsignal::process_discovery::{discover_sessions_with_processes, ProcessInfo};
+use botsignal::settings::get_terminal_app;
 
 // Global mutex to serialize tests that manipulate environment variables.
 static ENV_MUTEX: Mutex<()> = Mutex::new(());
@@ -20,7 +20,7 @@ fn get_terminal_app_auto_detected_overrides_config_file() {
     let _lock = ENV_MUTEX.lock().unwrap();
 
     let path = std::env::temp_dir().join(format!(
-        "claudewatch_test_auto_over_config_{}.toml",
+        "botsignal_test_auto_over_config_{}.toml",
         std::process::id()
     ));
     let mut file = std::fs::File::create(&path).expect("failed to create temp config file");
@@ -28,31 +28,31 @@ fn get_terminal_app_auto_detected_overrides_config_file() {
         .expect("failed to write config");
     drop(file);
 
-    // Save and set CLAUDEWATCH_TERMINAL to verify auto_detected beats it too
-    let saved_env = std::env::var("CLAUDEWATCH_TERMINAL").ok();
+    // Save and set BOTSIGNAL_TERMINAL to verify auto_detected beats it too
+    let saved_env = std::env::var("BOTSIGNAL_TERMINAL").ok();
     // SAFETY: protected by ENV_MUTEX; only one test runs at a time.
-    unsafe { std::env::set_var("CLAUDEWATCH_TERMINAL", "WezTerm") };
+    unsafe { std::env::set_var("BOTSIGNAL_TERMINAL", "WezTerm") };
 
     let app = get_terminal_app(&path, Some("Ghostty"));
 
     assert_eq!(
         app, "Ghostty",
-        "auto-detected terminal should take precedence over both CLAUDEWATCH_TERMINAL and config file value"
+        "auto-detected terminal should take precedence over both BOTSIGNAL_TERMINAL and config file value"
     );
 
     // Restore env
     match saved_env {
         // SAFETY: protected by ENV_MUTEX; only one test runs at a time.
-        Some(val) => unsafe { std::env::set_var("CLAUDEWATCH_TERMINAL", val) },
-        None => unsafe { std::env::remove_var("CLAUDEWATCH_TERMINAL") },
+        Some(val) => unsafe { std::env::set_var("BOTSIGNAL_TERMINAL", val) },
+        None => unsafe { std::env::remove_var("BOTSIGNAL_TERMINAL") },
     }
     let _ = std::fs::remove_file(&path);
 }
 
 // ---------------------------------------------------------------------------
-// get_terminal_app() falls back to CLAUDEWATCH_TERMINAL when
+// get_terminal_app() falls back to BOTSIGNAL_TERMINAL when
 // auto_detected is None. Test that when auto_detected is None and
-// CLAUDEWATCH_TERMINAL env var is set, the env var value is returned.
+// BOTSIGNAL_TERMINAL env var is set, the env var value is returned.
 // ---------------------------------------------------------------------------
 
 #[test]
@@ -60,7 +60,7 @@ fn get_terminal_app_falls_back_to_env_var_when_auto_detected_is_none() {
     let _lock = ENV_MUTEX.lock().unwrap();
 
     let path = std::env::temp_dir().join(format!(
-        "claudewatch_test_env_fallback_{}.toml",
+        "botsignal_test_env_fallback_{}.toml",
         std::process::id()
     ));
     let mut file = std::fs::File::create(&path).expect("failed to create temp config file");
@@ -68,29 +68,29 @@ fn get_terminal_app_falls_back_to_env_var_when_auto_detected_is_none() {
         .expect("failed to write config");
     drop(file);
 
-    // Save and set CLAUDEWATCH_TERMINAL
-    let saved_env = std::env::var("CLAUDEWATCH_TERMINAL").ok();
+    // Save and set BOTSIGNAL_TERMINAL
+    let saved_env = std::env::var("BOTSIGNAL_TERMINAL").ok();
     // SAFETY: protected by ENV_MUTEX; only one test runs at a time.
-    unsafe { std::env::set_var("CLAUDEWATCH_TERMINAL", "Alacritty") };
+    unsafe { std::env::set_var("BOTSIGNAL_TERMINAL", "Alacritty") };
 
     let app = get_terminal_app(&path, None);
     assert_eq!(
         app, "Alacritty",
-        "when auto_detected is None, CLAUDEWATCH_TERMINAL env var should be used"
+        "when auto_detected is None, BOTSIGNAL_TERMINAL env var should be used"
     );
 
     // Restore env
     match saved_env {
         // SAFETY: protected by ENV_MUTEX; only one test runs at a time.
-        Some(val) => unsafe { std::env::set_var("CLAUDEWATCH_TERMINAL", val) },
-        None => unsafe { std::env::remove_var("CLAUDEWATCH_TERMINAL") },
+        Some(val) => unsafe { std::env::set_var("BOTSIGNAL_TERMINAL", val) },
+        None => unsafe { std::env::remove_var("BOTSIGNAL_TERMINAL") },
     }
     let _ = std::fs::remove_file(&path);
 }
 
 // ---------------------------------------------------------------------------
 // get_terminal_app() falls back to config file when auto_detected
-// is None and CLAUDEWATCH_TERMINAL is not set. Config file has
+// is None and BOTSIGNAL_TERMINAL is not set. Config file has
 // terminal="Ghostty", result should be "Ghostty".
 // ---------------------------------------------------------------------------
 
@@ -99,7 +99,7 @@ fn get_terminal_app_falls_back_to_config_when_no_auto_detect_and_no_env() {
     let _lock = ENV_MUTEX.lock().unwrap();
 
     let path = std::env::temp_dir().join(format!(
-        "claudewatch_test_config_fallback_{}.toml",
+        "botsignal_test_config_fallback_{}.toml",
         std::process::id()
     ));
     let mut file = std::fs::File::create(&path).expect("failed to create temp config file");
@@ -107,22 +107,22 @@ fn get_terminal_app_falls_back_to_config_when_no_auto_detect_and_no_env() {
         .expect("failed to write config");
     drop(file);
 
-    // Ensure CLAUDEWATCH_TERMINAL is not set
-    let saved_env = std::env::var("CLAUDEWATCH_TERMINAL").ok();
+    // Ensure BOTSIGNAL_TERMINAL is not set
+    let saved_env = std::env::var("BOTSIGNAL_TERMINAL").ok();
     // SAFETY: protected by ENV_MUTEX; only one test runs at a time.
-    unsafe { std::env::remove_var("CLAUDEWATCH_TERMINAL") };
+    unsafe { std::env::remove_var("BOTSIGNAL_TERMINAL") };
 
     let app = get_terminal_app(&path, None);
     assert_eq!(
         app, "Ghostty",
-        "when auto_detected is None and CLAUDEWATCH_TERMINAL is unset, config file value should be used"
+        "when auto_detected is None and BOTSIGNAL_TERMINAL is unset, config file value should be used"
     );
 
     // Restore env
     match saved_env {
         // SAFETY: protected by ENV_MUTEX; only one test runs at a time.
-        Some(val) => unsafe { std::env::set_var("CLAUDEWATCH_TERMINAL", val) },
-        None => unsafe { std::env::remove_var("CLAUDEWATCH_TERMINAL") },
+        Some(val) => unsafe { std::env::set_var("BOTSIGNAL_TERMINAL", val) },
+        None => unsafe { std::env::remove_var("BOTSIGNAL_TERMINAL") },
     }
     let _ = std::fs::remove_file(&path);
 }
@@ -144,7 +144,7 @@ fn discover_sessions_sets_terminal_app_for_non_tmux_sessions() {
     unsafe { std::env::set_var("GHOSTTY_RESOURCES_DIR", "/usr/share/ghostty") };
 
     let tmp = std::env::temp_dir().join(format!(
-        "claudewatch_test_terminal_detect_{}",
+        "botsignal_test_terminal_detect_{}",
         std::process::id()
     ));
     let _ = std::fs::remove_dir_all(&tmp);

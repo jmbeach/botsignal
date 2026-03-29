@@ -6,8 +6,8 @@
 ## 2. Add terminal app configuration
 
 - [ ] 2.1 Add `toml` dependency to `Cargo.toml`
-- [ ] 2.2 Add a `Settings` struct and `load_settings()` function that reads `~/.config/claudewatch/settings.toml`, parsing the `terminal` key. The file is optional (missing file is not an error; malformed file logs a warning).
-- [ ] 2.3 Add `get_terminal_app()` function that resolves the terminal app name with precedence: `CLAUDEWATCH_TERMINAL` env var > config file `terminal` key > default `"Terminal"`. Store result on `State`.
+- [ ] 2.2 Add a `Settings` struct and `load_settings()` function that reads `~/.config/botsignal/settings.toml`, parsing the `terminal` key. The file is optional (missing file is not an error; malformed file logs a warning).
+- [ ] 2.3 Add `get_terminal_app()` function that resolves the terminal app name with precedence: `BOTSIGNAL_TERMINAL` env var > config file `terminal` key > default `"Terminal"`. Store result on `State`.
 - [ ] 2.4 Add `activate_terminal(app_name: &str)` helper that runs `open -a <app_name>` via `std::process::Command`
 - [ ] 2.5 Add tests for settings loading: missing file returns default, valid file returns configured value, env var overrides file
 
