@@ -1,4 +1,4 @@
-use claudewatch::models::{AppState, NoopNotifier, Session, State};
+use claudewatch::models::{AppState, Session, State};
 use std::io::Write;
 use std::sync::{Arc, Mutex};
 use tempfile::NamedTempFile;
@@ -15,7 +15,6 @@ async fn start_server(state: AppState) -> String {
 }
 
 // ---------------------------------------------------------------------------
-// Ticket: cla-kl5j
 // Test GET /status includes last_lines in response
 // WHEN a session has a transcript file with several JSON lines
 // THEN GET /status SHALL include last_lines with up to 5 parsed JSON values
@@ -35,7 +34,7 @@ async fn status_includes_last_lines_from_transcript_file() {
     let transcript_path = file.path().to_str().unwrap().to_string();
 
     // Create state with a session pointing to the transcript file
-    let mut state_inner = State::with_notifier(NoopNotifier);
+    let mut state_inner = State::with_platform(claudewatch::platform::NoopPlatform);
     state_inner.sessions.insert(
         "sess-with-transcript".into(),
         Session {
@@ -74,7 +73,6 @@ async fn status_includes_last_lines_from_transcript_file() {
 }
 
 // ---------------------------------------------------------------------------
-// Ticket: cla-a7xh
 // Test GET /status returns null last_lines for missing transcript
 // WHEN a session's transcript_path points to a non-existent file
 // THEN GET /status SHALL return last_lines as null for that session
@@ -82,7 +80,7 @@ async fn status_includes_last_lines_from_transcript_file() {
 #[tokio::test]
 async fn status_returns_null_last_lines_for_missing_transcript() {
     // Create state with a session whose transcript_path does not exist
-    let mut state_inner = State::with_notifier(NoopNotifier);
+    let mut state_inner = State::with_platform(claudewatch::platform::NoopPlatform);
     state_inner.sessions.insert(
         "sess-missing-transcript".into(),
         Session {

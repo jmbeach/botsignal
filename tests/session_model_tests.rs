@@ -2,7 +2,6 @@ use claudewatch::models::Session;
 
 // ---------------------------------------------------------------------------
 // Session struct has last_lines field with skip_serializing_if None
-// Ticket: cla-1say
 // ---------------------------------------------------------------------------
 
 #[test]
