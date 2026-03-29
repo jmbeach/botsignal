@@ -1,0 +1,8 @@
+{
+  "name": "claudewatch",
+  "description": "Monitor and aggregate Claude Code sessions across tmux panes with desktop notifications and a REST API",
+  "version": "0.1.0",
+  "author": {
+    "name": "jmbeach"
+  }
+}

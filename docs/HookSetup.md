@@ -1,5 +1,15 @@
 # Wiring Up Claude Code Hooks to claudewatch
 
+## Plugin Installation (Recommended)
+
+The easiest way to set up hooks is to use claudewatch as a Claude Code plugin:
+
+```bash
+claude --plugin-dir /path/to/claudewatch/plugin
+```
+
+This automatically registers all hooks below — no manual editing required. The rest of this document covers manual configuration for users who prefer not to use the plugin system.
+
 ## Overview
 
 Claude Code supports **hooks** -- lifecycle callbacks that fire at specific points during a session. claudewatch relies on these hooks to track active Claude sessions on your machine. By configuring hooks in your Claude Code settings, every session automatically registers and deregisters itself with the claudewatch daemon.

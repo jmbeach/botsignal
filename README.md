@@ -15,11 +15,25 @@ A CLI daemon that monitors and aggregates Claude Code sessions running on your m
 
 ## Installation
 
-Build and install from source:
+### As a Claude Code Plugin (recommended)
+
+1. Build and install the binary:
 
 ```sh
 cargo install --path .
 ```
+
+2. Load the plugin when starting Claude Code:
+
+```sh
+claude --plugin-dir /path/to/claudewatch/plugin
+```
+
+This automatically registers all hooks — no manual `settings.json` editing required.
+
+### Manual Installation
+
+If you prefer not to use the plugin system, see [docs/HookSetup.md](docs/HookSetup.md) for manual hook configuration.
 
 ## Quick Start
 
@@ -63,86 +77,9 @@ curl http://127.0.0.1:3456/status
 
 ## Wiring Up Claude Code Hooks
 
-Configure your Claude Code hooks (`SessionStart`, `SessionEnd`, `Notification`, `Stop`, `UserPromptSubmit`, `PreToolUse`, `PostToolUse`) to call the CLI subcommands. For example in your Claude Code hooks config:
+If you installed claudewatch as a plugin (see Installation above), hooks are configured automatically.
 
-```jsonc
-"hooks": {
-  "SessionStart": [
-    {
-      "hooks": [
-        {
-          "type": "command",
-          "command": "claudewatch session-add $TMUX_PANE"
-        }
-      ]
-    }
-  ],
-  "SessionEnd": [
-    {
-      "hooks": [
-        {
-          "type": "command",
-          "command": "claudewatch session-remove $TMUX_PANE"
-        }
-      ]
-    }
-  ],
-  "Notification": [
-    {
-      "hooks": [
-        {
-          "type": "command",
-          "command": "claudewatch notify $TMUX_PANE"
-        }
-      ]
-    }
-  ],
-  "Stop": [
-    {
-      "hooks": [
-        {
-          "type": "command",
-          "command": "claudewatch notify $TMUX_PANE"
-        }
-      ]
-    }
-  ],
-  "UserPromptSubmit": [
-    {
-      "hooks": [
-        {
-          "type": "command",
-          "command": "claudewatch state-active $TMUX_PANE"
-        }
-      ]
-    }
-  ],
-  "PreToolUse": [
-    {
-      "matcher": "AskUserQuestion",
-      "hooks": [
-        {
-          "type": "command",
-          "command": "claudewatch notify $TMUX_PANE"
-        }
-      ]
-    }
-  ],
-  "PostToolUse": [
-    {
-      "matcher": "AskUserQuestion",
-      "hooks": [
-        {
-          "type": "command",
-          "command": "claudewatch state-active $TMUX_PANE"
-        }
-      ]
-    }
-  ]
-}
-```
-
-Claude Code pipes hook JSON to stdin automatically.
+For manual hook configuration, see [docs/HookSetup.md](docs/HookSetup.md). Claude Code pipes hook JSON to stdin automatically.
 
 ## API Reference
 
