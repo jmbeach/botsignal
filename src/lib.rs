@@ -1,3 +1,4 @@
+pub mod icon;
 pub mod models;
 pub mod platform;
 pub mod process_discovery;
