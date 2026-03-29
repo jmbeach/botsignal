@@ -36,7 +36,7 @@ impl Default for State {
         let config_path = crate::settings::config_path();
         let terminal_app = crate::settings::get_terminal_app(&config_path, None);
         eprintln!(
-            "[claudewatch] Config: terminal_app={:?}, config_path={:?}",
+            "[botsignal] Config: terminal_app={:?}, config_path={:?}",
             terminal_app,
             config_path.display()
         );

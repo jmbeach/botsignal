@@ -32,14 +32,14 @@ Use the `mac-notification-sys` crate to send notifications via macOS Notificatio
 
 ### 2. TMUX context enrichment: pane ID passed via CLI, resolved on-demand in the daemon
 
-The CLI receives the tmux pane ID as a command-line argument (e.g., `claudewatch notify $TMUX_PANE`), matching the existing pattern used by `session-add`. The CLI includes the `tmux_pane` in the `/notify` request body. The daemon then resolves the tmux session name and window name on-demand:
+The CLI receives the tmux pane ID as a command-line argument (e.g., `botsignal notify $TMUX_PANE`), matching the existing pattern used by `session-add`. The CLI includes the `tmux_pane` in the `/notify` request body. The daemon then resolves the tmux session name and window name on-demand:
 
 1. Takes the `tmux_pane` from the request (if present)
 2. Runs a single `tmux display-message -p -t <pane_id> "#{session_name} #{window_name}"` call and parses both values into a `TmuxContext` struct
 3. Includes the resolved names in the notification subtitle
 
 **Why pass pane ID from CLI, resolve names in daemon:**
-- Follows the exact same hook wiring pattern as `session-add` (`claudewatch notify $TMUX_PANE`)
+- Follows the exact same hook wiring pattern as `session-add` (`botsignal notify $TMUX_PANE`)
 - Always gets the current tmux session/window name, even if the user renamed things
 - No session state lookup required — the pane ID comes directly from the request
 

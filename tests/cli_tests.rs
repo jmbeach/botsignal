@@ -1,4 +1,4 @@
-use claudewatch::models::*;
+use botsignal::models::*;
 use std::io::Write;
 use std::process::{Command, Stdio};
 use std::sync::{Arc, Mutex};
@@ -8,28 +8,28 @@ use std::sync::{Arc, Mutex};
 fn binary_path() -> std::path::PathBuf {
     let mut path = std::env::current_exe().expect("failed to get current exe path");
     // current_exe is something like target/debug/deps/cli_tests-<hash>
-    // we want target/debug/claudewatch
+    // we want target/debug/botsignal
     path.pop(); // remove cli_tests-<hash>
     path.pop(); // remove deps
-    path.push("claudewatch");
+    path.push("botsignal");
     path
 }
 
-/// Helper: build a Command with CLAUDEWATCH_PORT set.
+/// Helper: build a Command with BOTSIGNAL_PORT set.
 fn cli_command(args: &[&str], port: u16) -> Command {
     let mut cmd = Command::new(binary_path());
     for arg in args {
         cmd.arg(arg);
     }
-    cmd.env("CLAUDEWATCH_PORT", port.to_string());
+    cmd.env("BOTSIGNAL_PORT", port.to_string());
     cmd.env_remove("TMUX");
     cmd
 }
 
 /// Helper: spawn the test server on a random port and return (port, state, join_handle).
 async fn spawn_test_server() -> (u16, AppState, tokio::task::JoinHandle<()>) {
-    let state: AppState = Arc::new(Mutex::new(State::with_platform(claudewatch::platform::NoopPlatform)));
-    let app = claudewatch::build_router(state.clone());
+    let state: AppState = Arc::new(Mutex::new(State::with_platform(botsignal::platform::NoopPlatform)));
+    let app = botsignal::build_router(state.clone());
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
         .await
         .expect("failed to bind to random port");
@@ -59,7 +59,7 @@ fn find_unused_port() -> u16 {
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let port = listener.local_addr().unwrap().port();
         drop(listener);
-        if port != claudewatch::DEFAULT_PORT {
+        if port != botsignal::DEFAULT_PORT {
             return port;
         }
     }
@@ -121,7 +121,7 @@ async fn start_subcommand_begins_listening() {
     let child = tokio::task::spawn_blocking(move || {
         Command::new(bin)
             .arg("start")
-            .env("CLAUDEWATCH_PORT", port.to_string())
+            .env("BOTSIGNAL_PORT", port.to_string())
             .env_remove("TMUX")
             .stderr(Stdio::piped())
             .stdout(Stdio::piped())
@@ -218,7 +218,7 @@ async fn successful_session_add() {
 
 // ---------------------------------------------------------------------------
 // Scenario 4: Daemon not running
-// Run `session-add %42` with CLAUDEWATCH_PORT pointing to a port with
+// Run `session-add %42` with BOTSIGNAL_PORT pointing to a port with
 // nothing listening. Verify non-zero exit and error on stderr.
 // ---------------------------------------------------------------------------
 #[tokio::test]
@@ -364,7 +364,7 @@ async fn cli_notify_without_tmux_pane_forwards_to_daemon() {
 
 // ---------------------------------------------------------------------------
 // Scenario 9: CLI notify fails when daemon not running
-// Run `notify` with CLAUDEWATCH_PORT pointing to a port with nothing
+// Run `notify` with BOTSIGNAL_PORT pointing to a port with nothing
 // listening. Assert non-zero exit code and error on stderr.
 // ---------------------------------------------------------------------------
 #[tokio::test]
@@ -398,13 +398,13 @@ async fn cli_notify_fails_when_daemon_not_running() {
 }
 
 // ---------------------------------------------------------------------------
-// Scenario 10: CLI notify respects CLAUDEWATCH_PORT
-// Start a test server on a random port. Set CLAUDEWATCH_PORT to that port
+// Scenario 10: CLI notify respects BOTSIGNAL_PORT
+// Start a test server on a random port. Set BOTSIGNAL_PORT to that port
 // and run `notify`. Assert the CLI POSTs to the correct port. If the CLI
 // ignores the env var and uses the default (3456), the request will fail.
 // ---------------------------------------------------------------------------
 #[tokio::test]
-async fn cli_notify_respects_claudewatch_port() {
+async fn cli_notify_respects_botsignal_port() {
     let (port, _state, server_handle) = spawn_test_server().await;
 
     let notify_json = serde_json::json!({
@@ -419,7 +419,7 @@ async fn cli_notify_respects_claudewatch_port() {
 
     assert!(
         output.status.success(),
-        "notify should succeed when CLAUDEWATCH_PORT={} is set, stderr: {}",
+        "notify should succeed when BOTSIGNAL_PORT={} is set, stderr: {}",
         port,
         String::from_utf8_lossy(&output.stderr)
     );
@@ -428,8 +428,8 @@ async fn cli_notify_respects_claudewatch_port() {
 }
 
 // ---------------------------------------------------------------------------
-// Scenario 7: Custom port via CLAUDEWATCH_PORT
-// Start a server on a random port. Set CLAUDEWATCH_PORT to that port.
+// Scenario 7: Custom port via BOTSIGNAL_PORT
+// Start a server on a random port. Set BOTSIGNAL_PORT to that port.
 // The CLI must use the env var to find the server. If it ignores the var
 // and falls back to the default (3456), the request will fail.
 // ---------------------------------------------------------------------------
@@ -442,7 +442,7 @@ async fn custom_port_via_env_var() {
 
     assert!(
         output.status.success(),
-        "session-add should succeed when CLAUDEWATCH_PORT={} is set, stderr: {}",
+        "session-add should succeed when BOTSIGNAL_PORT={} is set, stderr: {}",
         port,
         String::from_utf8_lossy(&output.stderr)
     );

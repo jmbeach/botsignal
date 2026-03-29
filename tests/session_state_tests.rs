@@ -1,12 +1,12 @@
-use claudewatch::models::{
+use botsignal::models::{
     AppState, NotifyRequest, Session, SessionAddRequest, State, StatusResponse,
 };
 use std::sync::{Arc, Mutex};
 
 /// Spin up the daemon on a random port and return the base URL.
 async fn start_server() -> String {
-    let state: AppState = Arc::new(Mutex::new(State::with_platform(claudewatch::platform::NoopPlatform)));
-    let app = claudewatch::build_router(state);
+    let state: AppState = Arc::new(Mutex::new(State::with_platform(botsignal::platform::NoopPlatform)));
+    let app = botsignal::build_router(state);
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();
     tokio::spawn(async move {
@@ -59,7 +59,7 @@ async fn session_add_sets_current_state_to_active() {
 async fn discovered_session_has_null_current_state() {
     // A session inserted directly into state (as process discovery would do)
     // should have current_state = None (null).
-    let mut state_inner = State::with_platform(claudewatch::platform::NoopPlatform);
+    let mut state_inner = State::with_platform(botsignal::platform::NoopPlatform);
     state_inner.sessions.insert(
         "discovered-1".into(),
         Session {
@@ -79,7 +79,7 @@ async fn discovered_session_has_null_current_state() {
         },
     );
     let state: AppState = Arc::new(Mutex::new(state_inner));
-    let app = claudewatch::build_router(state);
+    let app = botsignal::build_router(state);
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();
     tokio::spawn(async move {

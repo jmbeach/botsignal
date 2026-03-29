@@ -1,6 +1,6 @@
-use claudewatch::models::{AppState, NotifyRequest, Session, State};
-use claudewatch::platform::Platform;
-use claudewatch::tmux::CommandRunner;
+use botsignal::models::{AppState, NotifyRequest, Session, State};
+use botsignal::platform::Platform;
+use botsignal::tmux::CommandRunner;
 use std::sync::{Arc, Mutex};
 
 /// A mock command runner that records all commands without executing them.
@@ -48,7 +48,7 @@ impl CommandRunner for RecordingCommandRunner {
 
 #[test]
 fn focus_tmux_pane_constructs_select_window_and_select_pane_commands() {
-    use claudewatch::tmux::focus_tmux_pane;
+    use botsignal::tmux::focus_tmux_pane;
 
     let runner = RecordingCommandRunner::new();
     let result = focus_tmux_pane("%42", &runner);
@@ -66,7 +66,7 @@ fn focus_tmux_pane_constructs_select_window_and_select_pane_commands() {
 
 #[test]
 fn focus_tmux_pane_accepts_different_pane_ids() {
-    use claudewatch::tmux::focus_tmux_pane;
+    use botsignal::tmux::focus_tmux_pane;
 
     let runner = RecordingCommandRunner::new();
     let _ = focus_tmux_pane("%0", &runner);
@@ -86,7 +86,7 @@ fn focus_tmux_pane_accepts_different_pane_ids() {
 
 #[test]
 fn validate_pane_id_accepts_valid_ids() {
-    use claudewatch::tmux::validate_pane_id;
+    use botsignal::tmux::validate_pane_id;
 
     assert!(validate_pane_id("%0").is_ok());
     assert!(validate_pane_id("%42").is_ok());
@@ -95,7 +95,7 @@ fn validate_pane_id_accepts_valid_ids() {
 
 #[test]
 fn validate_pane_id_rejects_invalid_ids() {
-    use claudewatch::tmux::validate_pane_id;
+    use botsignal::tmux::validate_pane_id;
 
     assert!(validate_pane_id("").is_err(), "empty string");
     assert!(validate_pane_id("%").is_err(), "just percent sign");
@@ -110,7 +110,7 @@ fn validate_pane_id_rejects_invalid_ids() {
 
 #[test]
 fn focus_tmux_pane_rejects_invalid_pane_id() {
-    use claudewatch::tmux::focus_tmux_pane;
+    use botsignal::tmux::focus_tmux_pane;
 
     let runner = RecordingCommandRunner::new();
     let result = focus_tmux_pane("invalid", &runner);
@@ -128,7 +128,7 @@ fn focus_tmux_pane_rejects_invalid_pane_id() {
 
 #[test]
 fn validate_app_name_accepts_valid_names() {
-    use claudewatch::tmux::validate_app_name;
+    use botsignal::tmux::validate_app_name;
 
     assert!(validate_app_name("Terminal").is_ok());
     assert!(validate_app_name("Ghostty").is_ok());
@@ -137,7 +137,7 @@ fn validate_app_name_accepts_valid_names() {
 
 #[test]
 fn validate_app_name_rejects_invalid_names() {
-    use claudewatch::tmux::validate_app_name;
+    use botsignal::tmux::validate_app_name;
 
     assert!(validate_app_name("").is_err(), "empty name");
     assert!(
@@ -198,7 +198,7 @@ impl CommandRunner for FailingCommandRunner {
 
 #[test]
 fn focus_tmux_pane_short_circuits_on_switch_client_failure() {
-    use claudewatch::tmux::focus_tmux_pane;
+    use botsignal::tmux::focus_tmux_pane;
 
     let runner = FailingCommandRunner::new(1); // fail on first call (switch-client)
     let result = focus_tmux_pane("%42", &runner);
@@ -208,7 +208,7 @@ fn focus_tmux_pane_short_circuits_on_switch_client_failure() {
 
 #[test]
 fn focus_tmux_pane_short_circuits_on_select_window_failure() {
-    use claudewatch::tmux::focus_tmux_pane;
+    use botsignal::tmux::focus_tmux_pane;
 
     let runner = FailingCommandRunner::new(2); // fail on second call (select-window)
     let result = focus_tmux_pane("%42", &runner);
@@ -288,7 +288,7 @@ async fn notify_filters_tmux_terminal_app_to_default() {
         },
     );
     let state: AppState = Arc::new(Mutex::new(state_inner));
-    let app = claudewatch::build_router(state);
+    let app = botsignal::build_router(state);
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();
     tokio::spawn(async move {
@@ -342,7 +342,7 @@ async fn notify_passes_real_terminal_app_when_not_tmux() {
         },
     );
     let state: AppState = Arc::new(Mutex::new(state_inner));
-    let app = claudewatch::build_router(state);
+    let app = botsignal::build_router(state);
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();
     tokio::spawn(async move {
@@ -375,7 +375,7 @@ async fn notify_passes_real_terminal_app_when_not_tmux() {
 
 #[tokio::test]
 async fn notify_route_passes_pane_id_and_terminal_app_to_platform() {
-    let mut state_inner = State::with_platform(claudewatch::platform::NoopPlatform);
+    let mut state_inner = State::with_platform(botsignal::platform::NoopPlatform);
     state_inner.sessions.insert(
         "abc123".into(),
         Session {
@@ -395,7 +395,7 @@ async fn notify_route_passes_pane_id_and_terminal_app_to_platform() {
         },
     );
     let state: AppState = Arc::new(Mutex::new(state_inner));
-    let app = claudewatch::build_router(state);
+    let app = botsignal::build_router(state);
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();
     tokio::spawn(async move {

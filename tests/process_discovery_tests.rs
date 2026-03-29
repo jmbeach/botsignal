@@ -1,4 +1,4 @@
-use claudewatch::process_discovery::{
+use botsignal::process_discovery::{
     discover_sessions_with_processes, enumerate_session_files, match_process_to_sessions,
 };
 use std::collections::HashMap;
@@ -29,7 +29,7 @@ fn discover_sessions_returns_empty_when_no_claude_processes() {
 #[test]
 fn enumerate_session_files_reads_index_and_lists_jsonl() {
     // Build a temp directory mimicking ~/.claude/projects/<project>/
-    let tmp = std::env::temp_dir().join(format!("claudewatch_test_enum_{}", std::process::id()));
+    let tmp = std::env::temp_dir().join(format!("botsignal_test_enum_{}", std::process::id()));
     let _ = fs::remove_dir_all(&tmp);
     let project_dir = tmp.join("projects").join("my-project");
     fs::create_dir_all(&project_dir).unwrap();
@@ -63,7 +63,7 @@ fn enumerate_session_files_reads_index_and_lists_jsonl() {
 #[test]
 fn enumerate_session_files_returns_project_path_from_index() {
     let tmp =
-        std::env::temp_dir().join(format!("claudewatch_test_enum_path_{}", std::process::id()));
+        std::env::temp_dir().join(format!("botsignal_test_enum_path_{}", std::process::id()));
     let _ = fs::remove_dir_all(&tmp);
     let project_dir = tmp.join("projects").join("encoded-dir");
     fs::create_dir_all(&project_dir).unwrap();
@@ -159,12 +159,12 @@ fn match_process_does_not_match_partial_directory_name() {
 
 #[test]
 fn discover_sessions_populates_permission_mode_from_transcript() {
-    use claudewatch::process_discovery::ProcessInfo;
+    use botsignal::process_discovery::ProcessInfo;
     use std::time::{Duration, SystemTime};
 
     // Build a temp dir mimicking ~/.claude/projects/<encoded-project>/
     let tmp = std::env::temp_dir().join(format!(
-        "claudewatch_test_perm_mode_{}",
+        "botsignal_test_perm_mode_{}",
         std::process::id()
     ));
     let _ = fs::remove_dir_all(&tmp);

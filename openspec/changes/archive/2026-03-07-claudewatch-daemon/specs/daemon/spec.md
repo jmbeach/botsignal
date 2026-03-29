@@ -1,14 +1,14 @@
 ## ADDED Requirements
 
 ### Requirement: Daemon starts an HTTP server
-The system SHALL start an HTTP server bound to `127.0.0.1` on a configurable port (default `3456`) when the user runs `claudewatch start`.
+The system SHALL start an HTTP server bound to `127.0.0.1` on a configurable port (default `3456`) when the user runs `botsignal start`.
 
 #### Scenario: Default startup
-- **WHEN** user runs `claudewatch start` without specifying a port
+- **WHEN** user runs `botsignal start` without specifying a port
 - **THEN** the daemon starts listening on `127.0.0.1:3456`
 
 #### Scenario: Custom port via environment variable
-- **WHEN** user runs `claudewatch start` with `CLAUDEWATCH_PORT=9999` set
+- **WHEN** user runs `botsignal start` with `BOTSIGNAL_PORT=9999` set
 - **THEN** the daemon starts listening on `127.0.0.1:9999`
 
 #### Scenario: Port already in use

@@ -2,14 +2,14 @@ use rand::Rng;
 use serde::Deserialize;
 use std::path::{Path, PathBuf};
 
-/// Find the config file path, checking XDG-style `~/.config/claudewatch/settings.toml` first,
+/// Find the config file path, checking XDG-style `~/.config/botsignal/settings.toml` first,
 /// then falling back to the platform-specific `dirs::config_dir()` location.
 pub fn config_path() -> PathBuf {
-    // Check ~/.config/claudewatch/settings.toml first (XDG-style, cross-platform convention)
+    // Check ~/.config/botsignal/settings.toml first (XDG-style, cross-platform convention)
     if let Some(home) = dirs::home_dir() {
         let xdg_path = home
             .join(".config")
-            .join("claudewatch")
+            .join("botsignal")
             .join("settings.toml");
         if xdg_path.exists() {
             return xdg_path;
@@ -19,7 +19,7 @@ pub fn config_path() -> PathBuf {
     // Fall back to platform-specific config dir (~/Library/Application Support/ on macOS)
     dirs::config_dir()
         .unwrap_or_else(|| PathBuf::from("."))
-        .join("claudewatch")
+        .join("botsignal")
         .join("settings.toml")
 }
 
@@ -179,7 +179,7 @@ pub fn regenerate_api_key(path: &Path) -> String {
 
 /// Determine the bind address with precedence:
 /// 1. Explicit `env_override` (if provided)
-/// 2. `CLAUDEWATCH_BIND` environment variable
+/// 2. `BOTSIGNAL_BIND` environment variable
 /// 3. `bind` key in the config file at `config_path`
 /// 4. Default: `"127.0.0.1"`
 pub fn get_bind_address(config_path: &Path, env_override: Option<&str>) -> String {
@@ -189,7 +189,7 @@ pub fn get_bind_address(config_path: &Path, env_override: Option<&str>) -> Strin
         return val.to_string();
     }
 
-    if let Ok(val) = std::env::var("CLAUDEWATCH_BIND")
+    if let Ok(val) = std::env::var("BOTSIGNAL_BIND")
         && !val.is_empty()
     {
         return val;
@@ -201,7 +201,7 @@ pub fn get_bind_address(config_path: &Path, env_override: Option<&str>) -> Strin
 
 /// Determine the terminal app name with precedence:
 /// 1. `auto_detected` parameter (if provided) — most accurate signal
-/// 2. `CLAUDEWATCH_TERMINAL` environment variable
+/// 2. `BOTSIGNAL_TERMINAL` environment variable
 /// 3. `terminal` key in the config file at `config_path`
 /// 4. Default: `"Terminal"`
 pub fn get_terminal_app(config_path: &Path, auto_detected: Option<&str>) -> String {
@@ -211,7 +211,7 @@ pub fn get_terminal_app(config_path: &Path, auto_detected: Option<&str>) -> Stri
         return val.to_string();
     }
 
-    if let Ok(val) = std::env::var("CLAUDEWATCH_TERMINAL")
+    if let Ok(val) = std::env::var("BOTSIGNAL_TERMINAL")
         && !val.is_empty()
     {
         return val;

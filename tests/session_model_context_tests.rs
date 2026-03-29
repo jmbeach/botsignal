@@ -1,6 +1,6 @@
 // Session serialization tests for branch, tmux_session_name, tmux_window_name fields
 
-use claudewatch::models::Session;
+use botsignal::models::Session;
 
 #[test]
 fn session_with_all_context_fields_serializes_to_json() {

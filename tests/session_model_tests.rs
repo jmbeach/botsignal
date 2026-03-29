@@ -1,4 +1,4 @@
-use claudewatch::models::Session;
+use botsignal::models::Session;
 
 // ---------------------------------------------------------------------------
 // Session struct has last_lines field with skip_serializing_if None

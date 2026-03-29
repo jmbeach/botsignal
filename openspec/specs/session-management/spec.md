@@ -89,7 +89,7 @@ When a session is added via the CLI, the system SHALL use `get_terminal_app()` w
 #### Scenario: Tmux session add uses fallback terminal for activation
 - **WHEN** a `session-add` command is received with a tmux pane ID
 - **THEN** the session's `terminal_app` SHALL be set to `"tmux"` for focus routing
-- **AND** `get_terminal_app()` SHALL be used to determine which terminal app to activate (trying auto-detection first, then falling back to `CLAUDEWATCH_TERMINAL` or config file)
+- **AND** `get_terminal_app()` SHALL be used to determine which terminal app to activate (trying auto-detection first, then falling back to `BOTSIGNAL_TERMINAL` or config file)
 
 ### Requirement: Process discovery uses auto-detection for non-tmux sessions
 When discovering pre-existing Claude sessions at startup, the system SHALL use auto-detection for sessions that are not associated with a tmux pane.

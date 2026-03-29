@@ -1,8 +1,8 @@
 use std::io::Write;
 use std::sync::{Arc, Mutex};
 
-use claudewatch::build_authenticated_router;
-use claudewatch::models::{AppState, Session, SessionAddRequest, State};
+use botsignal::build_authenticated_router;
+use botsignal::models::{AppState, Session, SessionAddRequest, State};
 use futures_util::StreamExt;
 use tempfile::NamedTempFile;
 use tokio::net::TcpListener;
@@ -63,7 +63,7 @@ async fn ws_snapshot_includes_last_lines() {
     let (_file, transcript_path) = create_transcript_file(4);
 
     // Pre-populate state with a session that has a transcript file
-    let mut state_inner = State::with_platform(claudewatch::platform::NoopPlatform);
+    let mut state_inner = State::with_platform(botsignal::platform::NoopPlatform);
     state_inner.sessions.insert(
         "ws-snapshot-session".into(),
         Session {
@@ -141,7 +141,7 @@ async fn ws_session_added_event_includes_last_lines() {
     // Create a transcript file with 6 lines (more than 5, so only last 5 returned)
     let (_file, transcript_path) = create_transcript_file(6);
 
-    let state: AppState = Arc::new(Mutex::new(State::with_platform(claudewatch::platform::NoopPlatform)));
+    let state: AppState = Arc::new(Mutex::new(State::with_platform(botsignal::platform::NoopPlatform)));
     let base_url = spawn_server(state).await;
     let client = reqwest::Client::new();
 

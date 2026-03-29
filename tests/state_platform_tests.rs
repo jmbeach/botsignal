@@ -1,15 +1,15 @@
 // Tests for cla-nc0t: State struct uses Platform instead of Notifier/Activator
 //
 // These tests will FAIL until:
-//   - `claudewatch::platform` module exists with `NoopPlatform` and `Platform` trait
+//   - `botsignal::platform` module exists with `NoopPlatform` and `Platform` trait
 //   - `State` gains a `platform` field of type `Arc<dyn Platform>`
 //   - `State::with_platform(NoopPlatform)` constructor is added
 //   - The old fields (`notifier`, `pending_list`, `command_runner`, `app_activator`)
 //     are removed from `State`
 //   - `State::default()` constructs successfully with the new shape
 
-use claudewatch::models::{AppState, State};
-use claudewatch::platform::NoopPlatform;
+use botsignal::models::{AppState, State};
+use botsignal::platform::NoopPlatform;
 use std::sync::{Arc, Mutex};
 
 // ---------------------------------------------------------------------------

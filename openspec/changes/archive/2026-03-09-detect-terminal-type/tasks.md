@@ -6,7 +6,7 @@
 
 ## 2. Settings Precedence Integration
 
-- [ ] 2.1 Modify `get_terminal_app()` in `src/settings.rs` to try auto-detection first (via `detect_terminal_app()`), then fall back to `CLAUDEWATCH_TERMINAL` env var, then config file `terminal` setting, then default `"Terminal"`. Remove the `env_override` parameter (no longer needed as overrides — config/env are fallbacks now)
+- [ ] 2.1 Modify `get_terminal_app()` in `src/settings.rs` to try auto-detection first (via `detect_terminal_app()`), then fall back to `BOTSIGNAL_TERMINAL` env var, then config file `terminal` setting, then default `"Terminal"`. Remove the `env_override` parameter (no longer needed as overrides — config/env are fallbacks now)
 - [ ] 2.2 Update all callers of `get_terminal_app()` to pass the auto-detected value
 
 ## 3. CLI and Discovery Integration
@@ -16,6 +16,6 @@
 
 ## 4. Testing
 
-- [ ] 4.1 Add integration tests verifying the full precedence chain: env detection > process tree > CLAUDEWATCH_TERMINAL > config > default
+- [ ] 4.1 Add integration tests verifying the full precedence chain: env detection > process tree > BOTSIGNAL_TERMINAL > config > default
 - [ ] 4.2 Add tests for session-add with auto-detected terminal (non-tmux path)
 - [ ] 4.3 Verify existing tmux session tests still pass (terminal_app remains "tmux" for tmux sessions)

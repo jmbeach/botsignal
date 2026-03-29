@@ -2,7 +2,7 @@
 // Tests for the wm_class_for() function defined in LinuxPlatform.
 //
 
-use claudewatch::platform::linux::wm_class_for;
+use botsignal::platform::linux::wm_class_for;
 
 // ---------------------------------------------------------------------------
 // cla-bstt: Ghostty maps to "ghostty"

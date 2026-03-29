@@ -1,6 +1,6 @@
 ## Why
 
-Permission mode is always null for sessions discovered via process discovery (startup scanning). The transcript `.jsonl` files already contain `permissionMode` on `user`-type entries, but claudewatch never reads transcript file contents — it only uses file metadata (path, modification time). This means the `/status` endpoint always reports `permission_mode: null` for auto-discovered sessions, reducing visibility into how each Claude session is configured.
+Permission mode is always null for sessions discovered via process discovery (startup scanning). The transcript `.jsonl` files already contain `permissionMode` on `user`-type entries, but botsignal never reads transcript file contents — it only uses file metadata (path, modification time). This means the `/status` endpoint always reports `permission_mode: null` for auto-discovered sessions, reducing visibility into how each Claude session is configured.
 
 ## What Changes
 

@@ -5,8 +5,8 @@
 // the route level. These tests verify that send_notification is called for each
 // POST /notify and that the platform receives the correct session_id.
 
-use claudewatch::models::{AppState, NotifyRequest, Session, State};
-use claudewatch::platform::Platform;
+use botsignal::models::{AppState, NotifyRequest, Session, State};
+use botsignal::platform::Platform;
 use std::sync::{Arc, Mutex};
 
 // ---------------------------------------------------------------------------
@@ -77,7 +77,7 @@ async fn start_server_with_tracking(
         );
     }
     let state: AppState = Arc::new(Mutex::new(state_inner));
-    let app = claudewatch::build_router(state);
+    let app = botsignal::build_router(state);
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();
     tokio::spawn(async move {

@@ -27,26 +27,26 @@ The system SHALL provide a function that executes tmux commands to focus a given
 - **THEN** it runs `tmux select-window -t %42` and `tmux select-pane -t %42`
 
 ### Requirement: Configurable terminal application
-The system SHALL determine which terminal application to activate using the following precedence: `CLAUDEWATCH_TERMINAL` environment variable, then `terminal` key in `~/.config/claudewatch/settings.toml`, then the default value `Terminal`.
+The system SHALL determine which terminal application to activate using the following precedence: `BOTSIGNAL_TERMINAL` environment variable, then `terminal` key in `~/.config/botsignal/settings.toml`, then the default value `Terminal`.
 
 #### Scenario: Custom terminal via env var
-- **WHEN** `CLAUDEWATCH_TERMINAL=Ghostty` is set and a notification is clicked
+- **WHEN** `BOTSIGNAL_TERMINAL=Ghostty` is set and a notification is clicked
 - **THEN** the system runs `open -a Ghostty` to activate Ghostty
 
 #### Scenario: Custom terminal via config file
-- **WHEN** `CLAUDEWATCH_TERMINAL` is not set and `~/.config/claudewatch/settings.toml` contains `terminal = "iTerm2"` and a notification is clicked
+- **WHEN** `BOTSIGNAL_TERMINAL` is not set and `~/.config/botsignal/settings.toml` contains `terminal = "iTerm2"` and a notification is clicked
 - **THEN** the system runs `open -a iTerm2` to activate iTerm2
 
 #### Scenario: Env var overrides config file
-- **WHEN** `CLAUDEWATCH_TERMINAL=Ghostty` is set and `~/.config/claudewatch/settings.toml` contains `terminal = "iTerm2"` and a notification is clicked
+- **WHEN** `BOTSIGNAL_TERMINAL=Ghostty` is set and `~/.config/botsignal/settings.toml` contains `terminal = "iTerm2"` and a notification is clicked
 - **THEN** the system runs `open -a Ghostty` (env var takes precedence)
 
 #### Scenario: Default terminal
-- **WHEN** `CLAUDEWATCH_TERMINAL` is not set and no config file exists and a notification is clicked
+- **WHEN** `BOTSIGNAL_TERMINAL` is not set and no config file exists and a notification is clicked
 - **THEN** the system runs `open -a Terminal` to activate Terminal.app
 
 #### Scenario: Config file missing or malformed
-- **WHEN** `~/.config/claudewatch/settings.toml` does not exist or cannot be parsed
+- **WHEN** `~/.config/botsignal/settings.toml` does not exist or cannot be parsed
 - **THEN** the system falls back to the default (`Terminal`) and logs a warning if the file exists but is malformed
 
 ### Requirement: Use alerter_rs for notifications

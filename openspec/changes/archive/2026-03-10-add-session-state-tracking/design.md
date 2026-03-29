@@ -1,8 +1,8 @@
 ## Context
 
-claudewatch tracks Claude Code sessions in memory and exposes them via `GET /status`. Currently, sessions only store static metadata (session_id, cwd, transcript_path, permission_mode, tmux_pane, terminal_app). There is no indication of what a session is currently doing.
+botsignal tracks Claude Code sessions in memory and exposes them via `GET /status`. Currently, sessions only store static metadata (session_id, cwd, transcript_path, permission_mode, tmux_pane, terminal_app). There is no indication of what a session is currently doing.
 
-Claude Code emits four hook events that claudewatch already handles:
+Claude Code emits four hook events that botsignal already handles:
 - **SessionStart** → `session-add` CLI → `POST /session-add`
 - **SessionEnd** → `session-remove` CLI → `POST /session-remove`
 - **Notification** → `notify` CLI → `POST /notify` (fires for permission prompts, idle timeouts, etc.)

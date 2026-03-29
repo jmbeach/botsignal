@@ -1,5 +1,5 @@
-use claudewatch::tmux::CommandRunner;
-use claudewatch::tmux::is_pane_focused;
+use botsignal::tmux::CommandRunner;
+use botsignal::tmux::is_pane_focused;
 use std::sync::Mutex;
 
 // ---------------------------------------------------------------------------

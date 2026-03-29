@@ -1,16 +1,16 @@
 use std::sync::{Arc, Mutex};
 
-use claudewatch::models::{AppState, Session, State};
-use claudewatch::build_authenticated_router;
+use botsignal::models::{AppState, Session, State};
+use botsignal::build_authenticated_router;
 
 /// Helper: create a fresh AppState with no sessions.
 fn empty_state() -> AppState {
-    Arc::new(Mutex::new(State::with_platform(claudewatch::platform::NoopPlatform)))
+    Arc::new(Mutex::new(State::with_platform(botsignal::platform::NoopPlatform)))
 }
 
 /// Helper: create an AppState with one pre-existing session.
 fn state_with_session() -> AppState {
-    let mut state_inner = State::with_platform(claudewatch::platform::NoopPlatform);
+    let mut state_inner = State::with_platform(botsignal::platform::NoopPlatform);
     state_inner.sessions.insert(
         "test-session-1".into(),
         Session {

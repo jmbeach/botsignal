@@ -16,11 +16,11 @@ The `docs/Endpoints.md` file SHALL include full documentation for the `POST /not
 - **THEN** it SHALL include a `curl` example showing a complete notify request
 
 ### Requirement: notify CLI command is documented in README.md
-The `README.md` SHALL document the `claudewatch notify` command and include it in the API reference table.
+The `README.md` SHALL document the `botsignal notify` command and include it in the API reference table.
 
 #### Scenario: README includes notify in quick start
 - **WHEN** a user reads the README quick start section
-- **THEN** there SHALL be an example showing `claudewatch notify` usage with stdin JSON
+- **THEN** there SHALL be an example showing `botsignal notify` usage with stdin JSON
 
 #### Scenario: README API reference table includes /notify
 - **WHEN** a user reads the API Reference table in README
@@ -31,7 +31,7 @@ The `docs/HookSetup.md` file SHALL include configuration for the `Notification` 
 
 #### Scenario: Hook setup includes Notification hook config
 - **WHEN** a developer reads `docs/HookSetup.md`
-- **THEN** there SHALL be a `Notification` entry in the hooks config JSON example showing `claudewatch notify $TMUX_PANE`
+- **THEN** there SHALL be a `Notification` entry in the hooks config JSON example showing `botsignal notify $TMUX_PANE`
 
 #### Scenario: Hook setup documents Notification stdin payload
 - **WHEN** a developer reads `docs/HookSetup.md`

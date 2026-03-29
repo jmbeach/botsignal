@@ -1,5 +1,5 @@
-use claudewatch::models::{Session, State, StateEvent};
-use claudewatch::state_poller;
+use botsignal::models::{Session, State, StateEvent};
+use botsignal::state_poller;
 use std::io::Write;
 use std::sync::{Arc, Mutex};
 
@@ -24,7 +24,7 @@ fn make_session(id: &str, transcript_path: Option<&str>, current_state: Option<&
 
 /// Helper: build State pre-loaded with sessions.
 fn state_with_sessions(sessions: Vec<Session>) -> State {
-    let mut state = State::with_platform(claudewatch::platform::NoopPlatform);
+    let mut state = State::with_platform(botsignal::platform::NoopPlatform);
     for s in sessions {
         state.sessions.insert(s.session_id.clone(), s);
     }
@@ -36,7 +36,7 @@ fn state_with_sessions(sessions: Vec<Session>) -> State {
 // ---------------------------------------------------------------------------
 #[test]
 fn session_without_transcript_path_is_skipped() {
-    let state: claudewatch::models::AppState =
+    let state: botsignal::models::AppState =
         Arc::new(Mutex::new(state_with_sessions(vec![
             make_session("sess-no-path", None, Some("active")),
         ])));
@@ -65,7 +65,7 @@ fn no_broadcast_when_state_unchanged() {
     // Set last_updated to far in the past so mtime check passes
     session.last_updated = Some("2000-01-01T00:00:00+00:00".to_string());
 
-    let state: claudewatch::models::AppState =
+    let state: botsignal::models::AppState =
         Arc::new(Mutex::new(state_with_sessions(vec![session])));
 
     // Subscribe to broadcasts before polling
@@ -92,7 +92,7 @@ fn state_change_triggers_broadcast() {
     let mut session = make_session("sess-1", Some(path.to_str().unwrap()), Some("active"));
     session.last_updated = Some("2000-01-01T00:00:00+00:00".to_string());
 
-    let state: claudewatch::models::AppState =
+    let state: botsignal::models::AppState =
         Arc::new(Mutex::new(state_with_sessions(vec![session])));
 
     let mut rx = state.lock().unwrap().broadcast_tx.subscribe();
@@ -126,7 +126,7 @@ fn session_removed_between_phases_is_safe() {
     let line = r#"{"type":"assistant","message":{"stop_reason":"end_turn","content":[]}}"#;
     std::fs::write(&path, format!("{}\n", line)).unwrap();
 
-    let state: claudewatch::models::AppState =
+    let state: botsignal::models::AppState =
         Arc::new(Mutex::new(state_with_sessions(vec![])));
 
     // Use the testing helpers to simulate phases manually:
@@ -163,7 +163,7 @@ fn integration_real_jsonl_detects_idle() {
     let mut session = make_session("sess-int", Some(path.to_str().unwrap()), Some("active"));
     session.last_updated = Some("2000-01-01T00:00:00+00:00".to_string());
 
-    let state: claudewatch::models::AppState =
+    let state: botsignal::models::AppState =
         Arc::new(Mutex::new(state_with_sessions(vec![session])));
 
     state_poller::poll_state_shared(&state);
@@ -197,7 +197,7 @@ fn mtime_matches_last_updated_skips_reread() {
     let mut session = make_session("sess-skip", Some(path.to_str().unwrap()), Some("active"));
     session.last_updated = Some(mtime_str);
 
-    let state: claudewatch::models::AppState =
+    let state: botsignal::models::AppState =
         Arc::new(Mutex::new(state_with_sessions(vec![session])));
 
     let mut rx = state.lock().unwrap().broadcast_tx.subscribe();

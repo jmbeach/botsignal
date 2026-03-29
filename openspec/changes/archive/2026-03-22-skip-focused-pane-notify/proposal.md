@@ -1,6 +1,6 @@
 ## Why
 
-When the user is actively looking at the terminal pane where Claude is running, desktop notifications are redundant and distracting. Currently, claudewatch sends a notification for every hook event (stop, question, etc.) regardless of whether the user is already focused on that exact pane. The notification should be suppressed when the user can already see the output.
+When the user is actively looking at the terminal pane where Claude is running, desktop notifications are redundant and distracting. Currently, botsignal sends a notification for every hook event (stop, question, etc.) regardless of whether the user is already focused on that exact pane. The notification should be suppressed when the user can already see the output.
 
 ## What Changes
 

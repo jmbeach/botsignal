@@ -4,7 +4,7 @@ After the Stop hook sets a session's state to `idle`, there is no mechanism to t
 
 ## What Changes
 
-- Add a new CLI subcommand `claudewatch state-active` that reads the hook payload from stdin and POSTs to `/state-update` to set the session state to `active`
+- Add a new CLI subcommand `botsignal state-active` that reads the hook payload from stdin and POSTs to `/state-update` to set the session state to `active`
 - Document the new `UserPromptSubmit` hook configuration that calls this subcommand
 - Update hook setup docs to include the new hook event
 

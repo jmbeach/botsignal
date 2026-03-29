@@ -1,6 +1,6 @@
-use claudewatch::models::NotifyRequest;
+use botsignal::models::NotifyRequest;
 
-// These tests call `claudewatch::build_notify_request`, a function that does
+// These tests call `botsignal::build_notify_request`, a function that does
 // not yet exist as a public API.  They are intentionally written to fail at
 // compile time as part of the TDD red-phase for the question-notification-preview
 // feature.
@@ -19,7 +19,7 @@ fn ask_user_question_title_uses_question_preview() {
         }
     });
 
-    let result: Option<NotifyRequest> = claudewatch::build_notify_request(&payload);
+    let result: Option<NotifyRequest> = botsignal::build_notify_request(&payload);
 
     let req = result.expect("should return Some(NotifyRequest) for AskUserQuestion payload");
     assert_eq!(
@@ -44,7 +44,7 @@ fn ask_user_question_with_missing_question_falls_back_to_default_title() {
         "tool_input": {}
     });
 
-    let result: Option<NotifyRequest> = claudewatch::build_notify_request(&payload);
+    let result: Option<NotifyRequest> = botsignal::build_notify_request(&payload);
 
     let req = result.expect("should return Some(NotifyRequest) even when question is absent");
     assert_eq!(
@@ -76,7 +76,7 @@ fn ask_user_question_with_long_question_truncates_title_to_80_chars() {
         }
     });
 
-    let result: Option<NotifyRequest> = claudewatch::build_notify_request(&payload);
+    let result: Option<NotifyRequest> = botsignal::build_notify_request(&payload);
 
     let req = result.expect("should return Some(NotifyRequest) for long question payload");
 

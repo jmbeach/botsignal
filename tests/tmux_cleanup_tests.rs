@@ -1,7 +1,7 @@
 // Tests for cla-tclu: tmux.rs has no OS-specific code after refactor
 //
 // These tests verify that the cross-platform items that SHOULD remain in
-// claudewatch::tmux are accessible and functional, and document (via
+// botsignal::tmux are accessible and functional, and document (via
 // commented-out imports) the macOS-specific items that must NOT be present
 // after the refactor.
 //
@@ -14,7 +14,7 @@
 // which means the "should not exist" check is enforced only after
 // implementation. The test file is written in anticipation of the refactor.
 
-use claudewatch::tmux::{
+use botsignal::tmux::{
     CommandRunner,
     NoopCommandRunner,
     RealCommandRunner,
@@ -212,32 +212,32 @@ fn is_pane_focused_with_noop_runner_does_not_panic() {
 // The following imports are intentionally commented out. Once the refactor is
 // complete (cla-tclu implementation), uncommenting any of these lines should
 // produce a compile error because these items will have been removed from
-// claudewatch::tmux and relocated to platform/macos.rs.
+// botsignal::tmux and relocated to platform/macos.rs.
 //
 // To manually verify the refactor removed these items, uncomment one line at
 // a time and confirm `cargo build` fails.
 // ---------------------------------------------------------------------------
 
 // MUST NOT compile after refactor — NativeAppActivator removed from tmux.rs:
-// use claudewatch::tmux::NativeAppActivator;
+// use botsignal::tmux::NativeAppActivator;
 
 // MUST NOT compile after refactor — RealNativeAppActivator removed from tmux.rs:
-// use claudewatch::tmux::RealNativeAppActivator;
+// use botsignal::tmux::RealNativeAppActivator;
 
 // MUST NOT compile after refactor — NoopNativeAppActivator removed from tmux.rs:
-// use claudewatch::tmux::NoopNativeAppActivator;
+// use botsignal::tmux::NoopNativeAppActivator;
 
 // MUST NOT compile after refactor — MockNativeAppActivator removed from tmux.rs:
-// use claudewatch::tmux::MockNativeAppActivator;
+// use botsignal::tmux::MockNativeAppActivator;
 
 // MUST NOT compile after refactor — activate_terminal removed from tmux.rs:
-// use claudewatch::tmux::activate_terminal;
+// use botsignal::tmux::activate_terminal;
 
 // MUST NOT compile after refactor — frontmost_pid removed from tmux.rs:
-// use claudewatch::tmux::frontmost_pid;
+// use botsignal::tmux::frontmost_pid;
 
 // MUST NOT compile after refactor — should_suppress_notification removed from tmux.rs:
-// use claudewatch::tmux::should_suppress_notification;
+// use botsignal::tmux::should_suppress_notification;
 
 // ---------------------------------------------------------------------------
 // Positive assertion: after the refactor, the items above should only be
@@ -253,7 +253,7 @@ fn tmux_module_documents_which_items_must_be_removed() {
     //   1. The commented-out imports above should fail to compile post-refactor.
     //   2. The platform module should expose the macOS-specific behavior instead.
     //
-    // Items to be removed from claudewatch::tmux:
+    // Items to be removed from botsignal::tmux:
     //   - NativeAppActivator (trait)
     //   - RealNativeAppActivator
     //   - NoopNativeAppActivator
@@ -262,7 +262,7 @@ fn tmux_module_documents_which_items_must_be_removed() {
     //   - frontmost_pid
     //   - should_suppress_notification (the free function)
     //
-    // Items that must remain in claudewatch::tmux (all tested above):
+    // Items that must remain in botsignal::tmux (all tested above):
     //   - validate_pane_id
     //   - CommandRunner (trait)
     //   - RealCommandRunner

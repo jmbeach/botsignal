@@ -1,8 +1,8 @@
 use std::io::Write;
 
-use claudewatch::settings::{load_settings, ensure_api_key, get_bind_address};
+use botsignal::settings::{load_settings, ensure_api_key, get_bind_address};
 #[cfg(unix)]
-use claudewatch::settings::check_config_permissions;
+use botsignal::settings::check_config_permissions;
 
 // ---------------------------------------------------------------------------
 // Test Settings struct deserializes api_key and bind fields from TOML
@@ -10,7 +10,7 @@ use claudewatch::settings::check_config_permissions;
 
 #[test]
 fn settings_deserializes_api_key_and_bind_from_toml() {
-    let path = std::env::temp_dir().join("claudewatch_test_auth_settings_deser.toml");
+    let path = std::env::temp_dir().join("botsignal_test_auth_settings_deser.toml");
     let mut file = std::fs::File::create(&path).expect("failed to create temp config file");
     file.write_all(b"api_key = \"abc123\"\nbind = \"0.0.0.0\"\n")
         .expect("failed to write config");
@@ -33,7 +33,7 @@ fn settings_deserializes_api_key_and_bind_from_toml() {
 
 #[test]
 fn settings_defaults_api_key_and_bind_to_none_when_absent() {
-    let path = std::env::temp_dir().join("claudewatch_test_auth_settings_defaults.toml");
+    let path = std::env::temp_dir().join("botsignal_test_auth_settings_defaults.toml");
     let mut file = std::fs::File::create(&path).expect("failed to create temp config file");
     file.write_all(b"terminal = \"Ghostty\"\n")
         .expect("failed to write config");
@@ -58,7 +58,7 @@ fn settings_defaults_api_key_and_bind_to_none_when_absent() {
 
 #[test]
 fn ensure_api_key_generates_key_when_missing() {
-    let path = std::env::temp_dir().join("claudewatch_test_ensure_key_missing.toml");
+    let path = std::env::temp_dir().join("botsignal_test_ensure_key_missing.toml");
     let mut file = std::fs::File::create(&path).expect("failed to create temp config file");
     file.write_all(b"terminal = \"Ghostty\"\n")
         .expect("failed to write config");
@@ -85,7 +85,7 @@ fn ensure_api_key_generates_key_when_missing() {
 
 #[test]
 fn ensure_api_key_creates_file_when_missing() {
-    let path = std::env::temp_dir().join("claudewatch_test_ensure_key_no_file.toml");
+    let path = std::env::temp_dir().join("botsignal_test_ensure_key_no_file.toml");
     let _ = std::fs::remove_file(&path);
 
     let key = ensure_api_key(&path);
@@ -106,7 +106,7 @@ fn ensure_api_key_creates_file_when_missing() {
 
 #[test]
 fn ensure_api_key_returns_existing_key() {
-    let path = std::env::temp_dir().join("claudewatch_test_ensure_key_existing.toml");
+    let path = std::env::temp_dir().join("botsignal_test_ensure_key_existing.toml");
     let mut file = std::fs::File::create(&path).expect("failed to create temp config file");
     file.write_all(b"api_key = \"existing-key-abc123\"\n")
         .expect("failed to write config");
@@ -127,7 +127,7 @@ fn ensure_api_key_returns_existing_key() {
 
 #[test]
 fn get_bind_address_returns_default_when_no_config_and_no_env() {
-    let path = std::env::temp_dir().join("claudewatch_test_bind_default.toml");
+    let path = std::env::temp_dir().join("botsignal_test_bind_default.toml");
     let _ = std::fs::remove_file(&path);
 
     let addr = get_bind_address(&path, None);
@@ -139,7 +139,7 @@ fn get_bind_address_returns_default_when_no_config_and_no_env() {
 
 #[test]
 fn get_bind_address_reads_from_config_file() {
-    let path = std::env::temp_dir().join("claudewatch_test_bind_config.toml");
+    let path = std::env::temp_dir().join("botsignal_test_bind_config.toml");
     let mut file = std::fs::File::create(&path).expect("failed to create temp config file");
     file.write_all(b"bind = \"0.0.0.0\"\n")
         .expect("failed to write config");
@@ -156,7 +156,7 @@ fn get_bind_address_reads_from_config_file() {
 
 #[test]
 fn get_bind_address_env_override_takes_precedence() {
-    let path = std::env::temp_dir().join("claudewatch_test_bind_env_override.toml");
+    let path = std::env::temp_dir().join("botsignal_test_bind_env_override.toml");
     let mut file = std::fs::File::create(&path).expect("failed to create temp config file");
     file.write_all(b"bind = \"0.0.0.0\"\n")
         .expect("failed to write config");
@@ -180,7 +180,7 @@ fn get_bind_address_env_override_takes_precedence() {
 fn check_config_permissions_rejects_group_readable() {
     use std::os::unix::fs::PermissionsExt;
 
-    let path = std::env::temp_dir().join("claudewatch_test_perms_644.toml");
+    let path = std::env::temp_dir().join("botsignal_test_perms_644.toml");
     let mut file = std::fs::File::create(&path).expect("failed to create temp config file");
     file.write_all(b"api_key = \"secret\"\n")
         .expect("failed to write config");
@@ -202,7 +202,7 @@ fn check_config_permissions_rejects_group_readable() {
 fn check_config_permissions_accepts_owner_only() {
     use std::os::unix::fs::PermissionsExt;
 
-    let path = std::env::temp_dir().join("claudewatch_test_perms_600.toml");
+    let path = std::env::temp_dir().join("botsignal_test_perms_600.toml");
     let mut file = std::fs::File::create(&path).expect("failed to create temp config file");
     file.write_all(b"api_key = \"secret\"\n")
         .expect("failed to write config");

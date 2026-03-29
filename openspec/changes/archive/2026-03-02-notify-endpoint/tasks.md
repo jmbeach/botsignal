@@ -24,8 +24,8 @@
 - [ ] 5.1 Add integration test for `POST /notify` with `tmux_pane` in the request
 - [ ] 5.2 Add integration test for `POST /notify` without `tmux_pane`
 - [ ] 5.3 Add integration test for `POST /notify` with missing required fields (expect 422)
-- [ ] 5.4 Add CLI test for `claudewatch notify %42` with stdin JSON
-- [ ] 5.5 Add CLI test for `claudewatch notify` when daemon is not running
+- [ ] 5.4 Add CLI test for `botsignal notify %42` with stdin JSON
+- [ ] 5.5 Add CLI test for `botsignal notify` when daemon is not running
 
 ## 6. Endpoint Documentation
 
@@ -33,12 +33,12 @@
 
 ## 7. CLI Documentation
 
-- [ ] 7.1 Add `claudewatch notify` usage example to the Quick Start section of `README.md`
+- [ ] 7.1 Add `botsignal notify` usage example to the Quick Start section of `README.md`
 - [ ] 7.2 Add `POST /notify` row to the API Reference table in `README.md`
 
 ## 8. Hook Documentation
 
 - [ ] 8.1 Add `Notification` hook event to the hook events table in `docs/HookSetup.md`
-- [ ] 8.2 Add `Notification` entry to the hooks config JSON example in `docs/HookSetup.md` showing `claudewatch notify $TMUX_PANE`
+- [ ] 8.2 Add `Notification` entry to the hooks config JSON example in `docs/HookSetup.md` showing `botsignal notify $TMUX_PANE`
 - [ ] 8.3 Add example of the Notification hook stdin JSON payload to `docs/HookSetup.md`
 - [ ] 8.4 Document valid `notification_type` values in `docs/HookSetup.md`

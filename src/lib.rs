@@ -95,20 +95,20 @@ pub fn build_notify_request(raw: &serde_json::Value) -> Option<NotifyRequest> {
     }
 }
 
-/// Default port for the claudewatch daemon
+/// Default port for the botsignal daemon
 pub const DEFAULT_PORT: u16 = 3456;
 
 /// Get the configured port with precedence:
-/// 1. `CLAUDEWATCH_PORT` environment variable
-/// 2. `port` key in `~/.config/claudewatch/settings.toml`
+/// 1. `BOTSIGNAL_PORT` environment variable
+/// 2. `port` key in `~/.config/botsignal/settings.toml`
 /// 3. Default: `3456`
 pub fn get_port() -> u16 {
-    if let Ok(val) = std::env::var("CLAUDEWATCH_PORT") {
+    if let Ok(val) = std::env::var("BOTSIGNAL_PORT") {
         match val.parse() {
             Ok(port) => return port,
             Err(_) => {
                 eprintln!(
-                    "Warning: invalid CLAUDEWATCH_PORT '{}', using default {}",
+                    "Warning: invalid BOTSIGNAL_PORT '{}', using default {}",
                     val, DEFAULT_PORT
                 );
                 return DEFAULT_PORT;

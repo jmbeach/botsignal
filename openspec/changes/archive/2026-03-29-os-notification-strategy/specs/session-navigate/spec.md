@@ -23,9 +23,9 @@ The system SHALL expose a `POST /navigate` endpoint that accepts a JSON body wit
 The system SHALL provide a `navigate` CLI subcommand that accepts a `--session-id` argument and sends an authenticated `POST /navigate` request to the running daemon.
 
 #### Scenario: CLI navigates to session
-- **WHEN** a user runs `claudewatch navigate --session-id abc123`
+- **WHEN** a user runs `botsignal navigate --session-id abc123`
 - **THEN** the CLI SHALL send `POST /navigate` with `{"session_id": "abc123"}` to the daemon and print a success message
 
 #### Scenario: CLI reports navigation failure
-- **WHEN** a user runs `claudewatch navigate --session-id unknown` and the daemon returns 404
+- **WHEN** a user runs `botsignal navigate --session-id unknown` and the daemon returns 404
 - **THEN** the CLI SHALL print an error message indicating the session was not found and exit with a non-zero status code

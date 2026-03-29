@@ -1,4 +1,4 @@
-use claudewatch::process_discovery::infer_session_state;
+use botsignal::process_discovery::infer_session_state;
 use std::fs;
 
 // ---------------------------------------------------------------------------
@@ -8,7 +8,7 @@ use std::fs;
 #[test]
 fn infer_session_state_returns_idle_for_assistant_end_turn() {
     let tmp = std::env::temp_dir().join(format!(
-        "claudewatch_test_iss_idle_{}",
+        "botsignal_test_iss_idle_{}",
         std::process::id()
     ));
     let _ = fs::remove_dir_all(&tmp);
@@ -43,7 +43,7 @@ fn infer_session_state_returns_idle_for_assistant_end_turn() {
 #[test]
 fn infer_session_state_returns_active_for_user_message() {
     let tmp = std::env::temp_dir().join(format!(
-        "claudewatch_test_iss_user_{}",
+        "botsignal_test_iss_user_{}",
         std::process::id()
     ));
     let _ = fs::remove_dir_all(&tmp);
@@ -78,7 +78,7 @@ fn infer_session_state_returns_active_for_user_message() {
 #[test]
 fn infer_session_state_returns_active_for_assistant_without_end_turn() {
     let tmp = std::env::temp_dir().join(format!(
-        "claudewatch_test_iss_streaming_{}",
+        "botsignal_test_iss_streaming_{}",
         std::process::id()
     ));
     let _ = fs::remove_dir_all(&tmp);
@@ -114,7 +114,7 @@ fn infer_session_state_returns_active_for_assistant_without_end_turn() {
 #[test]
 fn infer_session_state_returns_waiting_for_permission_for_pending_tool_use() {
     let tmp = std::env::temp_dir().join(format!(
-        "claudewatch_test_iss_perm_{}",
+        "botsignal_test_iss_perm_{}",
         std::process::id()
     ));
     let _ = fs::remove_dir_all(&tmp);
@@ -149,7 +149,7 @@ fn infer_session_state_returns_waiting_for_permission_for_pending_tool_use() {
 #[test]
 fn infer_session_state_returns_waiting_for_user_for_ask_user_question() {
     let tmp = std::env::temp_dir().join(format!(
-        "claudewatch_test_iss_askuser_{}",
+        "botsignal_test_iss_askuser_{}",
         std::process::id()
     ));
     let _ = fs::remove_dir_all(&tmp);
@@ -185,7 +185,7 @@ fn infer_session_state_returns_waiting_for_user_for_ask_user_question() {
 #[test]
 fn infer_session_state_returns_idle_for_assistant_stop_sequence() {
     let tmp = std::env::temp_dir().join(format!(
-        "claudewatch_test_iss_stopseq_{}",
+        "botsignal_test_iss_stopseq_{}",
         std::process::id()
     ));
     let _ = fs::remove_dir_all(&tmp);
@@ -221,7 +221,7 @@ fn infer_session_state_returns_idle_for_assistant_stop_sequence() {
 #[test]
 fn infer_session_state_skips_assistant_with_no_stop_reason() {
     let tmp = std::env::temp_dir().join(format!(
-        "claudewatch_test_iss_nostop_{}",
+        "botsignal_test_iss_nostop_{}",
         std::process::id()
     ));
     let _ = fs::remove_dir_all(&tmp);
@@ -259,7 +259,7 @@ fn infer_session_state_skips_assistant_with_no_stop_reason() {
 #[test]
 fn infer_session_state_returns_active_for_empty_file() {
     let tmp = std::env::temp_dir().join(format!(
-        "claudewatch_test_iss_empty_{}",
+        "botsignal_test_iss_empty_{}",
         std::process::id()
     ));
     let _ = fs::remove_dir_all(&tmp);
@@ -299,7 +299,7 @@ fn infer_session_state_returns_active_for_missing_file() {
 #[test]
 fn infer_session_state_returns_active_for_all_malformed_lines() {
     let tmp = std::env::temp_dir().join(format!(
-        "claudewatch_test_iss_malformed_{}",
+        "botsignal_test_iss_malformed_{}",
         std::process::id()
     ));
     let _ = fs::remove_dir_all(&tmp);
@@ -327,7 +327,7 @@ fn infer_session_state_returns_active_for_all_malformed_lines() {
 #[test]
 fn infer_session_state_handles_large_file_efficiently() {
     let tmp = std::env::temp_dir().join(format!(
-        "claudewatch_test_iss_large_{}",
+        "botsignal_test_iss_large_{}",
         std::process::id()
     ));
     let _ = fs::remove_dir_all(&tmp);
@@ -369,7 +369,7 @@ fn infer_session_state_handles_large_file_efficiently() {
 #[test]
 fn infer_session_state_skips_meta_entries() {
     let tmp = std::env::temp_dir().join(format!(
-        "claudewatch_test_iss_meta_{}",
+        "botsignal_test_iss_meta_{}",
         std::process::id()
     ));
     let _ = fs::remove_dir_all(&tmp);
@@ -405,7 +405,7 @@ fn infer_session_state_skips_meta_entries() {
 #[test]
 fn infer_session_state_returns_idle_when_exit_command_follows_idle_assistant() {
     let tmp = std::env::temp_dir().join(format!(
-        "claudewatch_test_iss_exit_{}",
+        "botsignal_test_iss_exit_{}",
         std::process::id()
     ));
     let _ = fs::remove_dir_all(&tmp);

@@ -1,11 +1,11 @@
 use clap::{Parser, Subcommand};
-use claudewatch::models::*;
+use botsignal::models::*;
 use std::io::Read;
 use std::sync::{Arc, Mutex};
 use tracing_subscriber::EnvFilter;
 
 #[derive(Parser)]
-#[command(name = "claudewatch", about = "Monitor Claude Code sessions")]
+#[command(name = "botsignal", about = "Monitor Claude Code sessions")]
 struct Cli {
     #[command(subcommand)]
     command: Commands,
@@ -13,7 +13,7 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Commands {
-    /// Start the claudewatch daemon
+    /// Start the botsignal daemon
     Start,
     /// Register a new Claude session (reads hook JSON from stdin)
     SessionAdd {
@@ -41,25 +41,25 @@ enum Commands {
         #[arg(long)]
         session_id: String,
     },
-    /// Generate or regenerate an API key (stored as `api_key` in ~/.config/claudewatch/settings.toml)
+    /// Generate or regenerate an API key (stored as `api_key` in ~/.config/botsignal/settings.toml)
     Keygen,
 }
 
 
 /// Load API key and bind address from settings for CLI subcommands.
-/// Precedence for API key: CLAUDEWATCH_API_KEY env var > config file > auto-generate.
+/// Precedence for API key: BOTSIGNAL_API_KEY env var > config file > auto-generate.
 fn load_client_config() -> (String, String) {
-    let config_path = claudewatch::settings::config_path();
-    let api_key = if let Ok(val) = std::env::var("CLAUDEWATCH_API_KEY") {
+    let config_path = botsignal::settings::config_path();
+    let api_key = if let Ok(val) = std::env::var("BOTSIGNAL_API_KEY") {
         if !val.is_empty() {
             val
         } else {
-            claudewatch::settings::ensure_api_key(&config_path)
+            botsignal::settings::ensure_api_key(&config_path)
         }
     } else {
-        claudewatch::settings::ensure_api_key(&config_path)
+        botsignal::settings::ensure_api_key(&config_path)
     };
-    let bind_addr = claudewatch::settings::get_bind_address(&config_path, None);
+    let bind_addr = botsignal::settings::get_bind_address(&config_path, None);
     (api_key, bind_addr)
 }
 
@@ -78,7 +78,7 @@ async fn main() {
             let state: AppState = Arc::new(Mutex::new(State::default()));
 
             // Discover pre-existing Claude sessions via process scanning
-            let discovered = claudewatch::process_discovery::discover_sessions();
+            let discovered = botsignal::process_discovery::discover_sessions();
             {
                 let mut s = state.lock().unwrap();
                 for session in discovered {
@@ -93,28 +93,28 @@ async fn main() {
                 s.platform.check_prerequisites();
             }
 
-            claudewatch::reaper::spawn_reaper(state.clone());
-            claudewatch::state_poller::spawn_state_poller(state.clone());
+            botsignal::reaper::spawn_reaper(state.clone());
+            botsignal::state_poller::spawn_state_poller(state.clone());
 
-            let config_path = claudewatch::settings::config_path();
-            let had_key = claudewatch::settings::load_settings(&config_path)
+            let config_path = botsignal::settings::config_path();
+            let had_key = botsignal::settings::load_settings(&config_path)
                 .api_key
                 .is_some();
-            let api_key = claudewatch::settings::ensure_api_key(&config_path);
+            let api_key = botsignal::settings::ensure_api_key(&config_path);
             if !had_key {
                 eprintln!("Generated new API key: {}", api_key);
             }
 
-            if let Err(msg) = claudewatch::settings::check_config_permissions(&config_path) {
+            if let Err(msg) = botsignal::settings::check_config_permissions(&config_path) {
                 eprintln!("Error: {}", msg);
                 std::process::exit(1);
             }
 
-            let bind_addr = claudewatch::settings::get_bind_address(&config_path, None);
-            let app = claudewatch::build_authenticated_router(state, &api_key);
-            let port = claudewatch::get_port();
+            let bind_addr = botsignal::settings::get_bind_address(&config_path, None);
+            let app = botsignal::build_authenticated_router(state, &api_key);
+            let port = botsignal::get_port();
             let addr = format!("{}:{}", bind_addr, port);
-            eprintln!("claudewatch listening on {}", addr);
+            eprintln!("botsignal listening on {}", addr);
 
             let listener = match tokio::net::TcpListener::bind(&addr).await {
                 Ok(l) => l,
@@ -148,9 +148,9 @@ async fn main() {
             let terminal_app = if tmux_pane.is_some() {
                 Some("tmux".to_string())
             } else {
-                let auto_detected = claudewatch::process_discovery::detect_terminal_app();
-                Some(claudewatch::settings::get_terminal_app(
-                    &claudewatch::settings::config_path(),
+                let auto_detected = botsignal::process_discovery::detect_terminal_app();
+                Some(botsignal::settings::get_terminal_app(
+                    &botsignal::settings::config_path(),
                     auto_detected.as_deref(),
                 ))
             };
@@ -164,7 +164,7 @@ async fn main() {
                 terminal_app,
             };
 
-            let port = claudewatch::get_port();
+            let port = botsignal::get_port();
             let url = format!("http://{}:{}/session-add", bind_addr, port);
             let client = reqwest::Client::new();
             match client
@@ -176,7 +176,7 @@ async fn main() {
             {
                 Ok(_) => {}
                 Err(e) => {
-                    eprintln!("Error: could not connect to claudewatch daemon: {}", e);
+                    eprintln!("Error: could not connect to botsignal daemon: {}", e);
                     std::process::exit(1);
                 }
             }
@@ -201,7 +201,7 @@ async fn main() {
                 session_id: payload.session_id,
             };
 
-            let port = claudewatch::get_port();
+            let port = botsignal::get_port();
             let url = format!("http://{}:{}/session-remove", bind_addr, port);
             let client = reqwest::Client::new();
             match client
@@ -213,7 +213,7 @@ async fn main() {
             {
                 Ok(_) => {}
                 Err(e) => {
-                    eprintln!("Error: could not connect to claudewatch daemon: {}", e);
+                    eprintln!("Error: could not connect to botsignal daemon: {}", e);
                     std::process::exit(1);
                 }
             }
@@ -239,7 +239,7 @@ async fn main() {
                 state: "active".to_string(),
             };
 
-            let port = claudewatch::get_port();
+            let port = botsignal::get_port();
             let url = format!("http://{}:{}/state-update", bind_addr, port);
             let client = reqwest::Client::new();
             match client
@@ -251,7 +251,7 @@ async fn main() {
             {
                 Ok(_) => {}
                 Err(e) => {
-                    eprintln!("Error: could not connect to claudewatch daemon: {}", e);
+                    eprintln!("Error: could not connect to botsignal daemon: {}", e);
                     std::process::exit(1);
                 }
             }
@@ -272,7 +272,7 @@ async fn main() {
                 }
             };
 
-            let mut req = match claudewatch::build_notify_request(&raw) {
+            let mut req = match botsignal::build_notify_request(&raw) {
                 Some(r) => r,
                 None => {
                     // Non-AskUserQuestion PreToolUse, or invalid JSON (logged by build_notify_request)
@@ -281,7 +281,7 @@ async fn main() {
             };
             req.tmux_pane = tmux_pane;
 
-            let port = claudewatch::get_port();
+            let port = botsignal::get_port();
             let url = format!("http://{}:{}/notify", bind_addr, port);
             let client = reqwest::Client::new();
             match client
@@ -293,7 +293,7 @@ async fn main() {
             {
                 Ok(_) => {}
                 Err(e) => {
-                    eprintln!("Error: could not connect to claudewatch daemon: {}", e);
+                    eprintln!("Error: could not connect to botsignal daemon: {}", e);
                     std::process::exit(1);
                 }
             }
@@ -301,7 +301,7 @@ async fn main() {
         Commands::Navigate { session_id } => {
             let (api_key, bind_addr) = load_client_config();
 
-            let port = claudewatch::get_port();
+            let port = botsignal::get_port();
             let url = format!("http://{}:{}/navigate", bind_addr, port);
             let client = reqwest::Client::new();
             match client
@@ -323,14 +323,14 @@ async fn main() {
                     }
                 }
                 Err(e) => {
-                    eprintln!("Error: could not connect to claudewatch daemon: {}", e);
+                    eprintln!("Error: could not connect to botsignal daemon: {}", e);
                     std::process::exit(1);
                 }
             }
         }
         Commands::Keygen => {
-            let config_path = claudewatch::settings::config_path();
-            let key = claudewatch::settings::regenerate_api_key(&config_path);
+            let config_path = botsignal::settings::config_path();
+            let key = botsignal::settings::regenerate_api_key(&config_path);
             println!("{}", key);
         }
     }

@@ -1,9 +1,9 @@
 use std::io::Write;
 use std::sync::{Arc, Mutex};
 
-use claudewatch::models::{AppState, NotifyRequest, Session, State};
-use claudewatch::platform::Platform;
-use claudewatch::settings::{get_terminal_app, load_settings};
+use botsignal::models::{AppState, NotifyRequest, Session, State};
+use botsignal::platform::Platform;
+use botsignal::settings::{get_terminal_app, load_settings};
 
 // ---------------------------------------------------------------------------
 // Test settings loading - missing file returns default terminal
@@ -11,7 +11,7 @@ use claudewatch::settings::{get_terminal_app, load_settings};
 
 #[test]
 fn load_settings_missing_file_returns_default() {
-    let path = std::env::temp_dir().join("claudewatch_test_nonexistent_settings.toml");
+    let path = std::env::temp_dir().join("botsignal_test_nonexistent_settings.toml");
     let _ = std::fs::remove_file(&path);
 
     let settings = load_settings(&path);
@@ -23,7 +23,7 @@ fn load_settings_missing_file_returns_default() {
 
 #[test]
 fn get_terminal_app_returns_default_when_no_config_and_no_env() {
-    let path = std::env::temp_dir().join("claudewatch_test_no_config_no_env.toml");
+    let path = std::env::temp_dir().join("botsignal_test_no_config_no_env.toml");
     let _ = std::fs::remove_file(&path);
 
     let app = get_terminal_app(&path, None);
@@ -39,7 +39,7 @@ fn get_terminal_app_returns_default_when_no_config_and_no_env() {
 
 #[test]
 fn load_settings_valid_config_returns_configured_terminal() {
-    let path = std::env::temp_dir().join("claudewatch_test_valid_settings.toml");
+    let path = std::env::temp_dir().join("botsignal_test_valid_settings.toml");
     let mut file = std::fs::File::create(&path).expect("failed to create temp config file");
     file.write_all(b"terminal = \"Ghostty\"\n")
         .expect("failed to write config");
@@ -56,7 +56,7 @@ fn load_settings_valid_config_returns_configured_terminal() {
 
 #[test]
 fn get_terminal_app_reads_from_config_file() {
-    let path = std::env::temp_dir().join("claudewatch_test_get_terminal_from_config.toml");
+    let path = std::env::temp_dir().join("botsignal_test_get_terminal_from_config.toml");
     let mut file = std::fs::File::create(&path).expect("failed to create temp config file");
     file.write_all(b"terminal = \"Ghostty\"\n")
         .expect("failed to write config");
@@ -77,7 +77,7 @@ fn get_terminal_app_reads_from_config_file() {
 
 #[test]
 fn get_terminal_app_env_var_overrides_config_file() {
-    let path = std::env::temp_dir().join("claudewatch_test_env_override.toml");
+    let path = std::env::temp_dir().join("botsignal_test_env_override.toml");
     let mut file = std::fs::File::create(&path).expect("failed to create temp config file");
     file.write_all(b"terminal = \"Ghostty\"\n")
         .expect("failed to write config");
@@ -100,7 +100,7 @@ fn get_terminal_app_env_var_overrides_config_file() {
 
 #[test]
 fn load_settings_malformed_config_returns_default() {
-    let path = std::env::temp_dir().join("claudewatch_test_malformed_settings.toml");
+    let path = std::env::temp_dir().join("botsignal_test_malformed_settings.toml");
     let mut file = std::fs::File::create(&path).expect("failed to create temp config file");
     file.write_all(b"this is not valid toml [][[]")
         .expect("failed to write config");
@@ -117,7 +117,7 @@ fn load_settings_malformed_config_returns_default() {
 
 #[test]
 fn get_terminal_app_malformed_config_returns_default() {
-    let path = std::env::temp_dir().join("claudewatch_test_malformed_get_terminal.toml");
+    let path = std::env::temp_dir().join("botsignal_test_malformed_get_terminal.toml");
     let mut file = std::fs::File::create(&path).expect("failed to create temp config file");
     file.write_all(b"{{invalid toml}}")
         .expect("failed to write config");
@@ -211,7 +211,7 @@ async fn start_recording_server() -> (String, Arc<Mutex<Vec<RecordedCall>>>) {
         },
     );
     let state: AppState = Arc::new(Mutex::new(state_inner));
-    let app = claudewatch::build_router(state);
+    let app = botsignal::build_router(state);
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();
     tokio::spawn(async move {

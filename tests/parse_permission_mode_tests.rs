@@ -1,4 +1,4 @@
-use claudewatch::process_discovery::parse_permission_mode;
+use botsignal::process_discovery::parse_permission_mode;
 use std::fs;
 
 // ---------------------------------------------------------------------------
@@ -9,7 +9,7 @@ use std::fs;
 #[test]
 fn parse_permission_mode_returns_last_value() {
     let tmp = std::env::temp_dir().join(format!(
-        "claudewatch_test_ppm_last_{}",
+        "botsignal_test_ppm_last_{}",
         std::process::id()
     ));
     let _ = fs::remove_dir_all(&tmp);
@@ -46,7 +46,7 @@ fn parse_permission_mode_returns_last_value() {
 #[test]
 fn parse_permission_mode_returns_none_for_no_user_entries() {
     let tmp = std::env::temp_dir().join(format!(
-        "claudewatch_test_ppm_nouser_{}",
+        "botsignal_test_ppm_nouser_{}",
         std::process::id()
     ));
     let _ = fs::remove_dir_all(&tmp);
@@ -96,7 +96,7 @@ fn parse_permission_mode_returns_none_for_missing_file() {
 #[test]
 fn parse_permission_mode_skips_malformed_lines() {
     let tmp = std::env::temp_dir().join(format!(
-        "claudewatch_test_ppm_malformed_{}",
+        "botsignal_test_ppm_malformed_{}",
         std::process::id()
     ));
     let _ = fs::remove_dir_all(&tmp);

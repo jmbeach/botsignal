@@ -1,6 +1,6 @@
 // Integration tests for /status response with context fields
 
-use claudewatch::models::{
+use botsignal::models::{
     AppState, SessionAddRequest, State, StatusResponse,
 };
 use std::process::Command;
@@ -9,8 +9,8 @@ use tempfile::TempDir;
 
 /// Spin up the daemon on a random port and return the base URL.
 async fn start_server() -> String {
-    let state: AppState = Arc::new(Mutex::new(State::with_platform(claudewatch::platform::NoopPlatform)));
-    let app = claudewatch::build_router(state);
+    let state: AppState = Arc::new(Mutex::new(State::with_platform(botsignal::platform::NoopPlatform)));
+    let app = botsignal::build_router(state);
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();
     tokio::spawn(async move {

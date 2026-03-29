@@ -1,10 +1,10 @@
 ## Context
 
-claudewatch needs to know which terminal emulator the user is running so it can activate/focus the correct app when a notification is clicked. Currently:
+botsignal needs to know which terminal emulator the user is running so it can activate/focus the correct app when a notification is clicked. Currently:
 
 - **tmux sessions**: terminal_app is set to `"tmux"` — focus is handled via tmux commands
-- **Non-tmux sessions**: `detect_terminal_app()` walks the process ancestor chain looking for known terminal names. This works when the hook process is a direct descendant of the terminal (e.g., `Ghostty → zsh → claude → claudewatch session-add`), but may fail depending on how Claude Code spawns hook processes.
-- **Fallback**: `settings.toml` has a `terminal` field and `CLAUDEWATCH_TERMINAL` env var serves as fallback when auto-detection fails (critical for tmux sessions where the terminal can't be determined from process tree or env vars). If neither is set and detection fails, it defaults to `"Terminal"`.
+- **Non-tmux sessions**: `detect_terminal_app()` walks the process ancestor chain looking for known terminal names. This works when the hook process is a direct descendant of the terminal (e.g., `Ghostty → zsh → claude → botsignal session-add`), but may fail depending on how Claude Code spawns hook processes.
+- **Fallback**: `settings.toml` has a `terminal` field and `BOTSIGNAL_TERMINAL` env var serves as fallback when auto-detection fails (critical for tmux sessions where the terminal can't be determined from process tree or env vars). If neither is set and detection fails, it defaults to `"Terminal"`.
 
 The current process-tree approach is sound on macOS but is the only detection strategy. Adding environment-variable-based detection provides a more reliable primary signal, with process-tree walking as a secondary strategy.
 
@@ -14,7 +14,7 @@ The current process-tree approach is sound on macOS but is the only detection st
 - Reliably detect common terminal emulators (Ghostty, Alacritty, iTerm2, kitty, WezTerm, Warp, Hyper, Terminal.app) when running outside tmux
 - Use environment variables as the primary detection mechanism (fastest, most portable)
 - Keep process-tree walking as a fallback
-- Integrate auto-detection as the primary strategy, with config file and `CLAUDEWATCH_TERMINAL` as fallbacks
+- Integrate auto-detection as the primary strategy, with config file and `BOTSIGNAL_TERMINAL` as fallbacks
 - Work on macOS; lay groundwork for Linux compatibility
 
 **Non-Goals:**
@@ -56,11 +56,11 @@ The current process-tree approach is sound on macOS but is the only detection st
 
 1. Auto-detection via environment variable sniffing (new)
 2. Auto-detection via process-tree walking (existing)
-3. `CLAUDEWATCH_TERMINAL` environment variable (fallback)
+3. `BOTSIGNAL_TERMINAL` environment variable (fallback)
 4. Config file `terminal` setting (fallback)
 5. Default: `"Terminal"`
 
-**Rationale**: Auto-detection (steps 1-2) should be tried first since it gives the most accurate answer for the current context. The config file and `CLAUDEWATCH_TERMINAL` serve as fallbacks for situations where auto-detection can't work — most importantly tmux sessions, where the terminal emulator hosting tmux can't be determined from env vars or process ancestry. In that case, users set `terminal = "Ghostty"` in settings.toml (or `CLAUDEWATCH_TERMINAL=Ghostty`) so claudewatch knows which app to activate when focusing a tmux pane.
+**Rationale**: Auto-detection (steps 1-2) should be tried first since it gives the most accurate answer for the current context. The config file and `BOTSIGNAL_TERMINAL` serve as fallbacks for situations where auto-detection can't work — most importantly tmux sessions, where the terminal emulator hosting tmux can't be determined from env vars or process ancestry. In that case, users set `terminal = "Ghostty"` in settings.toml (or `BOTSIGNAL_TERMINAL=Ghostty`) so botsignal knows which app to activate when focusing a tmux pane.
 
 **Alternative considered**:
 - Config/env as overrides (higher priority than auto-detect): Would cause auto-detection to never fire for users who have a config file, defeating the purpose. The config is meant as a fallback hint, not an override.
@@ -73,13 +73,13 @@ The current process-tree approach is sound on macOS but is the only detection st
 
 ### 4. Integrate into get_terminal_app precedence
 
-**Decision**: Modify `get_terminal_app()` in settings.rs to try `detect_terminal_app()` first, then fall back to `CLAUDEWATCH_TERMINAL` env var, then config file, then default.
+**Decision**: Modify `get_terminal_app()` in settings.rs to try `detect_terminal_app()` first, then fall back to `BOTSIGNAL_TERMINAL` env var, then config file, then default.
 
 **Rationale**: This centralizes the resolution logic and ensures all callers benefit from auto-detection. The config/env fallbacks remain essential for tmux users who need to specify which terminal app hosts their tmux session.
 
 ## Risks / Trade-offs
 
 - **[Risk] Environment variables may not be inherited by hook processes** → Claude Code hooks should inherit the shell environment. If a hook is spawned in a way that strips env vars, process-tree walking still serves as fallback. Mitigation: document that env passthrough is expected.
-- **[Risk] False positives from stale env vars** (e.g., user starts in Ghostty, SSH into a machine, env vars persist) → This is an edge case; explicit override via `CLAUDEWATCH_TERMINAL` handles it. The process-tree fallback would also not find Ghostty in this case.
+- **[Risk] False positives from stale env vars** (e.g., user starts in Ghostty, SSH into a machine, env vars persist) → This is an edge case; explicit override via `BOTSIGNAL_TERMINAL` handles it. The process-tree fallback would also not find Ghostty in this case.
 - **[Risk] New terminals not in detection map** → The map is easy to extend. Process-tree walking + config override cover unknown terminals.
 - **[Trade-off] Config file default vs auto-detection ordering** → Users who explicitly set `terminal` in config expect it to be used. We distinguish "default value" from "explicitly set" by checking if the config file exists and has a non-default terminal value.

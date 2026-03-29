@@ -21,7 +21,7 @@ const MAX_PENDING: usize = 100;
 fn enforce_pending_limit(list: &mut VecDeque<InternalPendingNotification>, max: usize) {
     if list.len() >= max {
         eprintln!(
-            "[claudewatch] Pending notification limit ({}) reached, dropping oldest",
+            "[botsignal] Pending notification limit ({}) reached, dropping oldest",
             max
         );
         list.pop_front();
@@ -67,7 +67,7 @@ impl Platform for MacPlatform {
         // Dismiss any existing macOS notification for this session before sending a new one.
         if let Err(e) = alerter_rs::Alerter::remove(session_id) {
             eprintln!(
-                "[claudewatch] Failed to remove old notification for session {}: {:?}",
+                "[botsignal] Failed to remove old notification for session {}: {:?}",
                 session_id, e
             );
         }
@@ -75,7 +75,7 @@ impl Platform for MacPlatform {
         // Remove from internal pending queue
         {
             let mut list = self.pending.lock().unwrap_or_else(|e| {
-                eprintln!("[claudewatch] Recovered poisoned mutex in send_notification dedup");
+                eprintln!("[botsignal] Recovered poisoned mutex in send_notification dedup");
                 e.into_inner()
             });
             remove_pending_for_session(&mut list, session_id);
@@ -89,15 +89,15 @@ impl Platform for MacPlatform {
         }
 
         eprintln!(
-            "[claudewatch] Sending notification: title={:?}, pane={:?}, terminal={:?}, group={:?}",
+            "[botsignal] Sending notification: title={:?}, pane={:?}, terminal={:?}, group={:?}",
             title, pane_id, terminal_app, session_id
         );
 
         match alerter.send_async() {
             Ok(handle) => {
-                eprintln!("[claudewatch] Notification sent, handle stored for click detection");
+                eprintln!("[botsignal] Notification sent, handle stored for click detection");
                 let mut list = self.pending.lock().unwrap_or_else(|e| {
-                    eprintln!("[claudewatch] Recovered poisoned mutex in MacPlatform::send_notification");
+                    eprintln!("[botsignal] Recovered poisoned mutex in MacPlatform::send_notification");
                     e.into_inner()
                 });
                 enforce_pending_limit(&mut list, MAX_PENDING);
@@ -107,10 +107,10 @@ impl Platform for MacPlatform {
                     terminal_app: terminal_app.to_string(),
                     handle: Some(handle),
                 });
-                eprintln!("[claudewatch] Pending notifications: {}", list.len());
+                eprintln!("[botsignal] Pending notifications: {}", list.len());
             }
             Err(e) => {
-                eprintln!("[claudewatch] Failed to send notification: {:?}", e);
+                eprintln!("[botsignal] Failed to send notification: {:?}", e);
             }
         }
     }
@@ -134,7 +134,7 @@ impl Platform for MacPlatform {
                 let mut list = match pending.lock() {
                     Ok(l) => l,
                     Err(e) => {
-                        eprintln!("[claudewatch] Recovered poisoned mutex in polling thread");
+                        eprintln!("[botsignal] Recovered poisoned mutex in polling thread");
                         e.into_inner()
                     }
                 };
@@ -147,7 +147,7 @@ impl Platform for MacPlatform {
                         match handle.try_wait() {
                             Ok(Some(response)) => {
                                 eprintln!(
-                                    "[claudewatch] Notification response: activation_type={:?}",
+                                    "[botsignal] Notification response: activation_type={:?}",
                                     response.activation_type
                                 );
                                 let should_focus =
@@ -162,7 +162,7 @@ impl Platform for MacPlatform {
                             Ok(None) => false,
                             Err(e) => {
                                 eprintln!(
-                                    "[claudewatch] Error polling notification handle: {}",
+                                    "[botsignal] Error polling notification handle: {}",
                                     e
                                 );
                                 true
@@ -215,7 +215,7 @@ impl Platform for MacPlatform {
                 );
                 if let Err(e) = activate_terminal(terminal_app, &*runner, active_pid) {
                     eprintln!(
-                        "[claudewatch] Failed to activate terminal '{}': {}",
+                        "[botsignal] Failed to activate terminal '{}': {}",
                         terminal_app, e
                     );
                 }
@@ -227,7 +227,7 @@ impl Platform for MacPlatform {
                     let t1 = std::time::Instant::now();
                     if let Err(e) = focus_tmux_pane(pane_id, &*runner) {
                         eprintln!(
-                            "[claudewatch] Failed to focus tmux pane '{}': {}",
+                            "[botsignal] Failed to focus tmux pane '{}': {}",
                             pane_id, e
                         );
                     }
