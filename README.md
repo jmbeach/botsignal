@@ -2,6 +2,17 @@
 
 A CLI daemon that monitors and aggregates Claude Code sessions running on your machine. If you run multiple Claude instances across tmux panes, `claudewatch` gives you a single REST API to query session status and manage sessions.
 
+## Requirements
+
+- **macOS:** No additional dependencies. Uses macOS Notification Center and accessibility APIs.
+- **Linux:** Requires `xdotool` for terminal focusing and click-to-focus support.
+  ```sh
+  sudo apt install xdotool   # Debian/Ubuntu
+  sudo pacman -S xdotool     # Arch
+  sudo dnf install xdotool   # Fedora
+  ```
+  Note: xdotool requires an X11 session. Wayland is not currently supported.
+
 ## Installation
 
 Build and install from source:
@@ -139,7 +150,7 @@ Claude Code pipes hook JSON to stdin automatically.
 |--------|-------------------|------------------------------------------|
 | POST   | `/session-add`    | Register a new Claude session            |
 | POST   | `/session-remove` | Deregister a session by session ID       |
-| POST   | `/notify`         | Send a macOS notification (handles both Notification and Stop hooks) |
+| POST   | `/notify`         | Send a notification (handles both Notification and Stop hooks)       |
 | POST   | `/state-update`   | Set session state (`active`, `idle`, etc.) |
 | GET    | `/status`         | Return all active sessions               |
 

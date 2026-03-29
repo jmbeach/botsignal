@@ -1,4 +1,4 @@
-use claudewatch::models::{AppState, NoopNotifier, Session, State};
+use claudewatch::models::{AppState, Session, State};
 use std::io::Write;
 use std::sync::{Arc, Mutex};
 use tempfile::NamedTempFile;
@@ -35,7 +35,7 @@ async fn status_includes_last_lines_from_transcript_file() {
     let transcript_path = file.path().to_str().unwrap().to_string();
 
     // Create state with a session pointing to the transcript file
-    let mut state_inner = State::with_notifier(NoopNotifier);
+    let mut state_inner = State::with_platform(claudewatch::platform::NoopPlatform);
     state_inner.sessions.insert(
         "sess-with-transcript".into(),
         Session {
@@ -82,7 +82,7 @@ async fn status_includes_last_lines_from_transcript_file() {
 #[tokio::test]
 async fn status_returns_null_last_lines_for_missing_transcript() {
     // Create state with a session whose transcript_path does not exist
-    let mut state_inner = State::with_notifier(NoopNotifier);
+    let mut state_inner = State::with_platform(claudewatch::platform::NoopPlatform);
     state_inner.sessions.insert(
         "sess-missing-transcript".into(),
         Session {

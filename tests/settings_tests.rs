@@ -2,6 +2,7 @@ use std::io::Write;
 use std::sync::{Arc, Mutex};
 
 use claudewatch::models::{AppState, NotifyRequest, Session, State};
+use claudewatch::platform::Platform;
 use claudewatch::settings::{get_terminal_app, load_settings};
 
 // ---------------------------------------------------------------------------
@@ -132,15 +133,14 @@ fn get_terminal_app_malformed_config_returns_default() {
 }
 
 // ---------------------------------------------------------------------------
-// Test notify route passes pane_id and terminal_app to notifier
+// Test notify route passes pane_id and terminal_app to platform
 // ---------------------------------------------------------------------------
 
-struct RecordingNotifier {
+struct RecordingPlatform {
     calls: Arc<Mutex<Vec<RecordedCall>>>,
 }
 
 #[derive(Debug, Clone)]
-#[allow(dead_code)]
 struct RecordedCall {
     title: String,
     subtitle: Option<String>,
@@ -149,8 +149,17 @@ struct RecordedCall {
     terminal_app: String,
 }
 
-impl claudewatch::models::Notifier for RecordingNotifier {
-    fn send(
+impl RecordingPlatform {
+    fn new() -> (Self, Arc<Mutex<Vec<RecordedCall>>>) {
+        let calls = Arc::new(Mutex::new(Vec::new()));
+        (RecordingPlatform { calls: calls.clone() }, calls)
+    }
+}
+
+impl Platform for RecordingPlatform {
+    fn check_prerequisites(&self) {}
+
+    fn send_notification(
         &self,
         title: &str,
         subtitle: Option<&str>,
@@ -168,15 +177,21 @@ impl claudewatch::models::Notifier for RecordingNotifier {
             terminal_app: terminal_app.to_string(),
         });
     }
+
+    fn run_poll_loop(&self) {}
+
+    fn navigate_to_pane(&self, _app_name: &str, _pane_id: &str) -> Result<(), std::io::Error> {
+        Ok(())
+    }
+
+    fn should_suppress_notification(&self, _tmux_pane: Option<&str>, _terminal_app: &str) -> bool {
+        false
+    }
 }
 
 async fn start_recording_server() -> (String, Arc<Mutex<Vec<RecordedCall>>>) {
-    let calls: Arc<Mutex<Vec<RecordedCall>>> = Arc::new(Mutex::new(Vec::new()));
-    let notifier = RecordingNotifier {
-        calls: calls.clone(),
-    };
-
-    let mut state_inner = State::with_notifier(notifier);
+    let (platform, calls) = RecordingPlatform::new();
+    let mut state_inner = State::with_platform(platform);
     state_inner.sessions.insert(
         "abc123".into(),
         Session {
@@ -206,7 +221,7 @@ async fn start_recording_server() -> (String, Arc<Mutex<Vec<RecordedCall>>>) {
 }
 
 #[tokio::test]
-async fn notify_passes_pane_id_and_terminal_app_to_notifier() {
+async fn notify_passes_pane_id_and_terminal_app_to_platform() {
     let (base, calls) = start_recording_server().await;
     let client = reqwest::Client::new();
 
@@ -226,22 +241,26 @@ async fn notify_passes_pane_id_and_terminal_app_to_notifier() {
     assert_eq!(resp.status(), 200);
 
     let recorded = calls.lock().unwrap();
-    assert_eq!(recorded.len(), 1, "notifier should have been called once");
+    assert_eq!(recorded.len(), 1, "platform should have been called once");
 
     let call = &recorded[0];
+    assert_eq!(call.title, "Permission needed");
+    assert_eq!(call.message, "Claude needs permission");
+    // subtitle is None in tests because tmux context resolution requires real tmux
+    assert!(call.subtitle.is_none());
     assert_eq!(
         call.pane_id.as_deref(),
         Some("%42"),
-        "notifier should receive the pane_id from the request"
+        "platform should receive the pane_id from the request"
     );
     assert!(
         !call.terminal_app.is_empty(),
-        "notifier should receive a non-empty terminal_app"
+        "platform should receive a non-empty terminal_app"
     );
 }
 
 #[tokio::test]
-async fn notify_without_pane_passes_none_pane_id_to_notifier() {
+async fn notify_without_pane_passes_none_pane_id_to_platform() {
     let (base, calls) = start_recording_server().await;
     let client = reqwest::Client::new();
 
@@ -261,15 +280,15 @@ async fn notify_without_pane_passes_none_pane_id_to_notifier() {
     assert_eq!(resp.status(), 200);
 
     let recorded = calls.lock().unwrap();
-    assert_eq!(recorded.len(), 1, "notifier should have been called once");
+    assert_eq!(recorded.len(), 1, "platform should have been called once");
 
     let call = &recorded[0];
     assert_eq!(
         call.pane_id, None,
-        "notifier should receive None pane_id when no tmux_pane in request"
+        "platform should receive None pane_id when no tmux_pane in request"
     );
     assert_eq!(
         call.terminal_app, "Terminal",
-        "notifier should default to 'Terminal' when no config is set"
+        "platform should default to 'Terminal' when no config is set"
     );
 }

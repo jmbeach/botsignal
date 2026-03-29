@@ -1,10 +1,10 @@
-use claudewatch::models::{AppState, NoopNotifier, NotifyRequest, Session, State};
+use claudewatch::models::{AppState, NotifyRequest, Session, State};
 use serde::Deserialize;
 use std::sync::{Arc, Mutex};
 
 /// Spin up the daemon on a random port with a pre-registered "abc123" session.
 async fn start_server() -> String {
-    let mut state_inner = State::with_notifier(NoopNotifier);
+    let mut state_inner = State::with_platform(claudewatch::platform::NoopPlatform);
     state_inner.sessions.insert(
         "abc123".into(),
         Session {

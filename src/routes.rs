@@ -113,7 +113,7 @@ pub async fn notify(
     debug!(?req, "notify request details");
 
     // Extract what we need from state, then drop the lock before calling tmux_resolver
-    let (terminal_app, pane_for_subtitle, tmux_resolver) = {
+    let (terminal_app, pane_for_subtitle, tmux_resolver, platform) = {
         let s = lock_state(&state);
         if !s.sessions.contains_key(&req.session_id) {
             info!(session_id = %req.session_id, "rejected notify for unknown session");
@@ -128,7 +128,7 @@ pub async fn notify(
             .cloned()
             .unwrap_or_else(|| s.terminal_app.clone());
 
-        (terminal_app, req.tmux_pane.clone(), s.tmux_resolver.clone())
+        (terminal_app, req.tmux_pane.clone(), s.tmux_resolver.clone(), s.platform.clone())
     };
     // Lock is dropped here — tmux_resolver may spawn a subprocess and should not hold it
 
@@ -141,37 +141,16 @@ pub async fn notify(
         }
     });
 
-    // Clone the Arc<dyn Notifier> and PendingList so we can work without holding the state lock
-    let (notifier, pending_list, command_runner, app_activator) = {
-        let s = lock_state(&state);
-        (s.notifier.clone(), s.pending_list.clone(), s.command_runner.clone(), s.app_activator.clone())
-    };
-
-    // Dedup: dismiss any existing pending notification for this session before sending the new one.
-    // Dropping PendingNotification entries that hold a NotificationHandle will kill the alerter
-    // process, dismissing the macOS notification.
-    {
-        let mut list = pending_list.lock().unwrap_or_else(|e| {
-            eprintln!("[claudewatch] Recovered poisoned mutex in notify dedup");
-            e.into_inner()
-        });
-        remove_pending_for_session(&mut list, &req.session_id);
-    }
-
     // Check if the user is already looking at the pane — if so, skip the notification.
-    let active_pid = app_activator.frontmost_pid();
-    let suppressed = crate::tmux::should_suppress_notification(
+    let suppressed = platform.should_suppress_notification(
         req.tmux_pane.as_deref(),
         &terminal_app,
-        &*command_runner,
-        &*app_activator,
-        active_pid,
     );
 
     if suppressed {
         info!(session_id = %req.session_id, "notification suppressed — pane is focused");
     } else {
-        notifier.send(
+        platform.send_notification(
             &req.title,
             subtitle.as_deref(),
             &req.message,
@@ -213,7 +192,7 @@ pub async fn navigate(
 ) -> StatusCode {
     info!(session_id = %req.session_id, "POST /navigate");
 
-    let (terminal_app, tmux_pane, runner, activator) = {
+    let (terminal_app, tmux_pane, platform) = {
         let s = lock_state(&state);
         let session = match s.sessions.get(&req.session_id) {
             Some(session) => session,
@@ -229,15 +208,11 @@ pub async fn navigate(
             .filter(|a| *a != "tmux")
             .cloned()
             .unwrap_or_else(|| s.terminal_app.clone());
-        (app, pane, s.command_runner.clone(), s.app_activator.clone())
+        (app, pane, s.platform.clone())
     };
 
-    let active_pid = crate::tmux::frontmost_pid();
-    if let Err(e) = crate::tmux::activate_terminal(&terminal_app, &*runner, &*activator, active_pid) {
-        tracing::warn!(terminal_app = %terminal_app, error = %e, "activate_terminal failed during navigate");
-    }
-    if let Err(e) = crate::tmux::focus_tmux_pane(&tmux_pane, &*runner) {
-        tracing::warn!(tmux_pane = %tmux_pane, error = %e, "focus_tmux_pane failed during navigate");
+    if let Err(e) = platform.navigate_to_pane(&terminal_app, &tmux_pane) {
+        tracing::warn!(terminal_app = %terminal_app, tmux_pane = %tmux_pane, error = %e, "navigate_to_pane failed");
     }
 
     StatusCode::OK

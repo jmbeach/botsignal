@@ -1,4 +1,4 @@
-use claudewatch::models::{NoopNotifier, State, StateEvent};
+use claudewatch::models::{State, StateEvent};
 
 // ---------------------------------------------------------------------------
 // Ticket: cla-o6a6
@@ -80,7 +80,7 @@ async fn state_event_state_changed_variant_exists() {
 /// Verify that State has a broadcast channel and we can subscribe to it.
 #[tokio::test]
 async fn state_has_broadcast_channel() {
-    let state_inner = State::with_notifier(NoopNotifier);
+    let state_inner = State::with_platform(claudewatch::platform::NoopPlatform);
 
     // This will fail to compile until State has a broadcast_tx field
     // of type tokio::sync::broadcast::Sender<StateEvent>
@@ -110,7 +110,7 @@ async fn state_has_broadcast_channel() {
 /// Verify that multiple subscribers receive the same event.
 #[tokio::test]
 async fn broadcast_delivers_to_multiple_subscribers() {
-    let state_inner = State::with_notifier(NoopNotifier);
+    let state_inner = State::with_platform(claudewatch::platform::NoopPlatform);
 
     let mut rx1 = state_inner.broadcast_tx.subscribe();
     let mut rx2 = state_inner.broadcast_tx.subscribe();

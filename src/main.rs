@@ -88,7 +88,10 @@ async fn main() {
                 }
             }
 
-            claudewatch::tmux::check_accessibility_permissions();
+            {
+                let s = state.lock().unwrap();
+                s.platform.check_prerequisites();
+            }
 
             claudewatch::reaper::spawn_reaper(state.clone());
             claudewatch::state_poller::spawn_state_poller(state.clone());

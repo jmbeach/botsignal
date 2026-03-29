@@ -1,4 +1,4 @@
-use claudewatch::models::{NoopNotifier, Session, State};
+use claudewatch::models::{Session, State};
 use claudewatch::process_discovery::ProcessInfo;
 use claudewatch::reaper::{check_session_liveness, run_sweep};
 use std::collections::HashMap;
@@ -36,7 +36,7 @@ fn make_process(pid: u32, cwd: &str) -> ProcessInfo {
 
 /// Helper: build a State pre-loaded with sessions.
 fn state_with_sessions(sessions: Vec<Session>) -> State {
-    let mut state = State::with_notifier(NoopNotifier);
+    let mut state = State::with_platform(claudewatch::platform::NoopPlatform);
     for s in sessions {
         state.sessions.insert(s.session_id.clone(), s);
     }

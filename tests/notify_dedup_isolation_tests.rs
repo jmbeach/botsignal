@@ -1,63 +1,60 @@
-use claudewatch::models::{
-    AppState, Notifier, NotifyRequest, PendingNotification, Session, State,
-};
+// Tests for notification dedup isolation between sessions.
+//
+// After the Platform refactor, dedup is internal to Platform::send_notification().
+// These tests verify that notifications for different sessions are both dispatched
+// independently through the platform.
+
+use claudewatch::models::{AppState, NotifyRequest, Session, State};
+use claudewatch::platform::Platform;
 use std::sync::{Arc, Mutex};
 
-/// A test notifier that records pending notifications with session_id into a shared
-/// PendingList, mimicking what MacNotifier does but without sending real notifications.
-/// This relies on PendingNotification gaining a `session_id: String` field (which
-/// doesn't exist yet, causing a compilation failure — the TDD "red" step).
-struct TrackingNotifier {
-    pending: claudewatch::models::PendingList,
+// ---------------------------------------------------------------------------
+// TrackingPlatform — records send_notification calls with session_id
+// ---------------------------------------------------------------------------
+
+struct TrackingPlatform {
+    calls: Arc<Mutex<Vec<String>>>,
 }
 
-impl TrackingNotifier {
-    fn new(pending: claudewatch::models::PendingList) -> Self {
-        Self { pending }
+impl TrackingPlatform {
+    fn new() -> (Self, Arc<Mutex<Vec<String>>>) {
+        let calls = Arc::new(Mutex::new(Vec::new()));
+        (TrackingPlatform { calls: calls.clone() }, calls)
     }
 }
 
-impl Notifier for TrackingNotifier {
-    fn send(
+impl Platform for TrackingPlatform {
+    fn check_prerequisites(&self) {}
+
+    fn send_notification(
         &self,
         _title: &str,
         _subtitle: Option<&str>,
         _message: &str,
         session_id: &str,
-        pane_id: Option<&str>,
-        terminal_app: &str,
+        _pane_id: Option<&str>,
+        _terminal_app: &str,
     ) {
-        let mut list = self.pending.lock().unwrap();
-        list.push_back(PendingNotification {
-            session_id: session_id.to_string(),
-            pane_id: pane_id.map(|s| s.to_string()),
-            terminal_app: terminal_app.to_string(),
-            handle: None,
-        });
+        let mut calls = self.calls.lock().unwrap();
+        calls.push(session_id.to_string());
+    }
+
+    fn run_poll_loop(&self) {}
+
+    fn navigate_to_pane(&self, _app_name: &str, _pane_id: &str) -> Result<(), std::io::Error> {
+        Ok(())
+    }
+
+    fn should_suppress_notification(&self, _tmux_pane: Option<&str>, _terminal_app: &str) -> bool {
+        false
     }
 }
 
-/// Helper: count how many pending notifications exist for a given session_id.
-fn count_pending_for_session(
-    pending: &claudewatch::models::PendingList,
-    session_id: &str,
-) -> usize {
-    let list = pending.lock().unwrap();
-    list.iter()
-        .filter(|n| n.session_id == session_id)
-        .count()
-}
-
-/// Spin up the daemon on a random port with pre-registered sessions and a
-/// TrackingNotifier so we can inspect pending notifications after /notify calls.
 async fn start_server_with_tracking(
     sessions: Vec<&str>,
-) -> (String, claudewatch::models::PendingList) {
-    let pending: claudewatch::models::PendingList =
-        Arc::new(Mutex::new(std::collections::VecDeque::new()));
-    let notifier = TrackingNotifier::new(pending.clone());
-
-    let mut state_inner = State::with_notifier_and_pending(notifier, pending.clone());
+) -> (String, Arc<Mutex<Vec<String>>>) {
+    let (platform, calls) = TrackingPlatform::new();
+    let mut state_inner = State::with_platform(platform);
     for sid in sessions {
         state_inner.sessions.insert(
             sid.into(),
@@ -85,14 +82,13 @@ async fn start_server_with_tracking(
     tokio::spawn(async move {
         axum::serve(listener, app).await.unwrap();
     });
-    (format!("http://{addr}"), pending)
+    (format!("http://{addr}"), calls)
 }
 
-/// Test that first notification for a session with no existing pending
-/// works normally — it should be added to the pending list without error.
+/// Test that first notification for a session calls send_notification.
 #[tokio::test]
-async fn first_notification_for_session_adds_to_pending_list() {
-    let (base, pending) = start_server_with_tracking(vec!["abc"]).await;
+async fn first_notification_for_session_calls_send_notification() {
+    let (base, calls) = start_server_with_tracking(vec!["abc"]).await;
     let client = reqwest::Client::new();
 
     let resp = client
@@ -110,21 +106,18 @@ async fn first_notification_for_session_adds_to_pending_list() {
 
     assert_eq!(resp.status(), 200);
 
-    // After one notification for session "abc", the pending list should contain
-    // exactly one entry with session_id "abc".
+    let logged = calls.lock().unwrap();
     assert_eq!(
-        count_pending_for_session(&pending, "abc"),
-        1,
-        "Expected exactly 1 pending notification for session 'abc'"
+        logged.len(), 1,
+        "Expected 1 send_notification call for session 'abc'"
     );
+    assert_eq!(logged[0], "abc");
 }
 
-/// Test that notification for a different session is unaffected.
-/// Send notification for session 'abc', then for session 'xyz'. Both should
-/// remain in the pending list — dedup only removes duplicates for the *same* session.
+/// Test that notifications for different sessions both call send_notification.
 #[tokio::test]
-async fn notification_for_different_session_is_unaffected() {
-    let (base, pending) = start_server_with_tracking(vec!["abc", "xyz"]).await;
+async fn notification_for_different_session_is_independent() {
+    let (base, calls) = start_server_with_tracking(vec!["abc", "xyz"]).await;
     let client = reqwest::Client::new();
 
     // Send notification for session "abc"
@@ -157,23 +150,13 @@ async fn notification_for_different_session_is_unaffected() {
         .unwrap();
     assert_eq!(resp2.status(), 200);
 
-    // Both sessions should have exactly 1 pending notification each.
-    // Dedup should NOT remove notifications for different sessions.
+    // Both sessions should have send_notification called
+    let logged = calls.lock().unwrap();
     assert_eq!(
-        count_pending_for_session(&pending, "abc"),
-        1,
-        "Expected 1 pending notification for session 'abc' (should not be affected by 'xyz')"
+        logged.len(), 2,
+        "Expected 2 send_notification calls (one per session), got {}",
+        logged.len()
     );
-    assert_eq!(
-        count_pending_for_session(&pending, "xyz"),
-        1,
-        "Expected 1 pending notification for session 'xyz'"
-    );
-
-    // Total pending should be exactly 2
-    let total = pending.lock().unwrap().len();
-    assert_eq!(
-        total, 2,
-        "Expected 2 total pending notifications (one per session), got {total}"
-    );
+    assert!(logged.contains(&"abc".to_string()), "should have sent for 'abc'");
+    assert!(logged.contains(&"xyz".to_string()), "should have sent for 'xyz'");
 }

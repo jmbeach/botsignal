@@ -1,9 +1,9 @@
 ### Requirement: Navigate to session via API
-The system SHALL expose a `POST /navigate` endpoint that accepts a JSON body with a `session_id` field. When called, the system SHALL activate the terminal application and focus the tmux pane associated with the target session.
+The system SHALL expose a `POST /navigate` endpoint that accepts a JSON body with a `session_id` field. When called, the system SHALL call `Platform::navigate_to_pane()` which activates the terminal and focuses the tmux pane. The route SHALL validate that the session exists and has a tmux pane before calling the platform.
 
 #### Scenario: Successful navigation to a tmux session
 - **WHEN** a client sends `POST /navigate` with `{"session_id": "abc123"}` and session "abc123" exists with a tmux pane
-- **THEN** the system SHALL activate the session's terminal application, focus the session's tmux pane, and return HTTP 200
+- **THEN** the system SHALL call `platform.navigate_to_pane()` with the terminal app name and pane ID, and return HTTP 200
 
 #### Scenario: Session not found
 - **WHEN** a client sends `POST /navigate` with a `session_id` that does not exist in the active sessions

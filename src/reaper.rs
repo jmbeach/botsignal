@@ -78,6 +78,10 @@ pub fn spawn_reaper(state: AppState) {
         loop {
             tokio::time::sleep(std::time::Duration::from_secs(30)).await;
             let processes = enumerate_claude_processes();
+            tracing::debug!(count = processes.len(), "reaper found claude processes");
+            for p in &processes {
+                tracing::debug!(pid = p.pid, cwd = %p.cwd, "claude process");
+            }
             run_sweep_shared(&state, &processes);
         }
     });

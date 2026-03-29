@@ -1,7 +1,7 @@
 use std::sync::{Arc, Mutex};
 
 use claudewatch::models::{
-    AppState, NoopNotifier, NotifyRequest, Session, SessionAddRequest, SessionRemoveRequest,
+    AppState, NotifyRequest, Session, SessionAddRequest, SessionRemoveRequest,
     State, StateUpdateRequest,
 };
 use claudewatch::build_authenticated_router;
@@ -13,7 +13,7 @@ const API_KEY: &str = "test-ws-streaming-key";
 
 /// Helper: create a fresh AppState with no sessions.
 fn empty_state() -> AppState {
-    Arc::new(Mutex::new(State::with_notifier(NoopNotifier)))
+    Arc::new(Mutex::new(State::with_platform(claudewatch::platform::NoopPlatform)))
 }
 
 /// Helper: spawn an authenticated axum server on a random port and return the base URL.
@@ -55,7 +55,7 @@ fn parse_ws_message(msg: tokio_tungstenite::tungstenite::Message) -> serde_json:
 #[tokio::test]
 async fn client_receives_snapshot_with_pre_populated_sessions() {
     // Pre-populate state with two sessions before starting the server
-    let mut state_inner = State::with_notifier(NoopNotifier);
+    let mut state_inner = State::with_platform(claudewatch::platform::NoopPlatform);
     state_inner.sessions.insert(
         "session-alpha".into(),
         Session {

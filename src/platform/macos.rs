@@ -1,0 +1,826 @@
+use std::collections::VecDeque;
+use std::sync::{Arc, Mutex};
+
+use alerter_rs::NotificationHandle;
+
+use crate::platform::Platform;
+use crate::tmux::{CommandRunner, focus_tmux_pane, is_pane_focused, validate_app_name};
+
+/// A pending notification awaiting user interaction (click or dismiss).
+struct InternalPendingNotification {
+    session_id: String,
+    pane_id: Option<String>,
+    terminal_app: String,
+    handle: Option<NotificationHandle>,
+}
+
+/// Maximum number of pending notifications. Oldest entries are dropped when exceeded.
+const MAX_PENDING: usize = 100;
+
+/// Enforce the maximum pending notification limit, dropping the oldest entry if exceeded.
+fn enforce_pending_limit(list: &mut VecDeque<InternalPendingNotification>, max: usize) {
+    if list.len() >= max {
+        eprintln!(
+            "[claudewatch] Pending notification limit ({}) reached, dropping oldest",
+            max
+        );
+        list.pop_front();
+    }
+}
+
+/// Remove all pending notifications for a given session_id from the list.
+fn remove_pending_for_session(
+    list: &mut VecDeque<InternalPendingNotification>,
+    session_id: &str,
+) {
+    list.retain(|n| n.session_id != session_id);
+}
+
+pub struct MacPlatform {
+    pending: Arc<Mutex<VecDeque<InternalPendingNotification>>>,
+    command_runner: Arc<dyn CommandRunner>,
+}
+
+impl MacPlatform {
+    pub fn new(command_runner: impl CommandRunner + 'static) -> Self {
+        Self {
+            pending: Arc::new(Mutex::new(VecDeque::new())),
+            command_runner: Arc::new(command_runner),
+        }
+    }
+}
+
+impl Platform for MacPlatform {
+    fn check_prerequisites(&self) {
+        check_accessibility_permissions();
+    }
+
+    fn send_notification(
+        &self,
+        title: &str,
+        subtitle: Option<&str>,
+        message: &str,
+        session_id: &str,
+        pane_id: Option<&str>,
+        terminal_app: &str,
+    ) {
+        // Dismiss any existing macOS notification for this session before sending a new one.
+        if let Err(e) = alerter_rs::Alerter::remove(session_id) {
+            eprintln!(
+                "[claudewatch] Failed to remove old notification for session {}: {:?}",
+                session_id, e
+            );
+        }
+
+        // Remove from internal pending queue
+        {
+            let mut list = self.pending.lock().unwrap_or_else(|e| {
+                eprintln!("[claudewatch] Recovered poisoned mutex in send_notification dedup");
+                e.into_inner()
+            });
+            remove_pending_for_session(&mut list, session_id);
+        }
+
+        let mut alerter = alerter_rs::Alerter::new(message);
+        alerter.title(title);
+        alerter.group(session_id);
+        if let Some(sub) = subtitle {
+            alerter.subtitle(sub);
+        }
+
+        eprintln!(
+            "[claudewatch] Sending notification: title={:?}, pane={:?}, terminal={:?}, group={:?}",
+            title, pane_id, terminal_app, session_id
+        );
+
+        match alerter.send_async() {
+            Ok(handle) => {
+                eprintln!("[claudewatch] Notification sent, handle stored for click detection");
+                let mut list = self.pending.lock().unwrap_or_else(|e| {
+                    eprintln!("[claudewatch] Recovered poisoned mutex in MacPlatform::send_notification");
+                    e.into_inner()
+                });
+                enforce_pending_limit(&mut list, MAX_PENDING);
+                list.push_back(InternalPendingNotification {
+                    session_id: session_id.to_string(),
+                    pane_id: pane_id.map(|s| s.to_string()),
+                    terminal_app: terminal_app.to_string(),
+                    handle: Some(handle),
+                });
+                eprintln!("[claudewatch] Pending notifications: {}", list.len());
+            }
+            Err(e) => {
+                eprintln!("[claudewatch] Failed to send notification: {:?}", e);
+            }
+        }
+    }
+
+    fn run_poll_loop(&self) {
+        let pending = self.pending.clone();
+        let runner = self.command_runner.clone();
+
+        // The poll loop runs in the calling thread (spawned externally).
+        loop {
+            // Snapshot frontmost app PID before checking notifications.
+            // This must happen before try_wait() because clicking a
+            // notification deactivates the terminal, making a later
+            // check unreliable.
+            let active_pid = frontmost_pid();
+
+            // Phase 1: Collect completed notifications while holding the lock
+            let completed: Vec<(Option<String>, String, bool)>;
+            let had_pending;
+            {
+                let mut list = match pending.lock() {
+                    Ok(l) => l,
+                    Err(e) => {
+                        eprintln!("[claudewatch] Recovered poisoned mutex in polling thread");
+                        e.into_inner()
+                    }
+                };
+                had_pending = !list.is_empty();
+                let mut done_indices = Vec::new();
+                let mut actions = Vec::new();
+
+                for (i, entry) in list.iter_mut().enumerate() {
+                    let is_done = if let Some(ref mut handle) = entry.handle {
+                        match handle.try_wait() {
+                            Ok(Some(response)) => {
+                                eprintln!(
+                                    "[claudewatch] Notification response: activation_type={:?}",
+                                    response.activation_type
+                                );
+                                let should_focus =
+                                    response.activation_type == "@CONTENTCLICKED";
+                                actions.push((
+                                    entry.pane_id.clone(),
+                                    entry.terminal_app.clone(),
+                                    should_focus,
+                                ));
+                                true
+                            }
+                            Ok(None) => false,
+                            Err(e) => {
+                                eprintln!(
+                                    "[claudewatch] Error polling notification handle: {}",
+                                    e
+                                );
+                                true
+                            }
+                        }
+                    } else {
+                        false
+                    };
+
+                    if is_done {
+                        done_indices.push(i);
+                    }
+                }
+
+                // Remove completed entries in reverse so indices remain valid.
+                for &i in done_indices.iter().rev() {
+                    list.remove(i);
+                }
+
+                completed = actions;
+            }
+            // Lock is dropped here
+
+            // Phase 2: Execute focus actions without holding the lock
+            for (pane_id, terminal_app, should_focus) in &completed {
+                if !should_focus {
+                    continue;
+                }
+
+                // Skip focus actions if the user is already on the correct pane
+                if should_suppress_notification_internal(
+                    pane_id.as_deref(),
+                    terminal_app,
+                    &*runner,
+                    active_pid,
+                ) {
+                    tracing::info!(
+                        terminal = %terminal_app,
+                        pane = ?pane_id,
+                        "Click focus skipped — pane is already focused"
+                    );
+                    continue;
+                }
+
+                let click_start = std::time::Instant::now();
+                tracing::debug!(
+                    terminal = %terminal_app,
+                    pane = ?pane_id,
+                    "Click detected, activating"
+                );
+                if let Err(e) = activate_terminal(terminal_app, &*runner, active_pid) {
+                    eprintln!(
+                        "[claudewatch] Failed to activate terminal '{}': {}",
+                        terminal_app, e
+                    );
+                }
+                tracing::debug!(
+                    elapsed = ?click_start.elapsed(),
+                    "activate_terminal completed"
+                );
+                if let Some(pane_id) = pane_id {
+                    let t1 = std::time::Instant::now();
+                    if let Err(e) = focus_tmux_pane(pane_id, &*runner) {
+                        eprintln!(
+                            "[claudewatch] Failed to focus tmux pane '{}': {}",
+                            pane_id, e
+                        );
+                    }
+                    tracing::debug!(
+                        elapsed = ?t1.elapsed(),
+                        "focus_tmux_pane completed"
+                    );
+                }
+                tracing::debug!(
+                    elapsed = ?click_start.elapsed(),
+                    "Total click-to-focus completed"
+                );
+            }
+
+            // Adaptive sleep: shorter when actively polling, longer when idle
+            let sleep_ms = if had_pending { 100 } else { 500 };
+            std::thread::sleep(std::time::Duration::from_millis(sleep_ms));
+        }
+    }
+
+    fn navigate_to_pane(&self, app_name: &str, pane_id: &str) -> Result<(), std::io::Error> {
+        let active_pid = frontmost_pid();
+        activate_terminal(app_name, &*self.command_runner, active_pid)?;
+        focus_tmux_pane(pane_id, &*self.command_runner)
+    }
+
+    fn should_suppress_notification(
+        &self,
+        tmux_pane: Option<&str>,
+        terminal_app: &str,
+    ) -> bool {
+        let active_pid = frontmost_pid();
+        should_suppress_notification_internal(
+            tmux_pane,
+            terminal_app,
+            &*self.command_runner,
+            active_pid,
+        )
+    }
+}
+
+// ---------------------------------------------------------------------------
+// macOS-specific helper functions (extracted from tmux.rs and models.rs)
+// ---------------------------------------------------------------------------
+
+/// Activate (bring to foreground) a terminal application by name.
+/// Uses native macOS APIs (NSRunningApplication + AXUIElement) for instant
+/// keyboard focus. Falls back to `open -a` if the app isn't found via native API.
+fn activate_terminal(
+    app_name: &str,
+    runner: &dyn CommandRunner,
+    frontmost: Option<i32>,
+) -> Result<(), std::io::Error> {
+    validate_app_name(app_name)?;
+    if let Some(pid) = find_app_pid(app_name) {
+        let was_active = frontmost == Some(pid);
+
+        let t1 = std::time::Instant::now();
+        ax_raise_window(pid);
+        tracing::debug!("ax_raise_window took {:?}", t1.elapsed());
+
+        // open -a handles desktop/Space switching
+        if let Err(e) = runner.run("open", &["-a", app_name]) {
+            tracing::debug!("open -a {app_name} failed: {e}");
+        }
+
+        // Only click title bar if terminal was already active on this Space.
+        if was_active {
+            tracing::debug!("App was already active, clicking title bar for first-responder");
+            ax_click_titlebar(pid);
+        } else {
+            tracing::debug!("App was not active (likely Space switch), skipping title bar click");
+        }
+
+        return Ok(());
+    }
+    // Fallback: app may not be running yet, use open -a to launch it
+    runner.run("open", &["-a", app_name])
+}
+
+/// Find a running application by name and return its PID.
+fn find_app_pid(app_name: &str) -> Option<i32> {
+    use objc2_app_kit::NSWorkspace;
+    use objc2_foundation::NSArray;
+
+    let workspace = unsafe { NSWorkspace::sharedWorkspace() };
+    let apps = unsafe { workspace.runningApplications() };
+    let count = NSArray::count(&apps);
+
+    for i in 0..count {
+        let app = unsafe { apps.objectAtIndex(i) };
+        let localized = unsafe { app.localizedName() };
+        if let Some(name) = localized
+            && name.to_string() == app_name
+        {
+            return Some(unsafe { app.processIdentifier() });
+        }
+    }
+
+    None
+}
+
+/// Return the PID of the currently frontmost (active) application, or None.
+fn frontmost_pid() -> Option<i32> {
+    let workspace = unsafe { objc2_app_kit::NSWorkspace::sharedWorkspace() };
+    let app = unsafe { workspace.frontmostApplication() }?;
+    Some(unsafe { app.processIdentifier() })
+}
+
+/// Check if this process has Accessibility permissions, prompting the user if not.
+fn check_accessibility_permissions() {
+    use accessibility_sys::{AXIsProcessTrustedWithOptions, kAXTrustedCheckOptionPrompt};
+    use core_foundation::base::TCFType;
+    use core_foundation::boolean::CFBoolean;
+    use core_foundation::dictionary::CFDictionary;
+    use core_foundation::string::CFString;
+
+    unsafe {
+        let key = CFString::wrap_under_get_rule(kAXTrustedCheckOptionPrompt);
+        let value = CFBoolean::true_value();
+        let options = CFDictionary::from_CFType_pairs(&[(key.as_CFType(), value.as_CFType())]);
+        let trusted = AXIsProcessTrustedWithOptions(options.as_concrete_TypeRef());
+        if trusted {
+            tracing::debug!("Accessibility permissions: granted");
+        } else {
+            tracing::warn!(
+                "Accessibility permissions: NOT granted — click-to-focus will not work until granted in System Settings > Privacy & Security > Accessibility"
+            );
+        }
+    }
+}
+
+/// Determine whether a desktop notification should be suppressed because the user
+/// is already looking at the relevant pane/window.
+fn should_suppress_notification_internal(
+    tmux_pane: Option<&str>,
+    terminal_app: &str,
+    runner: &dyn CommandRunner,
+    frontmost: Option<i32>,
+) -> bool {
+    // Check if the terminal app is frontmost
+    let terminal_pid = match find_app_pid(terminal_app) {
+        Some(pid) => pid,
+        None => return false,
+    };
+    let is_frontmost = frontmost == Some(terminal_pid);
+    if !is_frontmost {
+        return false;
+    }
+
+    match tmux_pane {
+        Some(pane_id) => {
+            // Tmux session: pane must be fully focused AND terminal frontmost
+            is_pane_focused(pane_id, runner)
+        }
+        None => {
+            // Non-tmux session: terminal must be frontmost with exactly one window
+            ax_window_count(terminal_pid) == 1
+        }
+    }
+}
+
+/// Query the number of windows for an app by PID using the Accessibility API.
+fn ax_window_count(pid: i32) -> usize {
+    use accessibility_sys::{
+        AXIsProcessTrusted, AXUIElementCopyAttributeValue, AXUIElementCreateApplication,
+        kAXWindowsAttribute,
+    };
+    use core_foundation::array::CFArray;
+    use core_foundation::base::{CFType, TCFType};
+    use core_foundation::string::CFString;
+    use std::ptr;
+
+    unsafe {
+        if !AXIsProcessTrusted() {
+            return 0;
+        }
+
+        let app_ref = AXUIElementCreateApplication(pid);
+        if app_ref.is_null() {
+            return 0;
+        }
+
+        let attr = CFString::from_static_string(kAXWindowsAttribute);
+        let mut windows_ref: core_foundation::base::CFTypeRef = ptr::null();
+        let err = AXUIElementCopyAttributeValue(
+            app_ref,
+            attr.as_concrete_TypeRef(),
+            &mut windows_ref,
+        );
+
+        if err != 0 || windows_ref.is_null() {
+            core_foundation::base::CFRelease(app_ref as _);
+            return 0;
+        }
+
+        let windows: CFArray<CFType> = CFArray::wrap_under_create_rule(windows_ref as _);
+        let count = windows.len() as usize;
+        core_foundation::base::CFRelease(app_ref as _);
+        count
+    }
+}
+
+/// Returned by `ax_get_app_and_window` — caller must CFRelease both refs when done.
+struct AXAppWindow {
+    app_ref: accessibility_sys::AXUIElementRef,
+    window_ref: core_foundation::base::CFTypeRef,
+}
+
+impl Drop for AXAppWindow {
+    fn drop(&mut self) {
+        unsafe {
+            core_foundation::base::CFRelease(self.window_ref);
+            core_foundation::base::CFRelease(self.app_ref as _);
+        }
+    }
+}
+
+/// Get the AXUIElement for an app and its frontmost window.
+fn ax_get_app_and_window(pid: i32) -> Option<AXAppWindow> {
+    use accessibility_sys::{
+        AXIsProcessTrusted, AXUIElementCopyAttributeValue, AXUIElementCreateApplication,
+        kAXFocusedWindowAttribute, kAXWindowsAttribute,
+    };
+    use core_foundation::array::CFArray;
+    use core_foundation::base::{CFType, TCFType};
+    use core_foundation::string::CFString;
+    use std::ptr;
+
+    unsafe {
+        if !AXIsProcessTrusted() {
+            tracing::debug!("ax_get_app_and_window skipped: accessibility not trusted");
+            return None;
+        }
+
+        let app_ref = AXUIElementCreateApplication(pid);
+        if app_ref.is_null() {
+            tracing::debug!("AXUIElementCreateApplication returned null for pid {pid}");
+            return None;
+        }
+
+        // Try to get the focused window first
+        let attr = CFString::from_static_string(kAXFocusedWindowAttribute);
+        let mut window_ref: core_foundation::base::CFTypeRef = ptr::null();
+        let err =
+            AXUIElementCopyAttributeValue(app_ref, attr.as_concrete_TypeRef(), &mut window_ref);
+
+        if err != 0 || window_ref.is_null() {
+            tracing::debug!("AXFocusedWindow failed (err={err}), trying AXWindows fallback");
+            // Fallback: get all windows and use the first one
+            let attr = CFString::from_static_string(kAXWindowsAttribute);
+            let mut windows_ref: core_foundation::base::CFTypeRef = ptr::null();
+            let windows_err = AXUIElementCopyAttributeValue(
+                app_ref,
+                attr.as_concrete_TypeRef(),
+                &mut windows_ref,
+            );
+            if windows_err != 0 || windows_ref.is_null() {
+                tracing::debug!("AXWindows also failed (err={windows_err}), giving up");
+                core_foundation::base::CFRelease(app_ref as _);
+                return None;
+            }
+            let windows: CFArray<CFType> = CFArray::wrap_under_create_rule(windows_ref as _);
+            if windows.is_empty() {
+                tracing::debug!("AXWindows returned empty array");
+                core_foundation::base::CFRelease(app_ref as _);
+                return None;
+            }
+            window_ref = windows.get(0).unwrap().as_CFTypeRef();
+            // Retain since we'll use it after the array is dropped
+            core_foundation::base::CFRetain(window_ref);
+        }
+
+        Some(AXAppWindow {
+            app_ref,
+            window_ref,
+        })
+    }
+}
+
+/// Use the Accessibility API to raise the frontmost window of an app.
+fn ax_raise_window(pid: i32) {
+    use accessibility_sys::{
+        AXUIElementPerformAction, AXUIElementSetAttributeValue, kAXFrontmostAttribute,
+        kAXMainAttribute, kAXRaiseAction,
+    };
+    use core_foundation::base::TCFType;
+    use core_foundation::boolean::CFBoolean;
+    use core_foundation::string::CFString;
+
+    let aw = match ax_get_app_and_window(pid) {
+        Some(aw) => aw,
+        None => return,
+    };
+
+    unsafe {
+        // Force the application to be frontmost (keyboard focus)
+        let frontmost_attr = CFString::from_static_string(kAXFrontmostAttribute);
+        let frontmost_err = AXUIElementSetAttributeValue(
+            aw.app_ref,
+            frontmost_attr.as_concrete_TypeRef(),
+            CFBoolean::true_value().as_CFTypeRef(),
+        );
+        if frontmost_err != 0 {
+            tracing::debug!("AXSetFrontmost failed (err={frontmost_err})");
+        } else {
+            tracing::debug!("AXSetFrontmost succeeded");
+        }
+
+        // Perform kAXRaiseAction on the window (Z-order)
+        let action = CFString::from_static_string(kAXRaiseAction);
+        let raise_err =
+            AXUIElementPerformAction(aw.window_ref as _, action.as_concrete_TypeRef());
+        if raise_err != 0 {
+            tracing::debug!("AXRaise failed (err={raise_err})");
+        } else {
+            tracing::debug!("AXRaise succeeded");
+        }
+
+        // Set the window as the main window (key window for keyboard input)
+        let main_attr = CFString::from_static_string(kAXMainAttribute);
+        let main_err = AXUIElementSetAttributeValue(
+            aw.window_ref as _,
+            main_attr.as_concrete_TypeRef(),
+            CFBoolean::true_value().as_CFTypeRef(),
+        );
+        if main_err != 0 {
+            tracing::debug!("AXSetMain failed (err={main_err})");
+        } else {
+            tracing::debug!("AXSetMain succeeded");
+        }
+    }
+}
+
+/// Find the frontmost window of an app by PID and click its title bar.
+fn ax_click_titlebar(pid: i32) {
+    if let Some(aw) = ax_get_app_and_window(pid) {
+        click_window_titlebar(aw.window_ref as _);
+    }
+}
+
+/// Synthesize a mouse click on the title bar of a window to restore keyboard focus.
+fn click_window_titlebar(window_ref: accessibility_sys::AXUIElementRef) {
+    use accessibility_sys::{
+        kAXCloseButtonAttribute, kAXPositionAttribute, kAXSizeAttribute, kAXValueTypeCGPoint,
+        kAXValueTypeCGSize, AXUIElementCopyAttributeValue, AXValueGetValue,
+    };
+    use core_foundation::base::TCFType;
+    use core_foundation::string::CFString;
+    use std::ffi::c_void;
+    use std::ptr;
+
+    #[repr(C)]
+    #[derive(Debug, Clone, Copy)]
+    struct CGPoint {
+        x: f64,
+        y: f64,
+    }
+
+    #[repr(C)]
+    #[derive(Debug, Clone, Copy)]
+    struct CGSize {
+        width: f64,
+        height: f64,
+    }
+
+    #[link(name = "CoreGraphics", kind = "framework")]
+    unsafe extern "C" {
+        fn CGEventCreateMouseEvent(
+            source: *const c_void,
+            mouse_type: u32,
+            mouse_cursor_position: CGPoint,
+            mouse_button: u32,
+        ) -> core_foundation::base::CFTypeRef;
+        fn CGEventPost(tap: u32, event: core_foundation::base::CFTypeRef);
+        fn CGWarpMouseCursorPosition(new_cursor_position: CGPoint) -> i32;
+        fn CGEventCreate(source: *const c_void) -> core_foundation::base::CFTypeRef;
+        fn CGEventGetLocation(event: core_foundation::base::CFTypeRef) -> CGPoint;
+    }
+
+    const K_CG_EVENT_LEFT_MOUSE_DOWN: u32 = 1;
+    const K_CG_EVENT_LEFT_MOUSE_UP: u32 = 2;
+    const K_CG_MOUSE_BUTTON_LEFT: u32 = 0;
+    const K_CG_HID_EVENT_TAP: u32 = 0;
+    const FALLBACK_TITLE_BAR_CENTER_Y: f64 = 14.0;
+
+    /// Query the close button's position and size to find the title bar's vertical center.
+    unsafe fn title_bar_center_y(
+        window_ref: accessibility_sys::AXUIElementRef,
+    ) -> Option<f64> {
+        unsafe {
+            let close_attr = CFString::from_static_string(kAXCloseButtonAttribute);
+            let mut close_ref: core_foundation::base::CFTypeRef = ptr::null();
+            let close_err = AXUIElementCopyAttributeValue(
+                window_ref,
+                close_attr.as_concrete_TypeRef(),
+                &mut close_ref,
+            );
+            if close_err != 0 || close_ref.is_null() {
+                tracing::debug!("Failed to get close button element (err={close_err})");
+                return None;
+            }
+
+            let btn_ref = close_ref as accessibility_sys::AXUIElementRef;
+
+            // Get button position
+            let pos_attr = CFString::from_static_string(kAXPositionAttribute);
+            let mut pos_ref: core_foundation::base::CFTypeRef = ptr::null();
+            let pos_err = AXUIElementCopyAttributeValue(
+                btn_ref,
+                pos_attr.as_concrete_TypeRef(),
+                &mut pos_ref,
+            );
+
+            // Get button size
+            let size_attr = CFString::from_static_string(kAXSizeAttribute);
+            let mut size_ref: core_foundation::base::CFTypeRef = ptr::null();
+            let size_err = AXUIElementCopyAttributeValue(
+                btn_ref,
+                size_attr.as_concrete_TypeRef(),
+                &mut size_ref,
+            );
+
+            core_foundation::base::CFRelease(close_ref);
+
+            if pos_err != 0 || pos_ref.is_null() || size_err != 0 || size_ref.is_null() {
+                if !pos_ref.is_null() {
+                    core_foundation::base::CFRelease(pos_ref);
+                }
+                if !size_ref.is_null() {
+                    core_foundation::base::CFRelease(size_ref);
+                }
+                tracing::debug!(
+                    "Failed to get close button geometry (pos_err={pos_err}, size_err={size_err})"
+                );
+                return None;
+            }
+
+            let mut btn_pos = CGPoint { x: 0.0, y: 0.0 };
+            let mut btn_size = CGSize {
+                width: 0.0,
+                height: 0.0,
+            };
+            let pos_ok = AXValueGetValue(
+                pos_ref as _,
+                kAXValueTypeCGPoint,
+                &mut btn_pos as *mut _ as *mut c_void,
+            );
+            let size_ok = AXValueGetValue(
+                size_ref as _,
+                kAXValueTypeCGSize,
+                &mut btn_size as *mut _ as *mut c_void,
+            );
+            core_foundation::base::CFRelease(pos_ref);
+            core_foundation::base::CFRelease(size_ref);
+
+            if !pos_ok || !size_ok {
+                tracing::debug!("AXValueGetValue failed for close button geometry");
+                return None;
+            }
+
+            let center_y = btn_pos.y + btn_size.height / 2.0;
+            tracing::debug!(
+                "Close button at ({}, {}), size ({}, {}) → title bar center Y = {}",
+                btn_pos.x,
+                btn_pos.y,
+                btn_size.width,
+                btn_size.height,
+                center_y
+            );
+            Some(center_y)
+        }
+    }
+
+    unsafe {
+        // Save current mouse position so we can restore it after the synthetic click
+        let saved_pos = {
+            let event = CGEventCreate(ptr::null());
+            if event.is_null() {
+                tracing::debug!("CGEventCreate returned null, cannot save mouse position");
+                return;
+            }
+            let pos = CGEventGetLocation(event);
+            core_foundation::base::CFRelease(event);
+            pos
+        };
+        tracing::debug!(
+            "Saved mouse position: ({}, {})",
+            saved_pos.x,
+            saved_pos.y
+        );
+
+        // Get window size (needed for horizontal center)
+        let size_attr = CFString::from_static_string(kAXSizeAttribute);
+        let mut size_ref: core_foundation::base::CFTypeRef = ptr::null();
+        let size_err = AXUIElementCopyAttributeValue(
+            window_ref,
+            size_attr.as_concrete_TypeRef(),
+            &mut size_ref,
+        );
+        if size_err != 0 || size_ref.is_null() {
+            tracing::debug!("Failed to get window size (err={size_err})");
+            return;
+        }
+
+        let mut size = CGSize {
+            width: 0.0,
+            height: 0.0,
+        };
+        if !AXValueGetValue(
+            size_ref as _,
+            kAXValueTypeCGSize,
+            &mut size as *mut _ as *mut c_void,
+        ) {
+            tracing::debug!("AXValueGetValue failed for size");
+            core_foundation::base::CFRelease(size_ref);
+            return;
+        }
+        core_foundation::base::CFRelease(size_ref);
+
+        // Get window position
+        let pos_attr = CFString::from_static_string(kAXPositionAttribute);
+        let mut pos_ref: core_foundation::base::CFTypeRef = ptr::null();
+        let pos_err = AXUIElementCopyAttributeValue(
+            window_ref,
+            pos_attr.as_concrete_TypeRef(),
+            &mut pos_ref,
+        );
+        if pos_err != 0 || pos_ref.is_null() {
+            tracing::debug!("Failed to get window position (err={pos_err})");
+            return;
+        }
+
+        let mut position = CGPoint { x: 0.0, y: 0.0 };
+        if !AXValueGetValue(
+            pos_ref as _,
+            kAXValueTypeCGPoint,
+            &mut position as *mut _ as *mut c_void,
+        ) {
+            tracing::debug!("AXValueGetValue failed for position");
+            core_foundation::base::CFRelease(pos_ref);
+            return;
+        }
+        core_foundation::base::CFRelease(pos_ref);
+
+        // Determine the title bar click Y: use close button if available, else fallback
+        let click_y = title_bar_center_y(window_ref)
+            .unwrap_or(position.y + FALLBACK_TITLE_BAR_CENTER_Y);
+
+        let click_point = CGPoint {
+            x: position.x + size.width / 2.0,
+            y: click_y,
+        };
+        tracing::debug!(
+            "Synthesizing click at ({}, {}) on title bar",
+            click_point.x,
+            click_point.y
+        );
+
+        let mouse_down = CGEventCreateMouseEvent(
+            ptr::null(),
+            K_CG_EVENT_LEFT_MOUSE_DOWN,
+            click_point,
+            K_CG_MOUSE_BUTTON_LEFT,
+        );
+        if !mouse_down.is_null() {
+            CGEventPost(K_CG_HID_EVENT_TAP, mouse_down);
+            core_foundation::base::CFRelease(mouse_down);
+        }
+
+        let mouse_up = CGEventCreateMouseEvent(
+            ptr::null(),
+            K_CG_EVENT_LEFT_MOUSE_UP,
+            click_point,
+            K_CG_MOUSE_BUTTON_LEFT,
+        );
+        if !mouse_up.is_null() {
+            CGEventPost(K_CG_HID_EVENT_TAP, mouse_up);
+            core_foundation::base::CFRelease(mouse_up);
+        }
+
+        // Restore the original mouse cursor position
+        let warp_err = CGWarpMouseCursorPosition(saved_pos);
+        if warp_err != 0 {
+            tracing::debug!("CGWarpMouseCursorPosition failed (err={warp_err})");
+        } else {
+            tracing::debug!(
+                "Restored mouse position to ({}, {})",
+                saved_pos.x,
+                saved_pos.y
+            );
+        }
+
+        tracing::debug!("Title bar click posted");
+    }
+}

@@ -1,4 +1,4 @@
-use claudewatch::models::{NoopNotifier, Session, State, StateEvent};
+use claudewatch::models::{Session, State, StateEvent};
 use claudewatch::state_poller;
 use std::io::Write;
 use std::sync::{Arc, Mutex};
@@ -24,7 +24,7 @@ fn make_session(id: &str, transcript_path: Option<&str>, current_state: Option<&
 
 /// Helper: build State pre-loaded with sessions.
 fn state_with_sessions(sessions: Vec<Session>) -> State {
-    let mut state = State::with_notifier(NoopNotifier);
+    let mut state = State::with_platform(claudewatch::platform::NoopPlatform);
     for s in sessions {
         state.sessions.insert(s.session_id.clone(), s);
     }
