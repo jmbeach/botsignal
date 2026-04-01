@@ -1,0 +1,57 @@
+tests/platform_notify_route_tests.rs
+  fbf651010890a4f2 70
+src/platform/mod.rs
+  fbf651010890a4f2 11,41
+tests/platform_navigate_route_tests.rs
+  fbf651010890a4f2 60
+tests/notify_dedup_isolation_tests.rs
+  fbf651010890a4f2 37
+tests/click_focus_tests.rs
+  fbf651010890a4f2 246
+tests/sound_settings_tests.rs
+  fbf651010890a4f2 1-208
+src/settings.rs
+  fbf651010890a4f2 3,42-47,61-62,232-259
+src/platform/linux.rs
+  fbf651010890a4f2 302,336-346,416,445
+src/routes.rs
+  fbf651010890a4f2 144-149,166
+tests/notify_dedup_tests.rs
+  fbf651010890a4f2 38
+tests/settings_tests.rs
+  fbf651010890a4f2 170
+src/platform/macos.rs
+  fbf651010890a4f2 66,94-98
+tests/suppress_notify_integration_tests.rs
+  fbf651010890a4f2 36
+tests/platform_trait_tests.rs
+  fbf651010890a4f2 51,65
+tests/platform_sound_tests.rs
+  fbf651010890a4f2 1-243
+tests/sound_resolution_tests.rs
+  fbf651010890a4f2 1-370
+tests/notify_sound_tests.rs
+  fbf651010890a4f2 1-341
+tests/suppress_notification_tests.rs
+  fbf651010890a4f2 35
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.1.23",
+  "base_commit_sha": "c377643496d71e6c460a2ced4cd860e1e0e694a3",
+  "prompts": {
+    "fbf651010890a4f2": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "91388b84-7927-489e-b135-c6b897615441",
+        "model": "claude-opus-4-6"
+      },
+      "human_author": "Jared Beach <jared.beach.5@gmail.com>",
+      "messages": [],
+      "total_additions": 1276,
+      "total_deletions": 39,
+      "accepted_lines": 1238,
+      "overriden_lines": 0
+    }
+  }
+}
