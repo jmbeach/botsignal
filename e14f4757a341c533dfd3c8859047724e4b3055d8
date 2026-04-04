@@ -1,0 +1,43 @@
+tests/suppress_notify_integration_tests.rs
+  202b201aedf117ce 50-53
+src/reaper.rs
+  202b201aedf117ce 11,80-87
+src/platform/linux.rs
+  202b201aedf117ce 528-532
+tests/click_focus_tests.rs
+  202b201aedf117ce 265-268
+tests/platform_navigate_route_tests.rs
+  202b201aedf117ce 88-91
+tests/process_discovery_tests.rs
+  202b201aedf117ce 4,7,219,250-358
+tests/platform_trait_tests.rs
+  202b201aedf117ce 130-161
+src/platform/mod.rs
+  202b201aedf117ce 19,57-60
+src/platform/macos.rs
+  202b201aedf117ce 273-286
+tests/notify_dedup_tests.rs
+  202b201aedf117ce 52-55
+tests/notify_dedup_isolation_tests.rs
+  202b201aedf117ce 51-54
+tests/reaper_tests.rs
+  202b201aedf117ce 32,228-289
+tests/suppress_notification_tests.rs
+  202b201aedf117ce 41-44
+tests/platform_notify_route_tests.rs
+  202b201aedf117ce 100-103
+src/process_discovery.rs
+  202b201aedf117ce 2,41,142,152,155-158,161,166,172-173,219-227,229,234,322,331
+tests/process_discovery_dedup_tests.rs
+  202b201aedf117ce 155,161,205,211,242,263,269,275
+tests/terminal_precedence_tests.rs
+  202b201aedf117ce 171
+tests/settings_tests.rs
+  202b201aedf117ce 190-193
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.1.23",
+  "base_commit_sha": "e14f4757a341c533dfd3c8859047724e4b3055d8",
+  "prompts": {}
+}
