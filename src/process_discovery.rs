@@ -1,4 +1,5 @@
 use crate::models::Session;
+use crate::platform::Platform;
 use std::collections::{HashMap, HashSet};
 use std::fs::{self, File};
 use std::io::BufRead;
@@ -37,7 +38,7 @@ pub struct CandidateSession {
 pub struct ProcessInfo {
     pub pid: u32,
     pub parent_pid: Option<u32>,
-    pub cwd: String,
+    pub cwd: Option<String>,
     pub start_time: SystemTime,
 }
 
@@ -138,35 +139,38 @@ fn is_claude_process(p: &sysinfo::Process) -> bool {
     p.name().to_string_lossy() == "claude"
 }
 
-pub fn enumerate_claude_processes() -> Vec<ProcessInfo> {
+pub fn enumerate_claude_processes(platform: &dyn Platform) -> Vec<ProcessInfo> {
     let sys = System::new_with_specifics(
         RefreshKind::nothing().with_processes(
             ProcessRefreshKind::nothing()
-                .with_cwd(UpdateKind::Always)
                 .with_exe(UpdateKind::Always),
         ),
     );
     sys.processes()
         .values()
         .filter(|p| is_claude_process(p))
-        .filter_map(|p| {
+        .map(|p| {
             let pid = p.pid().as_u32();
             let parent_pid = p.parent().map(|ppid| ppid.as_u32());
-            let cwd = p.cwd()?.to_string_lossy().to_string();
+            let cwd = platform.resolve_process_cwd(pid);
+            if cwd.is_none() {
+                tracing::warn!(pid = pid, "Could not resolve CWD for claude process");
+            }
             let start_time =
                 SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(p.start_time());
-            Some(ProcessInfo {
+            ProcessInfo {
                 pid,
                 parent_pid,
                 cwd,
                 start_time,
-            })
+            }
         })
         .collect()
 }
 
 pub fn discover_sessions() -> Vec<Session> {
-    let claude_processes = enumerate_claude_processes();
+    let platform = crate::platform::DefaultPlatform::new(crate::tmux::RealCommandRunner);
+    let claude_processes = enumerate_claude_processes(&platform);
     let pane_pid_map = crate::tmux::build_pane_pid_map();
     discover_sessions_with_processes(claude_processes, &pane_pid_map)
 }
@@ -212,13 +216,22 @@ pub fn discover_sessions_with_processes(
     for proc in &claude_processes {
         let mut candidates = Vec::new();
 
+        let proc_cwd = match &proc.cwd {
+            Some(cwd) => cwd,
+            None => {
+                // Process has no CWD — can't match any session path
+                candidate_sessions_per_process.push(candidates);
+                continue;
+            }
+        };
+
         // Direct path matching
-        let matched_projects = match_process_to_sessions(&proc.cwd, &project_paths);
+        let matched_projects = match_process_to_sessions(proc_cwd, &project_paths);
 
         if matched_projects.is_empty() {
             // Encoded path fallback
             for dir_name in &dir_names {
-                if match_encoded_path(&proc.cwd, dir_name) {
+                if match_encoded_path(proc_cwd, dir_name) {
                     let entries_for_dir: Vec<&SessionFileEntry> = session_entries
                         .iter()
                         .filter(|e| {
@@ -306,7 +319,7 @@ pub fn discover_sessions_with_processes(
                 Some(dt.to_rfc3339())
             });
 
-            let branch = resolve_git_branch(&proc.cwd);
+            let branch = proc.cwd.as_deref().and_then(resolve_git_branch);
             let (tmux_session_name, tmux_window_name) = tmux_pane
                 .as_deref()
                 .and_then(crate::tmux::resolve_tmux_context)
@@ -315,7 +328,7 @@ pub fn discover_sessions_with_processes(
 
             Some(Session {
                 session_id,
-                cwd: Some(proc.cwd.clone()),
+                cwd: proc.cwd.clone(),
                 transcript_path,
                 tmux_pane,
                 permission_mode,

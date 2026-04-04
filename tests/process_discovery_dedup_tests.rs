@@ -152,13 +152,13 @@ fn deduplicate_newer_process_claims_shared_session() {
     let older_process = ProcessInfo {
         pid: 100,
         parent_pid: None,
-        cwd: "/home/user/project".into(),
+        cwd: Some("/home/user/project".to_string()),
         start_time: now - Duration::from_secs(60),
     };
     let newer_process = ProcessInfo {
         pid: 200,
         parent_pid: None,
-        cwd: "/home/user/project".into(),
+        cwd: Some("/home/user/project".to_string()),
         start_time: now - Duration::from_secs(5),
     };
 
@@ -202,13 +202,13 @@ fn deduplicate_distinct_sessions_one_to_one() {
     let proc_a = ProcessInfo {
         pid: 10,
         parent_pid: None,
-        cwd: "/project-a".into(),
+        cwd: Some("/project-a".to_string()),
         start_time: now - Duration::from_secs(30),
     };
     let proc_b = ProcessInfo {
         pid: 20,
         parent_pid: None,
-        cwd: "/project-b".into(),
+        cwd: Some("/project-b".to_string()),
         start_time: now - Duration::from_secs(15),
     };
 
@@ -239,7 +239,7 @@ fn deduplicate_no_sessions_yields_no_matches() {
     let proc = ProcessInfo {
         pid: 42,
         parent_pid: None,
-        cwd: "/lonely".into(),
+        cwd: Some("/lonely".to_string()),
         start_time: now - Duration::from_secs(10),
     };
 
@@ -260,19 +260,19 @@ fn deduplicate_session_not_reused_across_processes() {
     let p1 = ProcessInfo {
         pid: 1,
         parent_pid: None,
-        cwd: "/shared".into(),
+        cwd: Some("/shared".to_string()),
         start_time: now - Duration::from_secs(100),
     };
     let p2 = ProcessInfo {
         pid: 2,
         parent_pid: None,
-        cwd: "/shared".into(),
+        cwd: Some("/shared".to_string()),
         start_time: now - Duration::from_secs(50),
     };
     let p3 = ProcessInfo {
         pid: 3,
         parent_pid: None,
-        cwd: "/shared".into(),
+        cwd: Some("/shared".to_string()),
         start_time: now - Duration::from_secs(5),
     };
 

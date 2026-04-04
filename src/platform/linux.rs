@@ -525,4 +525,9 @@ impl Platform for LinuxPlatform {
             }
         }
     }
+
+    fn resolve_process_cwd(&self, pid: u32) -> Option<String> {
+        let link = std::fs::read_link(format!("/proc/{}/cwd", pid)).ok()?;
+        Some(link.to_string_lossy().to_string())
+    }
 }

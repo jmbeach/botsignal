@@ -97,6 +97,10 @@ impl Platform for MockPlatform {
         });
         self.suppress_result
     }
+
+    fn resolve_process_cwd(&self, _pid: u32) -> Option<String> {
+        None
+    }
 }
 
 // ---------------------------------------------------------------------------

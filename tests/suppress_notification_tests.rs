@@ -38,6 +38,10 @@ impl Platform for SuppressingPlatform {
     fn should_suppress_notification(&self, _tmux_pane: Option<&str>, _terminal_app: &str) -> bool {
         true
     }
+
+    fn resolve_process_cwd(&self, _pid: u32) -> Option<String> {
+        None
+    }
 }
 
 #[test]

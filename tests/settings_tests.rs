@@ -187,6 +187,10 @@ impl Platform for RecordingPlatform {
     fn should_suppress_notification(&self, _tmux_pane: Option<&str>, _terminal_app: &str) -> bool {
         false
     }
+
+    fn resolve_process_cwd(&self, _pid: u32) -> Option<String> {
+        None
+    }
 }
 
 async fn start_recording_server() -> (String, Arc<Mutex<Vec<RecordedCall>>>) {

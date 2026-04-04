@@ -16,6 +16,7 @@ pub trait Platform: Send + Sync + 'static {
         tmux_pane: Option<&str>,
         terminal_app: &str,
     ) -> bool;
+    fn resolve_process_cwd(&self, pid: u32) -> Option<String>;
 }
 
 pub struct NoopPlatform;
@@ -52,6 +53,10 @@ impl Platform for NoopPlatform {
         _terminal_app: &str,
     ) -> bool {
         false
+    }
+
+    fn resolve_process_cwd(&self, _pid: u32) -> Option<String> {
+        None
     }
 }
 

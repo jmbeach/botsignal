@@ -8,7 +8,7 @@ pub fn check_session_liveness(
     sessions: &HashMap<String, Session>,
     processes: &[ProcessInfo],
 ) -> HashSet<String> {
-    let process_cwds: HashSet<&str> = processes.iter().map(|p| p.cwd.as_str()).collect();
+    let process_cwds: HashSet<&str> = processes.iter().filter_map(|p| p.cwd.as_deref()).collect();
 
     sessions
         .iter()
@@ -77,7 +77,14 @@ pub fn spawn_reaper(state: AppState) {
     tokio::spawn(async move {
         loop {
             tokio::time::sleep(std::time::Duration::from_secs(30)).await;
-            let processes = enumerate_claude_processes();
+            let platform = {
+                let guard = state.lock().unwrap_or_else(|e| {
+                    eprintln!("[botsignal] Recovered poisoned mutex in spawn_reaper");
+                    e.into_inner()
+                });
+                guard.platform.clone()
+            };
+            let processes = enumerate_claude_processes(&*platform);
             run_sweep_shared(&state, &processes);
         }
     });

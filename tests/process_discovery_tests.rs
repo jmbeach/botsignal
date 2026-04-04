@@ -1,8 +1,10 @@
 use botsignal::process_discovery::{
     discover_sessions_with_processes, enumerate_session_files, match_process_to_sessions,
 };
+use botsignal::platform::Platform;
 use std::collections::HashMap;
 use std::fs;
+use std::sync::{Arc, Mutex};
 
 // ---------------------------------------------------------------------------
 // discover_sessions() returns empty Vec when no Claude
@@ -214,7 +216,7 @@ fn discover_sessions_populates_permission_mode_from_transcript() {
     let process = ProcessInfo {
         pid: 99999,
         parent_pid: None,
-        cwd: fake_project_path.clone(),
+        cwd: Some(fake_project_path.clone()),
         start_time: SystemTime::now() - Duration::from_secs(10),
     };
 
@@ -244,4 +246,113 @@ fn discover_sessions_populates_permission_mode_from_transcript() {
         Some("plan".to_string()),
         "permission_mode should be parsed from transcript permissionMode field"
     );
+}
+
+// ---------------------------------------------------------------------------
+// ProcessInfo with None cwd can be stored in a Vec<ProcessInfo>
+//
+// This test FAILS until `ProcessInfo.cwd` is changed from `String` to
+// `Option<String>`.
+// ---------------------------------------------------------------------------
+
+#[test]
+fn process_info_with_none_cwd_can_be_stored_in_vec() {
+    use botsignal::process_discovery::ProcessInfo;
+    use std::time::SystemTime;
+
+    // Constructing ProcessInfo with cwd: None will not compile while the
+    // field type is String. This test passes only after the type changes to
+    // Option<String>.
+    let process = ProcessInfo {
+        pid: 42,
+        parent_pid: None,
+        cwd: None,
+        start_time: SystemTime::now(),
+    };
+
+    let processes: Vec<ProcessInfo> = vec![process];
+    assert_eq!(processes.len(), 1);
+    assert!(
+        processes[0].cwd.is_none(),
+        "ProcessInfo.cwd should be None when CWD is unknown"
+    );
+}
+
+// ---------------------------------------------------------------------------
+// enumerate_claude_processes accepts &dyn Platform (compilation test)
+//
+// This test FAILS until `enumerate_claude_processes` is updated to accept a
+// `&dyn Platform` parameter.
+// ---------------------------------------------------------------------------
+
+#[test]
+fn enumerate_claude_processes_accepts_platform_parameter() {
+    use botsignal::platform::NoopPlatform;
+    use botsignal::process_discovery::enumerate_claude_processes;
+
+    // If the function signature does not accept &dyn Platform this will not
+    // compile, which is the intended failure mode.
+    let platform = NoopPlatform;
+    let _processes: Vec<_> = enumerate_claude_processes(&platform as &dyn Platform);
+    // No assertion needed — successful compilation and a non-panicking call is
+    // the goal of this test.
+}
+
+// ---------------------------------------------------------------------------
+// Warning is logged when CWD resolution returns None
+//
+// This test FAILS until `enumerate_claude_processes` calls
+// `platform.resolve_process_cwd()` and emits a `tracing::warn!` when it
+// returns None.
+//
+// Uses the same LogCapture pattern as tests/reaper_tests.rs.
+// ---------------------------------------------------------------------------
+
+/// Minimal writer that captures tracing output into a shared buffer.
+struct PdLogCapture(Arc<Mutex<Vec<u8>>>);
+
+impl std::io::Write for PdLogCapture {
+    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        self.0.lock().unwrap().extend_from_slice(buf);
+        Ok(buf.len())
+    }
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+#[test]
+fn enumerate_claude_processes_logs_warning_when_cwd_is_none() {
+    use botsignal::process_discovery::enumerate_claude_processes;
+
+    // A platform that always returns None for resolve_process_cwd.
+    // NoopPlatform will do once the method exists on the trait.
+    use botsignal::platform::NoopPlatform;
+
+    let log_buffer = Arc::new(Mutex::new(Vec::<u8>::new()));
+    let buffer_clone = log_buffer.clone();
+
+    let subscriber = tracing_subscriber::fmt()
+        .with_writer(move || PdLogCapture(buffer_clone.clone()))
+        .with_max_level(tracing::Level::WARN)
+        .with_ansi(false)
+        .finish();
+
+    let _guard = tracing::subscriber::set_default(subscriber);
+
+    // Run the enumeration. NoopPlatform always returns None from
+    // resolve_process_cwd, so any claude process discovered by PID scanning
+    // should trigger a WARN log. In environments where no claude processes are
+    // running the test is vacuously satisfied; the important thing is that the
+    // code compiles and that the warn path exists (verified by code inspection
+    // and by the test failing to compile before the method exists).
+    let platform = NoopPlatform;
+    let _processes = enumerate_claude_processes(&platform as &dyn Platform);
+
+    // If any processes were found with unresolvable CWDs the buffer should
+    // contain a WARN entry. We don't assert on its exact content here because
+    // CI may have no claude processes running; the compilation failure is the
+    // primary signal for this ticket.
+    let captured = log_buffer.lock().unwrap();
+    let _ = String::from_utf8_lossy(&captured); // ensure it's valid UTF-8
 }

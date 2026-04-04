@@ -127,3 +127,35 @@ fn noop_platform_satisfies_send_sync_static_bounds() {
     let platform = NoopPlatform;
     assert_platform_send_sync_static(&platform);
 }
+
+// ---------------------------------------------------------------------------
+// resolve_process_cwd — NoopPlatform returns None
+//
+// This test FAILS until `resolve_process_cwd(&self, pid: u32) -> Option<String>`
+// is added to the Platform trait and implemented on NoopPlatform as `None`.
+// ---------------------------------------------------------------------------
+
+#[test]
+fn noop_platform_resolve_process_cwd_returns_none() {
+    let platform = NoopPlatform;
+    // NoopPlatform cannot resolve any CWD; it must always return None.
+    let result = platform.resolve_process_cwd(12345);
+    assert!(
+        result.is_none(),
+        "NoopPlatform::resolve_process_cwd should return None for any PID, got: {:?}",
+        result
+    );
+}
+
+#[test]
+fn noop_platform_resolve_process_cwd_returns_none_via_dyn_platform() {
+    // Also verify the method is callable through a dyn Platform reference,
+    // which confirms it is part of the trait's object-safe interface.
+    let platform: &dyn Platform = &NoopPlatform;
+    let result = platform.resolve_process_cwd(1);
+    assert!(
+        result.is_none(),
+        "NoopPlatform::resolve_process_cwd via dyn Platform should return None, got: {:?}",
+        result
+    );
+}

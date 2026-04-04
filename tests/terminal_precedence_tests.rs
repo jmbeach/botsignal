@@ -168,7 +168,7 @@ fn discover_sessions_sets_terminal_app_for_non_tmux_sessions() {
     let processes = vec![ProcessInfo {
         pid: 99999,
         parent_pid: None,
-        cwd: tmp.to_string_lossy().to_string(),
+        cwd: Some(tmp.to_string_lossy().to_string()),
         start_time: SystemTime::now(),
     }];
 

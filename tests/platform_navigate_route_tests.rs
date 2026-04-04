@@ -85,6 +85,10 @@ impl Platform for MockPlatform {
         log.suppress_calls += 1;
         false
     }
+
+    fn resolve_process_cwd(&self, _pid: u32) -> Option<String> {
+        None
+    }
 }
 
 // ---------------------------------------------------------------------------

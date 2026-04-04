@@ -291,6 +291,20 @@ impl Platform for MacPlatform {
             window_count,
         )
     }
+
+    fn resolve_process_cwd(&self, pid: u32) -> Option<String> {
+        use sysinfo::{ProcessRefreshKind, RefreshKind, System, UpdateKind};
+
+        let sys = System::new_with_specifics(
+            RefreshKind::nothing().with_processes(
+                ProcessRefreshKind::nothing().with_cwd(UpdateKind::Always),
+            ),
+        );
+        let sysinfo_pid = sysinfo::Pid::from_u32(pid);
+        let process = sys.process(sysinfo_pid)?;
+        let cwd = process.cwd()?;
+        Some(cwd.to_string_lossy().to_string())
+    }
 }
 
 // ---------------------------------------------------------------------------

@@ -47,6 +47,10 @@ impl Platform for SuppressingMockPlatform {
     fn should_suppress_notification(&self, _tmux_pane: Option<&str>, _terminal_app: &str) -> bool {
         true // always suppress
     }
+
+    fn resolve_process_cwd(&self, _pid: u32) -> Option<String> {
+        None
+    }
 }
 
 // ---------------------------------------------------------------------------

@@ -29,7 +29,7 @@ fn make_process(pid: u32, cwd: &str) -> ProcessInfo {
     ProcessInfo {
         pid,
         parent_pid: None,
-        cwd: cwd.to_string(),
+        cwd: Some(cwd.to_string()),
         start_time: SystemTime::now(),
     }
 }
@@ -224,4 +224,66 @@ impl std::io::Write for LogCapture {
     fn flush(&mut self) -> std::io::Result<()> {
         Ok(())
     }
+}
+
+// ---------------------------------------------------------------------------
+// Helper for tests that require ProcessInfo.cwd to be Option<String>.
+// This will FAIL TO COMPILE until ProcessInfo.cwd is changed to Option<String>.
+// ---------------------------------------------------------------------------
+fn make_process_optional_cwd(pid: u32, cwd: Option<&str>) -> ProcessInfo {
+    ProcessInfo {
+        pid,
+        parent_pid: None,
+        cwd: cwd.map(|s| s.to_string()),
+        start_time: SystemTime::now(),
+    }
+}
+
+// ---------------------------------------------------------------------------
+// check_session_liveness handles processes with None CWD
+// A process with cwd: None should NOT match any session's CWD, so the session
+// should be detected as stale.
+// This test FAILS until ProcessInfo.cwd is changed from String to Option<String>.
+// ---------------------------------------------------------------------------
+#[test]
+fn check_session_liveness_none_cwd_process_does_not_match_session() {
+    let sessions: HashMap<String, Session> = [make_session("sess-1", "/foo")]
+        .into_iter()
+        .map(|s| (s.session_id.clone(), s))
+        .collect();
+
+    // The only running process has an unknown CWD (None). It must not match
+    // session "sess-1" whose CWD is "/foo", so the session should be stale.
+    let processes = vec![make_process_optional_cwd(42, None)];
+
+    let stale_ids = check_session_liveness(&sessions, &processes);
+
+    assert!(
+        stale_ids.contains(&"sess-1".to_string()),
+        "Session with cwd '/foo' should be stale when the only process has cwd: None"
+    );
+}
+
+// ---------------------------------------------------------------------------
+// check_session_liveness with Some CWD matching session
+// A process with cwd: Some("/foo") should match a session with cwd "/foo",
+// so the session must NOT be detected as stale.
+// This test FAILS until ProcessInfo.cwd is changed from String to Option<String>.
+// ---------------------------------------------------------------------------
+#[test]
+fn check_session_liveness_some_cwd_matching_session_is_not_stale() {
+    let sessions: HashMap<String, Session> = [make_session("sess-1", "/foo")]
+        .into_iter()
+        .map(|s| (s.session_id.clone(), s))
+        .collect();
+
+    // The running process has cwd: Some("/foo") which matches the session.
+    let processes = vec![make_process_optional_cwd(42, Some("/foo"))];
+
+    let stale_ids = check_session_liveness(&sessions, &processes);
+
+    assert!(
+        !stale_ids.contains(&"sess-1".to_string()),
+        "Session with cwd '/foo' should NOT be stale when a process has cwd: Some(\"/foo\")"
+    );
 }
