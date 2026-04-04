@@ -1,0 +1,31 @@
+openspec/changes/fix-cross-platform-process-info/design.md
+  2d7333c937906d91 1-54
+openspec/changes/fix-cross-platform-process-info/specs/stale-session-cleanup/spec.md
+  2d7333c937906d91 1-16
+openspec/changes/fix-cross-platform-process-info/specs/cross-platform-process-cwd/spec.md
+  2d7333c937906d91 1-36
+openspec/changes/fix-cross-platform-process-info/tasks.md
+  2d7333c937906d91 1-25
+openspec/changes/fix-cross-platform-process-info/proposal.md
+  2d7333c937906d91 1-27
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.1.23",
+  "base_commit_sha": "afaa44ead2552600e8b8a8ce3be2faf53748fd44",
+  "prompts": {
+    "2d7333c937906d91": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "48910fc9-bc6e-4d47-ac78-ddc298afd249",
+        "model": "claude-opus-4-6"
+      },
+      "human_author": "Jared Beach <jared.beach.5@gmail.com>",
+      "messages": [],
+      "total_additions": 246,
+      "total_deletions": 88,
+      "accepted_lines": 158,
+      "overriden_lines": 0
+    }
+  }
+}
