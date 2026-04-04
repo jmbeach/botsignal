@@ -196,11 +196,20 @@ impl Platform for MacPlatform {
                 }
 
                 // Skip focus actions if the user is already on the correct pane
+                let terminal_pid = match find_app_pid(terminal_app) {
+                    Some(pid) => pid,
+                    None => continue,
+                };
+                let on_current_space = has_window_on_current_space(terminal_pid);
+                let window_count = ax_window_count(terminal_pid);
                 if should_suppress_notification_internal(
                     pane_id.as_deref(),
                     terminal_app,
                     &*runner,
                     active_pid,
+                    terminal_pid,
+                    on_current_space,
+                    window_count,
                 ) {
                     tracing::info!(
                         terminal = %terminal_app,
@@ -263,11 +272,23 @@ impl Platform for MacPlatform {
         terminal_app: &str,
     ) -> bool {
         let active_pid = frontmost_pid();
+        let terminal_pid = match find_app_pid(terminal_app) {
+            Some(pid) => pid,
+            None => {
+                tracing::debug!(terminal_app, "suppression check: terminal app not found");
+                return false;
+            }
+        };
+        let on_current_space = has_window_on_current_space(terminal_pid);
+        let window_count = ax_window_count(terminal_pid);
         should_suppress_notification_internal(
             tmux_pane,
             terminal_app,
             &*self.command_runner,
             active_pid,
+            terminal_pid,
+            on_current_space,
+            window_count,
         )
     }
 }
@@ -363,34 +384,121 @@ fn check_accessibility_permissions() {
     }
 }
 
+/// Check whether the given app has at least one window visible on the current Space.
+///
+/// Uses `CGWindowListCopyWindowInfo` with `kCGWindowListOptionOnScreenOnly` to get
+/// only windows visible on the current Space, then checks if any belong to the given PID.
+///
+/// Returns `true` if at least one window is on the current Space, `false` otherwise.
+/// Fails open (returns `true`) if the API call fails.
+fn has_window_on_current_space(pid: i32) -> bool {
+    use core_foundation::base::TCFType;
+    use core_foundation::number::CFNumber;
+    use core_foundation::string::CFString;
+    use std::ffi::c_void;
+
+    type CFArrayRef = *const c_void;
+    type CFDictionaryRef = *const c_void;
+
+    #[link(name = "CoreGraphics", kind = "framework")]
+    unsafe extern "C" {
+        fn CGWindowListCopyWindowInfo(option: u32, relativeToWindow: u32) -> CFArrayRef;
+    }
+
+    #[link(name = "CoreFoundation", kind = "framework")]
+    unsafe extern "C" {
+        fn CFArrayGetCount(theArray: CFArrayRef) -> isize;
+        fn CFArrayGetValueAtIndex(theArray: CFArrayRef, idx: isize) -> *const c_void;
+        fn CFDictionaryGetValue(
+            theDict: CFDictionaryRef,
+            key: *const c_void,
+        ) -> *const c_void;
+    }
+
+    // kCGWindowListOptionOnScreenOnly = (1 << 0)
+    const ON_SCREEN_ONLY: u32 = 1;
+
+    unsafe {
+        let window_list = CGWindowListCopyWindowInfo(ON_SCREEN_ONLY, 0);
+        if window_list.is_null() {
+            tracing::debug!("CGWindowListCopyWindowInfo returned null, failing open");
+            return true;
+        }
+
+        let pid_key = CFString::from_static_string("kCGWindowOwnerPID");
+        let count = CFArrayGetCount(window_list);
+
+        for i in 0..count {
+            let dict = CFArrayGetValueAtIndex(window_list, i);
+            if dict.is_null() {
+                continue;
+            }
+            let val = CFDictionaryGetValue(dict, pid_key.as_concrete_TypeRef() as *const _);
+            if val.is_null() {
+                continue;
+            }
+            let num = CFNumber::wrap_under_get_rule(val as *const _);
+            if let Some(owner_pid) = num.to_i32() {
+                if owner_pid == pid {
+                    core_foundation::base::CFRelease(window_list as *mut _);
+                    return true;
+                }
+            }
+        }
+
+        core_foundation::base::CFRelease(window_list as *mut _);
+    }
+
+    false
+}
+
 /// Determine whether a desktop notification should be suppressed because the user
 /// is already looking at the relevant pane/window.
-fn should_suppress_notification_internal(
+///
+/// All system-dependent values are passed as parameters for testability:
+/// - `frontmost`: PID of the currently frontmost app
+/// - `terminal_pid`: PID of the terminal app
+/// - `on_current_space`: whether the terminal has a window on the current Space
+/// - `window_count`: number of terminal windows (for non-tmux suppression)
+pub(crate) fn should_suppress_notification_internal(
     tmux_pane: Option<&str>,
     terminal_app: &str,
     runner: &dyn CommandRunner,
     frontmost: Option<i32>,
+    terminal_pid: i32,
+    on_current_space: bool,
+    window_count: usize,
 ) -> bool {
-    // Check if the terminal app is frontmost
-    let terminal_pid = match find_app_pid(terminal_app) {
-        Some(pid) => pid,
-        None => return false,
-    };
     let is_frontmost = frontmost == Some(terminal_pid);
+    tracing::debug!(
+        ?frontmost,
+        terminal_pid,
+        terminal_app,
+        is_frontmost,
+        on_current_space,
+        "suppression check: frontmost comparison"
+    );
     if !is_frontmost {
         return false;
     }
+    if !on_current_space {
+        tracing::debug!("suppression check: terminal not on current Space, allowing notification");
+        return false;
+    }
 
-    match tmux_pane {
+    let result = match tmux_pane {
         Some(pane_id) => {
-            // Tmux session: pane must be fully focused AND terminal frontmost
-            is_pane_focused(pane_id, runner)
+            let pane_focused = is_pane_focused(pane_id, runner);
+            tracing::debug!(pane_id, pane_focused, "suppression check: tmux pane focus");
+            pane_focused
         }
         None => {
-            // Non-tmux session: terminal must be frontmost with exactly one window
-            ax_window_count(terminal_pid) == 1
+            tracing::debug!(window_count, "suppression check: non-tmux window count");
+            window_count == 1
         }
-    }
+    };
+    tracing::debug!(result, "suppression check: final decision (true=suppress)");
+    result
 }
 
 /// Query the number of windows for an app by PID using the Accessibility API.
@@ -825,5 +933,144 @@ fn click_window_titlebar(window_ref: accessibility_sys::AXUIElementRef) {
         }
 
         tracing::debug!("Title bar click posted");
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::should_suppress_notification_internal;
+    use crate::tmux::CommandRunner;
+    use std::sync::Mutex;
+
+    struct ScriptedCommandRunner {
+        outputs: Mutex<Vec<Result<String, String>>>,
+    }
+
+    impl ScriptedCommandRunner {
+        fn new(outputs: Vec<Result<String, String>>) -> Self {
+            Self {
+                outputs: Mutex::new(outputs),
+            }
+        }
+    }
+
+    impl CommandRunner for ScriptedCommandRunner {
+        fn run(&self, _program: &str, _args: &[&str]) -> Result<(), std::io::Error> {
+            Ok(())
+        }
+
+        fn run_with_output(
+            &self,
+            _program: &str,
+            _args: &[&str],
+        ) -> Result<std::process::Output, std::io::Error> {
+            let mut outputs = self.outputs.lock().unwrap();
+            let next = outputs
+                .drain(..1)
+                .next()
+                .unwrap_or_else(|| Ok(String::new()));
+            match next {
+                Ok(stdout) => Ok(std::process::Output {
+                    status: std::process::ExitStatus::default(),
+                    stdout: stdout.into_bytes(),
+                    stderr: Vec::new(),
+                }),
+                Err(msg) => Err(std::io::Error::new(std::io::ErrorKind::Other, msg)),
+            }
+        }
+    }
+
+    #[test]
+    fn suppress_not_when_terminal_on_different_space_tmux() {
+        let runner = ScriptedCommandRunner::new(vec![
+            Ok("1 1 1\n".to_string()),
+        ]);
+
+        let terminal_pid = 44446;
+        let result = should_suppress_notification_internal(
+            Some("%42"),
+            "Ghostty",
+            &runner,
+            Some(terminal_pid),
+            terminal_pid,
+            false, // NOT on current space
+            1,
+        );
+
+        assert!(!result, "should NOT suppress when terminal is on a different Space");
+    }
+
+    #[test]
+    fn suppress_not_when_terminal_on_different_space_non_tmux() {
+        let runner = ScriptedCommandRunner::new(vec![]);
+
+        let terminal_pid = 44446;
+        let result = should_suppress_notification_internal(
+            None,
+            "Ghostty",
+            &runner,
+            Some(terminal_pid),
+            terminal_pid,
+            false, // NOT on current space
+            1,
+        );
+
+        assert!(!result, "should NOT suppress non-tmux session on different Space");
+    }
+
+    #[test]
+    fn suppress_when_terminal_on_same_space_tmux() {
+        let runner = ScriptedCommandRunner::new(vec![
+            Ok("1 1 1\n".to_string()),
+        ]);
+
+        let terminal_pid = 44446;
+        let result = should_suppress_notification_internal(
+            Some("%42"),
+            "Ghostty",
+            &runner,
+            Some(terminal_pid),
+            terminal_pid,
+            true, // ON current space
+            1,
+        );
+
+        assert!(result, "should suppress when frontmost, on same Space, pane focused");
+    }
+
+    #[test]
+    fn suppress_when_terminal_on_same_space_non_tmux() {
+        let runner = ScriptedCommandRunner::new(vec![]);
+
+        let terminal_pid = 44446;
+        let result = should_suppress_notification_internal(
+            None,
+            "Ghostty",
+            &runner,
+            Some(terminal_pid),
+            terminal_pid,
+            true, // ON current space
+            1,
+        );
+
+        assert!(result, "should suppress non-tmux on same Space with single window");
+    }
+
+    #[test]
+    fn suppress_not_when_terminal_not_frontmost() {
+        let runner = ScriptedCommandRunner::new(vec![]);
+
+        let terminal_pid = 44446;
+        let result = should_suppress_notification_internal(
+            Some("%42"),
+            "Ghostty",
+            &runner,
+            Some(99999), // different app is frontmost
+            terminal_pid,
+            true,
+            1,
+        );
+
+        assert!(!result, "should NOT suppress when terminal is not frontmost");
     }
 }
