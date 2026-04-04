@@ -1,0 +1,23 @@
+src/platform/macos.rs
+  c64158b0b59f734d 199-204,210-212,275-283,289-291,387-454,457-463,468-470,473-480,484-485,489,491-493,496-497,499-501,938-1076
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.1.23",
+  "base_commit_sha": "20fc80b8c0b73e05629385801d6a22d7953df3d7",
+  "prompts": {
+    "c64158b0b59f734d": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "6216599d-b971-4430-b639-c7bc2c3ab7dd",
+        "model": "claude-opus-4-6"
+      },
+      "human_author": "Jared Beach <jared.beach.5@gmail.com>",
+      "messages": [],
+      "total_additions": 0,
+      "total_deletions": 0,
+      "accepted_lines": 419,
+      "overriden_lines": 0
+    }
+  }
+}
