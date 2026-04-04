@@ -1,0 +1,29 @@
+openspec/changes/fix-notification-suppression/tasks.md
+  c64158b0b59f734d 1-13
+openspec/changes/fix-notification-suppression/specs/focused-pane-suppression/spec.md
+  c64158b0b59f734d 1-67
+openspec/changes/fix-notification-suppression/design.md
+  c64158b0b59f734d 1-58
+openspec/changes/fix-notification-suppression/proposal.md
+  c64158b0b59f734d 1-24
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.1.23",
+  "base_commit_sha": "458911960ac8c926636dd5b9f39edf8a8b3f0a85",
+  "prompts": {
+    "c64158b0b59f734d": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "6216599d-b971-4430-b639-c7bc2c3ab7dd",
+        "model": "claude-opus-4-6"
+      },
+      "human_author": "Jared Beach <jared.beach.5@gmail.com>",
+      "messages": [],
+      "total_additions": 337,
+      "total_deletions": 84,
+      "accepted_lines": 259,
+      "overriden_lines": 0
+    }
+  }
+}
