@@ -1,0 +1,37 @@
+tests/suppress_notify_integration_tests.rs
+  202b201aedf117ce 50-53
+tests/suppress_notification_tests.rs
+  202b201aedf117ce 41-44
+tests/click_focus_tests.rs
+  202b201aedf117ce 265-268
+tests/notify_dedup_tests.rs
+  202b201aedf117ce 52-55
+tests/platform_navigate_route_tests.rs
+  202b201aedf117ce 88-91
+tests/notify_dedup_isolation_tests.rs
+  202b201aedf117ce 51-54
+tests/platform_notify_route_tests.rs
+  202b201aedf117ce 100-103
+tests/settings_tests.rs
+  202b201aedf117ce 190-193
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.1.23",
+  "base_commit_sha": "41e75cfd6002e79b5c2e3c238934275b69c1696f",
+  "prompts": {
+    "202b201aedf117ce": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "c7162eb3-6cf3-4ccd-9a0d-b4e520f2696b",
+        "model": "claude-opus-4-6"
+      },
+      "human_author": "Jared Beach <jared.beach.5@gmail.com>",
+      "messages": [],
+      "total_additions": 33,
+      "total_deletions": 0,
+      "accepted_lines": 33,
+      "overriden_lines": 0
+    }
+  }
+}
