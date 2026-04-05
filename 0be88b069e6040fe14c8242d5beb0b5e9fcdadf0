@@ -1,0 +1,27 @@
+openspec/changes/fix-state-poller-capture/specs/session-state/spec.md
+  1ddd57b8aeb59b7c 6,12,17,22
+src/process_discovery.rs
+  1ddd57b8aeb59b7c 581-601
+tests/infer_session_state_tests.rs
+  1ddd57b8aeb59b7c 439-554
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.1.23",
+  "base_commit_sha": "0be88b069e6040fe14c8242d5beb0b5e9fcdadf0",
+  "prompts": {
+    "1ddd57b8aeb59b7c": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "da16939a-f496-470c-9171-1f9db48740e3",
+        "model": "claude-opus-4-6"
+      },
+      "human_author": "Jared Beach <jared.beach.5@gmail.com>",
+      "messages": [],
+      "total_additions": 141,
+      "total_deletions": 4,
+      "accepted_lines": 141,
+      "overriden_lines": 0
+    }
+  }
+}
