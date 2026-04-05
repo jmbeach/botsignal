@@ -10,14 +10,38 @@ pub fn check_session_liveness(
 ) -> HashSet<String> {
     let process_cwds: HashSet<&str> = processes.iter().map(|p| p.cwd.as_str()).collect();
 
-    sessions
-        .iter()
-        .filter(|(_, session)| match &session.cwd {
-            Some(cwd) => !process_cwds.contains(cwd.as_str()),
-            None => true,
-        })
-        .map(|(id, _)| id.clone())
-        .collect()
+    tracing::debug!(
+        process_cwd_count = process_cwds.len(),
+        process_cwds = ?process_cwds,
+        "check_session_liveness: process CWDs used for comparison"
+    );
+
+    let mut stale = HashSet::new();
+    for (id, session) in sessions {
+        let is_stale = match &session.cwd {
+            Some(cwd) => {
+                let alive = process_cwds.contains(cwd.as_str());
+                tracing::debug!(
+                    session_id = %id,
+                    session_cwd = %cwd,
+                    alive,
+                    "check_session_liveness: session liveness"
+                );
+                !alive
+            }
+            None => {
+                tracing::debug!(
+                    session_id = %id,
+                    "check_session_liveness: session has no CWD, marking stale"
+                );
+                true
+            }
+        };
+        if is_stale {
+            stale.insert(id.clone());
+        }
+    }
+    stale
 }
 
 /// Run a single reaper sweep against mutable state.
@@ -44,9 +68,11 @@ pub fn run_sweep(state: &mut State, processes: &[ProcessInfo]) {
     }
 
     // Newly stale sessions → add to candidates
+    let mut newly_stale_count = 0usize;
     for id in &stale_ids {
         if !to_remove.contains(id) {
             state.stale_candidates.insert(id.clone());
+            newly_stale_count += 1;
         }
     }
 
@@ -61,6 +87,13 @@ pub fn run_sweep(state: &mut State, processes: &[ProcessInfo]) {
     for id in recovered {
         state.stale_candidates.remove(&id);
     }
+
+    tracing::debug!(
+        sessions_checked = state.sessions.len(),
+        newly_stale_candidates = newly_stale_count,
+        removed = to_remove.len(),
+        "run_sweep: sweep complete"
+    );
 }
 
 /// Lock the shared state and run a sweep.

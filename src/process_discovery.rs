@@ -129,11 +129,15 @@ pub fn detect_terminal_app() -> Option<String> {
 }
 
 /// Check whether a sysinfo Process represents a Claude CLI instance.
-/// Prefers the executable path (immune to process-title changes) and
-/// falls back to the kernel process name.
+/// Checks the executable filename first (positive match only), then falls back
+/// to the kernel process name. The fallback is necessary on Linux where Claude
+/// is a versioned binary (e.g. `.../versions/2.1.92`), so exe filename != "claude"
+/// but the kernel process name is still "claude".
 fn is_claude_process(p: &sysinfo::Process) -> bool {
     if let Some(file_name) = p.exe().and_then(|ep| ep.file_name().map(|f| f.to_os_string())) {
-        return file_name.to_string_lossy() == "claude";
+        if file_name.to_string_lossy() == "claude" {
+            return true;
+        }
     }
     p.name().to_string_lossy() == "claude"
 }
@@ -146,7 +150,8 @@ pub fn enumerate_claude_processes() -> Vec<ProcessInfo> {
                 .with_exe(UpdateKind::Always),
         ),
     );
-    sys.processes()
+    let processes: Vec<ProcessInfo> = sys
+        .processes()
         .values()
         .filter(|p| is_claude_process(p))
         .filter_map(|p| {
@@ -162,7 +167,29 @@ pub fn enumerate_claude_processes() -> Vec<ProcessInfo> {
                 start_time,
             })
         })
-        .collect()
+        .collect();
+
+    // Drop child claude processes (e.g. Bun spawns a subprocess of itself).
+    // Only keep root processes whose parent is not also a claude process.
+    let claude_pids: HashSet<u32> = processes.iter().map(|p| p.pid).collect();
+    let processes: Vec<ProcessInfo> = processes
+        .into_iter()
+        .filter(|p| !p.parent_pid.is_some_and(|ppid| claude_pids.contains(&ppid)))
+        .collect();
+
+    if processes.is_empty() {
+        tracing::debug!("enumerate_claude_processes: no claude processes found");
+    } else {
+        tracing::debug!(
+            count = processes.len(),
+            "enumerate_claude_processes: found claude processes"
+        );
+        for p in &processes {
+            tracing::debug!(pid = p.pid, cwd = %p.cwd, "claude process");
+        }
+    }
+
+    processes
 }
 
 pub fn discover_sessions() -> Vec<Session> {
