@@ -605,6 +605,27 @@ pub fn infer_session_state(path: &str) -> String {
                 {
                     continue;
                 }
+                // Check if the user message is an interrupt marker
+                let content = value
+                    .get("message")
+                    .and_then(|m| m.get("content"));
+                if let Some(c) = content {
+                    if let Some(s) = c.as_str() {
+                        if s == "[Request interrupted by user]" {
+                            return "idle".to_string();
+                        }
+                    } else if let Some(arr) = c.as_array() {
+                        for item in arr {
+                            if item.get("type").and_then(|t| t.as_str()) == Some("text") {
+                                if let Some(text) = item.get("text").and_then(|t| t.as_str()) {
+                                    if text == "[Request interrupted by user]" {
+                                        return "idle".to_string();
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
                 return "active".to_string();
             }
             "assistant" => {
