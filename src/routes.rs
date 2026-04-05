@@ -141,6 +141,12 @@ pub async fn notify(
         }
     });
 
+    // Resolve notification sound from settings
+    let sound = crate::settings::get_sound_for_type(
+        &crate::settings::config_path(),
+        req.notification_type.as_deref(),
+    );
+
     // Check if the user is already looking at the pane — if so, skip the notification.
     let suppressed = platform.should_suppress_notification(
         req.tmux_pane.as_deref(),
@@ -157,6 +163,7 @@ pub async fn notify(
             &req.session_id,
             req.tmux_pane.as_deref(),
             &terminal_app,
+            sound.as_deref(),
         );
     }
 

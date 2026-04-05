@@ -63,6 +63,7 @@ impl Platform for MacPlatform {
         session_id: &str,
         pane_id: Option<&str>,
         terminal_app: &str,
+        sound: Option<&str>,
     ) {
         // Dismiss any existing macOS notification for this session before sending a new one.
         if let Err(e) = alerter_rs::Alerter::remove(session_id) {
@@ -89,6 +90,11 @@ impl Platform for MacPlatform {
         }
         if let Some(icon_path) = crate::icon::ensure_icon_on_disk() {
             alerter.app_icon(icon_path.to_str().unwrap_or_default());
+        }
+        if let Some(s) = sound {
+            if s != "none" {
+                alerter.sound(s);
+            }
         }
 
         eprintln!(

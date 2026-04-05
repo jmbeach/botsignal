@@ -243,6 +243,7 @@ impl Platform for CapturingPlatform {
         _session_id: &str,
         pane_id: Option<&str>,
         terminal_app: &str,
+        _sound: Option<&str>,
     ) {
         self.calls.lock().unwrap().push((
             title.to_string(),

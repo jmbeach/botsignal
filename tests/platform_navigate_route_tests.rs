@@ -57,6 +57,7 @@ impl Platform for MockPlatform {
         _session_id: &str,
         _pane_id: Option<&str>,
         _terminal_app: &str,
+        _sound: Option<&str>,
     ) {
         let mut log = self.log.lock().unwrap();
         log.send_notification_calls += 1;

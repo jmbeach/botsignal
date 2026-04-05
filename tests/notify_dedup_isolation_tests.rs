@@ -34,6 +34,7 @@ impl Platform for TrackingPlatform {
         session_id: &str,
         _pane_id: Option<&str>,
         _terminal_app: &str,
+        _sound: Option<&str>,
     ) {
         let mut calls = self.calls.lock().unwrap();
         calls.push(session_id.to_string());

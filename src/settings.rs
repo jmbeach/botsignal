@@ -1,10 +1,20 @@
 use rand::Rng;
 use serde::Deserialize;
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
-/// Find the config file path, checking XDG-style `~/.config/botsignal/settings.toml` first,
-/// then falling back to the platform-specific `dirs::config_dir()` location.
+/// Find the config file path with the following precedence:
+/// 1. `BOTSIGNAL_CONFIG` environment variable (useful for testing)
+/// 2. XDG-style `~/.config/botsignal/settings.toml`
+/// 3. Platform-specific `dirs::config_dir()` location (e.g. `~/Library/Application Support/` on macOS)
 pub fn config_path() -> PathBuf {
+    // Check BOTSIGNAL_CONFIG environment variable first (useful for testing)
+    if let Ok(val) = std::env::var("BOTSIGNAL_CONFIG") {
+        if !val.is_empty() {
+            return PathBuf::from(val);
+        }
+    }
+
     // Check ~/.config/botsignal/settings.toml first (XDG-style, cross-platform convention)
     if let Some(home) = dirs::home_dir() {
         let xdg_path = home
@@ -38,6 +48,12 @@ pub struct Settings {
     /// The bind address for the daemon.
     #[serde(default)]
     pub bind: Option<String>,
+    /// Optional notification sound name or path
+    #[serde(default)]
+    pub sound: Option<String>,
+    /// Per-notification-type sound overrides
+    #[serde(default)]
+    pub sound_overrides: Option<HashMap<String, String>>,
 }
 
 fn default_terminal() -> String {
@@ -51,6 +67,8 @@ impl Default for Settings {
             port: None,
             api_key: None,
             bind: None,
+            sound: None,
+            sound_overrides: None,
         }
     }
 }
@@ -219,4 +237,32 @@ pub fn get_terminal_app(config_path: &Path, auto_detected: Option<&str>) -> Stri
 
     let settings = load_settings(config_path);
     settings.terminal
+}
+
+/// Determine the notification sound with precedence:
+/// 1. Per-type override in `sound_overrides` table (if notification_type matches a key)
+/// 2. `BOTSIGNAL_SOUND` environment variable
+/// 3. `sound` key in the config file at `config_path`
+/// 4. None (no sound specified — platform decides)
+pub fn get_sound_for_type(config_path: &Path, notification_type: Option<&str>) -> Option<String> {
+    let settings = load_settings(config_path);
+
+    // 1. Check per-type override first
+    if let Some(ntype) = notification_type {
+        if let Some(ref overrides) = settings.sound_overrides {
+            if let Some(sound) = overrides.get(ntype) {
+                return Some(sound.clone());
+            }
+        }
+    }
+
+    // 2. Check BOTSIGNAL_SOUND environment variable
+    if let Ok(val) = std::env::var("BOTSIGNAL_SOUND") {
+        if !val.is_empty() {
+            return Some(val);
+        }
+    }
+
+    // 3. Fall back to config file default
+    settings.sound
 }
