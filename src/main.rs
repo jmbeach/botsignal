@@ -43,6 +43,17 @@ enum Commands {
     },
     /// Generate or regenerate an API key (stored as `api_key` in ~/.config/botsignal/settings.toml)
     Keygen,
+    /// Debug utilities
+    Debug {
+        #[command(subcommand)]
+        command: DebugCommands,
+    },
+}
+
+#[derive(Subcommand)]
+enum DebugCommands {
+    /// Enumerate claude processes visible to sysinfo and print what was found
+    GetClaudeProcesses,
 }
 
 
@@ -333,6 +344,58 @@ async fn main() {
             let key = botsignal::settings::regenerate_api_key(&config_path);
             println!("{}", key);
         }
+        Commands::Debug { command } => match command {
+            DebugCommands::GetClaudeProcesses => {
+                use sysinfo::{ProcessRefreshKind, RefreshKind, System, UpdateKind};
+                let sys = System::new_with_specifics(
+                    RefreshKind::nothing().with_processes(
+                        ProcessRefreshKind::nothing()
+                            .with_cwd(UpdateKind::Always)
+                            .with_exe(UpdateKind::Always)
+                            .with_cmd(UpdateKind::Always),
+                    ),
+                );
+                let total = sys.processes().len();
+                println!("sysinfo found {} total processes", total);
+                println!();
+
+                let matched = botsignal::process_discovery::enumerate_claude_processes();
+                let print_process = |p: &sysinfo::Process| {
+                    let name = p.name().to_string_lossy().into_owned();
+                    let exe = p.exe().map(|e| e.display().to_string()).unwrap_or_else(|| "<none>".into());
+                    let cmd: Vec<String> = p.cmd().iter().map(|s| s.to_string_lossy().into_owned()).collect();
+                    let cwd = p.cwd().map(|c| c.display().to_string()).unwrap_or_else(|| "<none>".into());
+                    let parent = p.parent().map(|pp| pp.as_u32().to_string()).unwrap_or_else(|| "<none>".into());
+                    println!("  pid={}  parent={}  name={:?}", p.pid().as_u32(), parent, name);
+                    println!("  exe={:?}", exe);
+                    println!("  cmd={:?}", cmd);
+                    println!("  cwd={:?}", cwd);
+                    println!();
+                };
+
+                if matched.is_empty() {
+                    println!("No claude processes found by enumerate_claude_processes().");
+                    println!();
+                    println!("Scanning all processes for anything named 'claude':");
+                    for p in sys.processes().values() {
+                        let name = p.name().to_string_lossy().into_owned();
+                        let exe = p.exe().map(|e| e.display().to_string()).unwrap_or_else(|| "<none>".into());
+                        let cmd0 = p.cmd().first().map(|s| s.to_string_lossy().into_owned()).unwrap_or_else(|| "<none>".into());
+                        if name.contains("claude") || exe.contains("claude") || cmd0.contains("claude") {
+                            print_process(p);
+                        }
+                    }
+                } else {
+                    println!("Found {} claude process(es):", matched.len());
+                    println!();
+                    for info in &matched {
+                        if let Some(p) = sys.process(sysinfo::Pid::from_u32(info.pid)) {
+                            print_process(p);
+                        }
+                    }
+                }
+            }
+        },
     }
 }
 
