@@ -1,0 +1,25 @@
+openspec/specs/notifications/spec.md
+  fbf651010890a4f2 13,17-22
+openspec/specs/notification-sound/spec.md
+  fbf651010890a4f2 1-80
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.1.23",
+  "base_commit_sha": "48c0c0bf6c4ee3b758c022aa92f34ff427f50536",
+  "prompts": {
+    "fbf651010890a4f2": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "91388b84-7927-489e-b135-c6b897615441",
+        "model": "claude-opus-4-6"
+      },
+      "human_author": "Jared Beach <jared.beach.5@gmail.com>",
+      "messages": [],
+      "total_additions": 87,
+      "total_deletions": 2,
+      "accepted_lines": 87,
+      "overriden_lines": 0
+    }
+  }
+}
