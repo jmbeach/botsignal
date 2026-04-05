@@ -377,7 +377,7 @@ impl LinuxPlatform {
 
 impl Platform for LinuxPlatform {
     fn check_prerequisites(&self) {
-        match self.command_runner.run("sh", &["-c", "command -v xdotool"]) {
+        match self.command_runner.run("which", &["xdotool"]) {
             Ok(_) => {
                 tracing::debug!("xdotool found in PATH");
             }
