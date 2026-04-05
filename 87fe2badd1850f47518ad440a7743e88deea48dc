@@ -1,0 +1,31 @@
+tests/notify_sound_tests.rs
+  fbf651010890a4f2 1-2
+tests/sound_resolution_tests.rs
+  fbf651010890a4f2 1,13,72,162,260
+tests/platform_sound_tests.rs
+  fbf651010890a4f2 1
+tests/sound_settings_tests.rs
+  fbf651010890a4f2 1,8,101
+openspec/specs/notifications/spec.md
+  fbf651010890a4f2 13,17-22
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.1.23",
+  "base_commit_sha": "87fe2badd1850f47518ad440a7743e88deea48dc",
+  "prompts": {
+    "fbf651010890a4f2": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "91388b84-7927-489e-b135-c6b897615441",
+        "model": "claude-opus-4-6"
+      },
+      "human_author": "Jared Beach <jared.beach.5@gmail.com>",
+      "messages": [],
+      "total_additions": 98,
+      "total_deletions": 32,
+      "accepted_lines": 18,
+      "overriden_lines": 0
+    }
+  }
+}
