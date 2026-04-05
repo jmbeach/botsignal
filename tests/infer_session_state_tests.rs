@@ -436,3 +436,116 @@ fn infer_session_state_returns_idle_when_exit_command_follows_idle_assistant() {
 
     let _ = fs::remove_dir_all(&tmp);
 }
+
+// ---------------------------------------------------------------------------
+// infer_session_state returns "idle" for user entry with array-format interrupt content
+// @spec SESSSTATE-004
+// ---------------------------------------------------------------------------
+
+#[test]
+fn infer_session_state_returns_idle_for_array_format_interrupt_entry() {
+    let tmp = std::env::temp_dir().join(format!(
+        "botsignal_test_iss_interrupt_array_{}",
+        std::process::id()
+    ));
+    let _ = fs::remove_dir_all(&tmp);
+    fs::create_dir_all(&tmp).unwrap();
+
+    let jsonl_path = tmp.join("session.jsonl");
+    let lines = vec![
+        serde_json::json!({"type": "user", "message": {"content": "do something"}, "permissionMode": "default"}),
+        serde_json::json!({"type": "assistant", "message": {"content": [{"type": "text", "text": "Working on it..."}], "stop_reason": null}}),
+        serde_json::json!({"type": "user", "message": {"content": [{"type": "text", "text": "[Request interrupted by user]"}]}, "permissionMode": "default"}),
+    ];
+    let content: String = lines
+        .iter()
+        .map(|l| serde_json::to_string(l).unwrap())
+        .collect::<Vec<_>>()
+        .join("\n");
+    fs::write(&jsonl_path, content).unwrap();
+
+    let result = infer_session_state(jsonl_path.to_str().unwrap());
+
+    assert_eq!(
+        result, "idle",
+        "should return idle when last meaningful entry is a user message with array-format interrupt content"
+    );
+
+    let _ = fs::remove_dir_all(&tmp);
+}
+
+// ---------------------------------------------------------------------------
+// infer_session_state returns "idle" for user entry with string-format interrupt content
+// @spec SESSSTATE-004
+// ---------------------------------------------------------------------------
+
+#[test]
+fn infer_session_state_returns_idle_for_string_format_interrupt_entry() {
+    let tmp = std::env::temp_dir().join(format!(
+        "botsignal_test_iss_interrupt_string_{}",
+        std::process::id()
+    ));
+    let _ = fs::remove_dir_all(&tmp);
+    fs::create_dir_all(&tmp).unwrap();
+
+    let jsonl_path = tmp.join("session.jsonl");
+    let lines = vec![
+        serde_json::json!({"type": "user", "message": {"content": "do something"}, "permissionMode": "default"}),
+        serde_json::json!({"type": "assistant", "message": {"content": [{"type": "text", "text": "Working on it..."}], "stop_reason": null}}),
+        serde_json::json!({"type": "user", "message": {"content": "[Request interrupted by user]"}, "permissionMode": "default"}),
+    ];
+    let content: String = lines
+        .iter()
+        .map(|l| serde_json::to_string(l).unwrap())
+        .collect::<Vec<_>>()
+        .join("\n");
+    fs::write(&jsonl_path, content).unwrap();
+
+    let result = infer_session_state(jsonl_path.to_str().unwrap());
+
+    assert_eq!(
+        result, "idle",
+        "should return idle when last meaningful entry is a user message with string-format interrupt content"
+    );
+
+    let _ = fs::remove_dir_all(&tmp);
+}
+
+// ---------------------------------------------------------------------------
+// infer_session_state returns "idle" when interrupt entry is followed by
+// non-meaningful entries like file-history-snapshot
+// @spec SESSSTATE-004
+// ---------------------------------------------------------------------------
+
+#[test]
+fn infer_session_state_returns_idle_for_interrupt_followed_by_non_meaningful_entries() {
+    let tmp = std::env::temp_dir().join(format!(
+        "botsignal_test_iss_interrupt_nonmeaningful_{}",
+        std::process::id()
+    ));
+    let _ = fs::remove_dir_all(&tmp);
+    fs::create_dir_all(&tmp).unwrap();
+
+    let jsonl_path = tmp.join("session.jsonl");
+    let lines = vec![
+        serde_json::json!({"type": "user", "message": {"content": "do something"}, "permissionMode": "default"}),
+        serde_json::json!({"type": "assistant", "message": {"content": [{"type": "text", "text": "Working on it..."}], "stop_reason": null}}),
+        serde_json::json!({"type": "user", "message": {"content": [{"type": "text", "text": "[Request interrupted by user]"}]}, "permissionMode": "default"}),
+        serde_json::json!({"type": "file-history-snapshot", "data": {"files": []}}),
+    ];
+    let content: String = lines
+        .iter()
+        .map(|l| serde_json::to_string(l).unwrap())
+        .collect::<Vec<_>>()
+        .join("\n");
+    fs::write(&jsonl_path, content).unwrap();
+
+    let result = infer_session_state(jsonl_path.to_str().unwrap());
+
+    assert_eq!(
+        result, "idle",
+        "should return idle when interrupt entry is followed only by non-meaningful entries like file-history-snapshot"
+    );
+
+    let _ = fs::remove_dir_all(&tmp);
+}
