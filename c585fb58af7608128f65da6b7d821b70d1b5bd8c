@@ -1,0 +1,23 @@
+openspec/specs/session-state/spec.md
+  1ddd57b8aeb59b7c 4,22-26
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.1.23",
+  "base_commit_sha": "c585fb58af7608128f65da6b7d821b70d1b5bd8c",
+  "prompts": {
+    "1ddd57b8aeb59b7c": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "da16939a-f496-470c-9171-1f9db48740e3",
+        "model": "claude-opus-4-6"
+      },
+      "human_author": "Jared Beach <jared.beach.5@gmail.com>",
+      "messages": [],
+      "total_additions": 11,
+      "total_deletions": 6,
+      "accepted_lines": 11,
+      "overriden_lines": 0
+    }
+  }
+}
