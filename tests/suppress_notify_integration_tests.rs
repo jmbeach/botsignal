@@ -33,6 +33,7 @@ impl Platform for SuppressingMockPlatform {
         _session_id: &str,
         _pane_id: Option<&str>,
         _terminal_app: &str,
+        _sound: Option<&str>,
     ) {
         let mut count = self.send_count.lock().unwrap();
         *count += 1;

@@ -8,6 +8,7 @@ pub trait Platform: Send + Sync + 'static {
         session_id: &str,
         pane_id: Option<&str>,
         terminal_app: &str,
+        sound: Option<&str>,
     );
     fn run_poll_loop(&self);
     fn navigate_to_pane(&self, app_name: &str, pane_id: &str) -> Result<(), std::io::Error>;
@@ -37,6 +38,7 @@ impl Platform for NoopPlatform {
         _session_id: &str,
         _pane_id: Option<&str>,
         _terminal_app: &str,
+        _sound: Option<&str>,
     ) {
     }
 

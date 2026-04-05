@@ -167,6 +167,7 @@ impl Platform for RecordingPlatform {
         _session_id: &str,
         pane_id: Option<&str>,
         terminal_app: &str,
+        _sound: Option<&str>,
     ) {
         let mut calls = self.calls.lock().unwrap();
         calls.push(RecordedCall {

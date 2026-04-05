@@ -32,7 +32,7 @@ struct SuppressingPlatform;
 
 impl Platform for SuppressingPlatform {
     fn check_prerequisites(&self) {}
-    fn send_notification(&self, _: &str, _: Option<&str>, _: &str, _: &str, _: Option<&str>, _: &str) {}
+    fn send_notification(&self, _: &str, _: Option<&str>, _: &str, _: &str, _: Option<&str>, _: &str, _: Option<&str>) {}
     fn run_poll_loop(&self) {}
     fn navigate_to_pane(&self, _: &str, _: &str) -> Result<(), std::io::Error> { Ok(()) }
     fn should_suppress_notification(&self, _tmux_pane: Option<&str>, _terminal_app: &str) -> bool {

@@ -48,6 +48,7 @@ fn noop_platform_send_notification_does_not_panic() {
         "abc123",
         Some("%42"),
         "Ghostty",
+        None,
     );
 }
 
@@ -61,6 +62,7 @@ fn noop_platform_send_notification_with_no_subtitle_does_not_panic() {
         "abc123",
         None,
         "Ghostty",
+        None,
     );
 }
 

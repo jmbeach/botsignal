@@ -299,6 +299,7 @@ impl LinuxPlatform {
         session_id: &str,
         pane_id: Option<&str>,
         terminal_app: &str,
+        sound: Option<&str>,
         pending_ids: &Mutex<HashMap<String, u32>>,
         action_tx: &mpsc::SyncSender<ActionEvent>,
     ) {
@@ -331,6 +332,17 @@ impl LinuxPlatform {
             .action("focus", "Focus");
         if let Some(icon_path) = crate::icon::ensure_icon_on_disk() {
             notification.icon(icon_path.to_str().unwrap_or_default());
+        }
+        if let Some(s) = sound {
+            if s == "none" {
+                notification.hint(notify_rust::Hint::SuppressSound(true));
+            } else if s.starts_with('/') {
+                notification.hint(notify_rust::Hint::SoundFile(s.to_string()));
+            } else if s == "default" {
+                notification.hint(notify_rust::Hint::SoundName("message-new-instant".to_string()));
+            } else {
+                notification.hint(notify_rust::Hint::SoundName(s.to_string()));
+            }
         }
 
         // Replace the prior notification for this session if one exists.
@@ -401,6 +413,7 @@ impl Platform for LinuxPlatform {
         session_id: &str,
         pane_id: Option<&str>,
         terminal_app: &str,
+        sound: Option<&str>,
     ) {
         match &self.mode {
             NotificationMode::Recording { sent } => {
@@ -429,6 +442,7 @@ impl Platform for LinuxPlatform {
                     session_id,
                     pane_id,
                     terminal_app,
+                    sound,
                     pending_ids,
                     action_tx,
                 );
