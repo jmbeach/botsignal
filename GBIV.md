@@ -39,6 +39,7 @@
 
 ---
 
+- Epic: Plugins
 - BLOCKED by... stability?: Package as plugin to simplify installation
 - BLOCKED by... stability?: Spruce up README / Add roadmap
   Note: Make it clear that you don't have to use tmux to use botsignal
