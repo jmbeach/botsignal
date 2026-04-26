@@ -1,9 +1,9 @@
-## 1. Session model
+## 1. Session model [SESS-001]
 
 - [ ] 1.1 Add `last_state_change_message_uuid: Option<String>` field to `Session` in `src/models.rs`, default `None`, serialized in all session JSON.
 - [ ] 1.2 Update session constructors / test fixtures to include the new field.
 
-## 2. Anchor capture
+## 2. Anchor capture [SESS-001]
 
 - [ ] 2.1 Add a helper (e.g. `read_last_message_uuid(transcript_path)`) in `src/process_discovery.rs` that reads the last JSONL line and extracts its `uuid`, returning `Option<String>`.
 - [ ] 2.2 In `/notify` handler (`src/routes.rs`) update `last_state_change_message_uuid` whenever `current_state` changes, using the helper above.
@@ -11,7 +11,7 @@
 - [ ] 2.4 In `src/state_poller.rs`, when inferred state differs from stored state, update `last_state_change_message_uuid` before broadcasting.
 - [ ] 2.5 On session discovery / startup state inference, initialize `last_state_change_message_uuid` to the last transcript uuid (or `None` if empty).
 
-## 3. Endpoint
+## 3. Endpoint [MSGS-001]
 
 - [ ] 3.1 Add a `messages_since_state_change` handler in `src/routes.rs` for `GET /sessions/:session_id/messages-since-state-change`.
 - [ ] 3.2 Handler: look up session; return `404` if unknown.

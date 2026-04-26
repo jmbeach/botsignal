@@ -1,6 +1,6 @@
 ## ADDED Requirements
 
-### Requirement: Session records state-change message anchor
+### Requirement: Session records state-change message anchor [SESS-001]
 Each session SHALL carry an optional `last_state_change_message_uuid` field (string or null) that records the uuid of the most recent transcript JSONL message observed at the moment the session's `current_state` last changed. The field SHALL be updated by every code path that mutates `current_state`, including the `/notify` handler, the `/state-update` handler, and the state poller's inference loop. When the current transcript has no messages at the time of a state change, the field SHALL be set to `null`. The field SHALL be included in all session serialization (e.g. `GET /status`).
 
 #### Scenario: Notify handler updates anchor on state change

@@ -27,7 +27,7 @@ Alternatives considered:
 - **Byte offset**: fastest to resolve, but brittle if the transcript compacts.
 - **Timestamp**: requires full scan and has granularity issues if multiple messages share a timestamp.
 
-### Decision 2: Capture anchor at the moment `current_state` changes
+### Decision 2: Capture anchor at the moment `current_state` changes [SESS-001]
 
 Every place that mutates `current_state` (the `/notify` handler, `/state-update`, and the state poller's inference loop) must also record the uuid of the most recent transcript message at the time of the flip into a new `Session.last_state_change_message_uuid` field. If no messages exist yet, the anchor is `None` and the endpoint returns everything.
 
@@ -35,7 +35,7 @@ Every place that mutates `current_state` (the `/notify` handler, `/state-update`
 
 Transcript files are modest and already read end-to-end elsewhere. The endpoint reads the transcript, walks the lines, and once it finds the anchor uuid, collects every subsequent line. If the anchor is never found (transcript rotated or truncated), respond with an empty list plus `anchor_found: false` so callers can decide how to handle it.
 
-### Decision 4: New endpoint path `GET /sessions/:session_id/messages-since-state-change`
+### Decision 4: New endpoint path `GET /sessions/:session_id/messages-since-state-change` [MSGS-001]
 
 Keeps the existing session endpoints unchanged. Response shape:
 ```json

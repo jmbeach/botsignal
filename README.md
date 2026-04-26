@@ -157,8 +157,40 @@ Claude Code pipes hook JSON to stdin automatically.
 | POST   | `/notify`         | Send a notification (handles both Notification and Stop hooks)       |
 | POST   | `/state-update`   | Set session state (`active`, `idle`, etc.) |
 | GET    | `/status`         | Return all active sessions               |
+| GET    | `/sessions/:session_id/messages-since-state-change` | Return all transcript entries appended after the session's last state change |
 
 See [docs/Endpoints.md](docs/Endpoints.md) for full request/response schemas and examples.
+
+### Session object: `last_state_change_message_uuid`
+
+Every session returned by `GET /status` (and broadcast over the WebSocket) includes a `last_state_change_message_uuid` field. It records the `uuid` of the last transcript entry that was present at the moment the session's `current_state` last transitioned. The field is always present in the JSON; its value is `null` until the session has experienced a state transition with a non-empty transcript.
+
+The anchor advances ONLY on real state transitions — idempotent calls to `/notify` or `/state-update` that report the current state without changing it leave the anchor unchanged.
+
+### `GET /sessions/:session_id/messages-since-state-change`
+
+Returns every transcript entry that was appended to the session's JSONL transcript AFTER the session's last state change.
+
+Response shape:
+
+```json
+{
+  "session_id": "abc",
+  "anchor_uuid": "uuid-of-last-state-change-message-or-null",
+  "anchor_found": true,
+  "messages": [ /* raw JSONL entries (serde_json::Value), file order */ ]
+}
+```
+
+Behavior:
+
+- **404 Not Found** if `session_id` is unknown.
+- If the transcript file is missing or unreadable: `200 OK` with `anchor_found: false` and `messages: []`.
+- If `last_state_change_message_uuid` is `null` (no state change has been recorded yet): `200 OK` with `anchor_uuid: null`, `anchor_found: false`, and `messages` containing every entry in the transcript.
+- If the anchor uuid is set but no longer present in the transcript (e.g. the file rotated): `200 OK` with `anchor_found: false` and `messages: []`.
+- If the anchor is found: `200 OK` with `anchor_found: true` and `messages` containing every entry AFTER the anchor (exclusive), in file order. Sidechain entries (`isSidechain: true`) and uuid-less entries (e.g. `permission-mode`, `file-history-snapshot`) are included as raw JSON values.
+
+This endpoint pairs naturally with the WebSocket: WebSocket consumers already receive every state-change event in real time and can call this endpoint on each transition to fetch the messages produced between transitions.
 
 ## Configuration
 

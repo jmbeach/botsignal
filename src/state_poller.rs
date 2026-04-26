@@ -14,6 +14,11 @@ struct StateUpdate {
     session_id: String,
     new_state: String,
     mtime_rfc3339: String,
+    /// UUID of the last uuid-bearing transcript entry observed at the
+    /// moment the state flip was detected. Captured during Phase 2 so it
+    /// can be applied atomically with `current_state` under the session
+    /// mutex in Phase 3 (Decision 10 / SESS-001).
+    last_state_change_message_uuid: Option<String>,
 }
 
 /// Phase 1: Lock state, collect sessions that have transcript paths, unlock.
@@ -70,10 +75,18 @@ fn check_transcripts(sessions: Vec<SessionPollInfo>) -> Vec<StateUpdate> {
 
         // Only produce an update if the state actually changed
         if info.current_state.as_deref() != Some(new_state.as_str()) {
+            // Capture the latest uuid-bearing transcript entry now (still
+            // outside the lock) so Phase 3 can apply it atomically with
+            // the state flip.
+            let last_state_change_message_uuid =
+                crate::process_discovery::read_last_message_uuid(
+                    std::path::Path::new(&info.transcript_path),
+                );
             updates.push(StateUpdate {
                 session_id: info.session_id,
                 new_state,
                 mtime_rfc3339,
+                last_state_change_message_uuid,
             });
         }
     }
@@ -102,6 +115,10 @@ fn apply_state_updates(state: &AppState, updates: &[StateUpdate]) {
             );
             session.current_state = Some(update.new_state.clone());
             session.last_updated = Some(update.mtime_rfc3339.clone());
+            // Update the anchor BEFORE broadcasting so the SessionUpdated
+            // event carries the new uuid (Decision 10 / SESS-001).
+            session.last_state_change_message_uuid =
+                update.last_state_change_message_uuid.clone();
             let snapshot = session.clone();
             guard.broadcast(StateEvent::SessionUpdated {
                 session: snapshot,
@@ -168,6 +185,7 @@ pub mod testing {
                 session_id: id,
                 new_state,
                 mtime_rfc3339: mtime,
+                last_state_change_message_uuid: None,
             })
             .collect();
         apply_state_updates(state, &updates);

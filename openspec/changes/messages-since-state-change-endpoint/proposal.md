@@ -14,10 +14,10 @@ This is especially useful for websocket consumers: they already receive every st
 ## Capabilities
 
 ### New Capabilities
-- `messages-since-state-change`: HTTP endpoint that returns transcript messages a session has produced since its last observed state transition.
+- `messages-since-state-change` [MSGS-001]: HTTP endpoint that returns transcript messages a session has produced since its last observed state transition.
 
 ### Modified Capabilities
-- `session-state`: Session now carries a state-change anchor (last-message UUID captured when state changed) that must be updated on every state transition.
+- `session-state` [SESS-001]: Session now carries a state-change anchor (last-message UUID captured when state changed) that must be updated on every state transition.
 
 ## Impact
 

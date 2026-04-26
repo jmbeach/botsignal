@@ -1,6 +1,6 @@
 ## ADDED Requirements
 
-### Requirement: Endpoint returns transcript messages since last state change
+### Requirement: Endpoint returns transcript messages since last state change [MSGS-001]
 The system SHALL expose `GET /sessions/:session_id/messages-since-state-change` which returns every transcript JSONL entry that appears in the session's transcript after the message uuid recorded at the time of the session's most recent state transition. The response SHALL be a JSON object containing `session_id`, `anchor_uuid` (string or null), `anchor_found` (boolean), and `messages` (array of raw transcript JSONL entries).
 
 #### Scenario: Returns messages after the anchor
