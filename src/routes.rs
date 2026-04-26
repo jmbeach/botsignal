@@ -172,25 +172,33 @@ pub async fn notify(
         );
     }
 
-    // Update session state based on notification type
+    let new_state = match req.notification_type.as_deref() {
+        Some("stop") => "idle",
+        Some("permission_prompt") => "waiting_for_permission",
+        _ => "waiting_for_user",
+    };
+
+    let transcript_path_for_anchor: Option<String> = {
+        let s = lock_state(&state);
+        match s.sessions.get(&req.session_id) {
+            Some(session) if session.current_state.as_deref() != Some(new_state) => {
+                session.transcript_path.clone()
+            }
+            _ => None,
+        }
+    };
+
+    let new_anchor = transcript_path_for_anchor
+        .as_deref()
+        .and_then(|p| read_last_message_uuid(std::path::Path::new(p)));
+
     {
         let mut s = lock_state(&state);
         if let Some(session) = s.sessions.get_mut(&req.session_id) {
-            let new_state = match req.notification_type.as_deref() {
-                Some("stop") => "idle",
-                Some("permission_prompt") => "waiting_for_permission",
-                _ => "waiting_for_user",
-            };
-            let prior_state = session.current_state.clone();
-            let actually_changed = prior_state.as_deref() != Some(new_state);
+            let actually_changed = session.current_state.as_deref() != Some(new_state);
             session.current_state = Some(new_state.to_string());
             session.last_updated = Some(chrono::Utc::now().to_rfc3339());
-            // @spec SESS-001: only advance the anchor when current_state truly transitions.
             if actually_changed {
-                let new_anchor = session
-                    .transcript_path
-                    .as_deref()
-                    .and_then(|p| read_last_message_uuid(std::path::Path::new(p)));
                 session.last_state_change_message_uuid = new_anchor;
             }
             s.broadcast(StateEvent::StateChanged {
@@ -250,19 +258,28 @@ pub async fn state_update(
     if !VALID_STATES.contains(&req.state.as_str()) {
         return StatusCode::BAD_REQUEST;
     }
+    let transcript_path_for_anchor: Option<String> = {
+        let s = lock_state(&state);
+        match s.sessions.get(&req.session_id) {
+            Some(session) if session.current_state.as_deref() != Some(req.state.as_str()) => {
+                session.transcript_path.clone()
+            }
+            Some(_) => None,
+            None => return StatusCode::NOT_FOUND,
+        }
+    };
+
+    let new_anchor = transcript_path_for_anchor
+        .as_deref()
+        .and_then(|p| read_last_message_uuid(std::path::Path::new(p)));
+
     let mut s = lock_state(&state);
     match s.sessions.get_mut(&req.session_id) {
         Some(session) => {
-            let prior_state = session.current_state.clone();
-            let actually_changed = prior_state.as_deref() != Some(req.state.as_str());
+            let actually_changed = session.current_state.as_deref() != Some(req.state.as_str());
             session.current_state = Some(req.state.clone());
             session.last_updated = Some(chrono::Utc::now().to_rfc3339());
-            // @spec SESS-001: only advance the anchor when current_state truly transitions.
             if actually_changed {
-                let new_anchor = session
-                    .transcript_path
-                    .as_deref()
-                    .and_then(|p| read_last_message_uuid(std::path::Path::new(p)));
                 session.last_state_change_message_uuid = new_anchor;
             }
             s.broadcast(StateEvent::StateChanged { session_id: req.session_id, state: req.state });
