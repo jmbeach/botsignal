@@ -109,6 +109,10 @@ pub struct Session {
     pub tmux_window_name: Option<String>,
     #[serde(default)]
     pub pinned: bool,
+    #[serde(default)]
+    pub last_state_change_message_uuid: Option<String>,
+    #[serde(default)]
+    pub prev_state_change_message_uuid: Option<String>,
 }
 
 /// Request body for POST /pin
