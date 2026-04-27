@@ -111,7 +111,6 @@ async fn make_state_with_tmux_session(platform: MockPlatform) -> AppState {
             tmux_session_name: None,
             tmux_window_name: None,
             pinned: false,
-            last_state_change_message_uuid: None,
         },
     );
     Arc::new(Mutex::new(state_inner))
@@ -135,7 +134,6 @@ async fn make_state_with_no_pane_session(platform: MockPlatform) -> AppState {
             tmux_session_name: None,
             tmux_window_name: None,
             pinned: false,
-            last_state_change_message_uuid: None,
         },
     );
     Arc::new(Mutex::new(state_inner))
@@ -294,7 +292,6 @@ async fn navigate_route_falls_back_to_state_terminal_app_when_session_has_none()
             tmux_session_name: None,
             tmux_window_name: None,
             pinned: false,
-            last_state_change_message_uuid: None,
         },
     );
     let state: AppState = Arc::new(Mutex::new(state_inner));

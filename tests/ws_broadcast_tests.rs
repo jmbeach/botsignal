@@ -21,7 +21,6 @@ async fn state_event_session_added_variant_exists() {
         tmux_session_name: None,
         tmux_window_name: None,
         pinned: false,
-        last_state_change_message_uuid: None,
     };
 
     // This will fail to compile until StateEvent is defined with a SessionAdded variant
@@ -129,7 +128,6 @@ async fn broadcast_delivers_to_multiple_subscribers() {
             tmux_session_name: None,
             tmux_window_name: None,
             pinned: false,
-            last_state_change_message_uuid: None,
         },
     };
 

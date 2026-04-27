@@ -134,10 +134,6 @@ fn routes() -> axum::Router<AppState> {
         .route("/navigate", post(routes::navigate))
         .route("/pin", post(routes::pin))
         .route("/status", get(routes::status))
-        .route(
-            "/sessions/{session_id}/messages-since-state-change",
-            get(routes::messages_since_state_change),
-        )
 }
 
 /// Build the axum router with shared state

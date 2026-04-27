@@ -3,7 +3,7 @@ use std::net::IpAddr;
 use std::sync::Arc;
 
 use axum::Json;
-use axum::extract::{FromRequest, Path, Query, State};
+use axum::extract::{FromRequest, Query, State};
 use axum::extract::ws::WebSocketUpgrade;
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
@@ -11,7 +11,7 @@ use axum::Extension;
 use tracing::{debug, info};
 
 use crate::models::*;
-use crate::process_discovery::{read_last_lines, read_last_message_uuid, resolve_git_branch};
+use crate::process_discovery::{read_last_lines, resolve_git_branch};
 
 fn populate_last_lines(session: &mut Session) {
     if let Some(ref path) = session.transcript_path {
@@ -55,10 +55,6 @@ pub async fn session_add(
         .as_deref()
         .map(crate::process_discovery::infer_session_state)
         .unwrap_or_else(|| "active".to_string());
-    let last_state_change_message_uuid = req
-        .transcript_path
-        .as_deref()
-        .and_then(|p| crate::process_discovery::read_last_message_uuid(std::path::Path::new(p)));
     let session = Session {
         session_id: req.session_id.clone(),
         transcript_path: req.transcript_path,
@@ -73,7 +69,6 @@ pub async fn session_add(
         tmux_session_name,
         tmux_window_name,
         pinned: false,
-        last_state_change_message_uuid,
     };
     let mut s = lock_state(&state);
     s.sessions.insert(req.session_id, session.clone());
@@ -172,35 +167,17 @@ pub async fn notify(
         );
     }
 
-    let new_state = match req.notification_type.as_deref() {
-        Some("stop") => "idle",
-        Some("permission_prompt") => "waiting_for_permission",
-        _ => "waiting_for_user",
-    };
-
-    let transcript_path_for_anchor: Option<String> = {
-        let s = lock_state(&state);
-        match s.sessions.get(&req.session_id) {
-            Some(session) if session.current_state.as_deref() != Some(new_state) => {
-                session.transcript_path.clone()
-            }
-            _ => None,
-        }
-    };
-
-    let new_anchor = transcript_path_for_anchor
-        .as_deref()
-        .and_then(|p| read_last_message_uuid(std::path::Path::new(p)));
-
+    // Update session state based on notification type
     {
         let mut s = lock_state(&state);
         if let Some(session) = s.sessions.get_mut(&req.session_id) {
-            let actually_changed = session.current_state.as_deref() != Some(new_state);
+            let new_state = match req.notification_type.as_deref() {
+                Some("stop") => "idle",
+                Some("permission_prompt") => "waiting_for_permission",
+                _ => "waiting_for_user",
+            };
             session.current_state = Some(new_state.to_string());
             session.last_updated = Some(chrono::Utc::now().to_rfc3339());
-            if actually_changed {
-                session.last_state_change_message_uuid = new_anchor;
-            }
             s.broadcast(StateEvent::StateChanged {
                 session_id: req.session_id.clone(),
                 state: new_state.to_string(),
@@ -258,30 +235,11 @@ pub async fn state_update(
     if !VALID_STATES.contains(&req.state.as_str()) {
         return StatusCode::BAD_REQUEST;
     }
-    let transcript_path_for_anchor: Option<String> = {
-        let s = lock_state(&state);
-        match s.sessions.get(&req.session_id) {
-            Some(session) if session.current_state.as_deref() != Some(req.state.as_str()) => {
-                session.transcript_path.clone()
-            }
-            Some(_) => None,
-            None => return StatusCode::NOT_FOUND,
-        }
-    };
-
-    let new_anchor = transcript_path_for_anchor
-        .as_deref()
-        .and_then(|p| read_last_message_uuid(std::path::Path::new(p)));
-
     let mut s = lock_state(&state);
     match s.sessions.get_mut(&req.session_id) {
         Some(session) => {
-            let actually_changed = session.current_state.as_deref() != Some(req.state.as_str());
             session.current_state = Some(req.state.clone());
             session.last_updated = Some(chrono::Utc::now().to_rfc3339());
-            if actually_changed {
-                session.last_state_change_message_uuid = new_anchor;
-            }
             s.broadcast(StateEvent::StateChanged { session_id: req.session_id, state: req.state });
             StatusCode::OK
         }
@@ -306,98 +264,6 @@ pub async fn pin(
             StatusCode::OK
         }
         None => StatusCode::NOT_FOUND,
-    }
-}
-
-/// Response body for GET /sessions/:session_id/messages-since-state-change
-#[derive(Debug, Clone, serde::Serialize)]
-pub struct MessagesSinceStateChangeResponse {
-    pub session_id: String,
-    pub anchor_uuid: Option<String>,
-    pub anchor_found: bool,
-    pub messages: Vec<serde_json::Value>,
-}
-
-/// @spec MSGS-001: GET /sessions/:session_id/messages-since-state-change
-pub async fn messages_since_state_change(
-    State(state): State<AppState>,
-    Path(session_id): Path<String>,
-) -> Result<Json<MessagesSinceStateChangeResponse>, StatusCode> {
-    info!(session_id = %session_id, "GET /sessions/:session_id/messages-since-state-change");
-
-    // Snapshot what we need under the lock, then drop it before file I/O.
-    let (transcript_path, anchor_uuid) = {
-        let s = lock_state(&state);
-        let session = match s.sessions.get(&session_id) {
-            Some(sess) => sess,
-            None => return Err(StatusCode::NOT_FOUND),
-        };
-        (
-            session.transcript_path.clone(),
-            session.last_state_change_message_uuid.clone(),
-        )
-    };
-
-    // Read the transcript file (if any). On any failure (missing path, missing
-    // file, unreadable) → empty result with anchor_found: false.
-    let lines: Vec<serde_json::Value> = match transcript_path
-        .as_deref()
-        .and_then(|p| std::fs::read_to_string(p).ok())
-    {
-        Some(content) => content
-            .lines()
-            .filter_map(|line| {
-                let trimmed = line.trim();
-                if trimmed.is_empty() {
-                    return None;
-                }
-                serde_json::from_str::<serde_json::Value>(trimmed).ok()
-            })
-            .collect(),
-        None => {
-            return Ok(Json(MessagesSinceStateChangeResponse {
-                session_id,
-                anchor_uuid,
-                anchor_found: false,
-                messages: vec![],
-            }));
-        }
-    };
-
-    match &anchor_uuid {
-        None => {
-            // No anchor recorded yet → return all transcript entries.
-            Ok(Json(MessagesSinceStateChangeResponse {
-                session_id,
-                anchor_uuid: None,
-                anchor_found: false,
-                messages: lines,
-            }))
-        }
-        Some(uuid) => {
-            // Find the line whose `uuid` field matches; return everything AFTER it.
-            let position = lines
-                .iter()
-                .position(|v| v.get("uuid").and_then(|u| u.as_str()) == Some(uuid.as_str()));
-            match position {
-                Some(idx) => {
-                    let messages: Vec<serde_json::Value> =
-                        lines.into_iter().skip(idx + 1).collect();
-                    Ok(Json(MessagesSinceStateChangeResponse {
-                        session_id,
-                        anchor_uuid: Some(uuid.clone()),
-                        anchor_found: true,
-                        messages,
-                    }))
-                }
-                None => Ok(Json(MessagesSinceStateChangeResponse {
-                    session_id,
-                    anchor_uuid: Some(uuid.clone()),
-                    anchor_found: false,
-                    messages: vec![],
-                })),
-            }
-        }
     }
 }
 

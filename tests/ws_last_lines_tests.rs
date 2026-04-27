@@ -80,7 +80,6 @@ async fn ws_snapshot_includes_last_lines() {
             tmux_session_name: None,
             tmux_window_name: None,
             pinned: false,
-            last_state_change_message_uuid: None,
         },
     );
     let state: AppState = Arc::new(Mutex::new(state_inner));

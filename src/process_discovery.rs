@@ -340,12 +340,6 @@ pub fn discover_sessions_with_processes(
                 .map(|ctx| (Some(ctx.session_name), Some(ctx.window_name)))
                 .unwrap_or((None, None));
 
-            // Initialize anchor to the last uuid-bearing entry of the
-            // transcript at discovery time (Decision 6 / SESS-001).
-            let last_state_change_message_uuid = transcript_path
-                .as_deref()
-                .and_then(|p| read_last_message_uuid(Path::new(p)));
-
             Some(Session {
                 session_id,
                 cwd: Some(proc.cwd.clone()),
@@ -360,7 +354,6 @@ pub fn discover_sessions_with_processes(
                 tmux_session_name,
                 tmux_window_name,
                 pinned: false,
-                last_state_change_message_uuid,
             })
         })
         .collect()
@@ -519,31 +512,6 @@ pub fn read_last_lines(path: &Path) -> Option<Vec<serde_json::Value>> {
     }
 
     Some(ring.into_iter().collect())
-}
-
-/// Read a JSONL transcript file and return the `uuid` of the last
-/// uuid-bearing entry, walking backward past trailing entries that lack a
-/// `uuid` field (e.g. `permission-mode`, `file-history-snapshot`).
-///
-/// Returns `None` for missing/empty files, files with no uuid-bearing
-/// entries, or unreadable files. Malformed JSON lines are skipped without
-/// panicking.
-pub fn read_last_message_uuid(transcript_path: &Path) -> Option<String> {
-    let content = fs::read_to_string(transcript_path).ok()?;
-    for line in content.lines().rev() {
-        let line = line.trim();
-        if line.is_empty() {
-            continue;
-        }
-        let value: serde_json::Value = match serde_json::from_str(line) {
-            Ok(v) => v,
-            Err(_) => continue,
-        };
-        if let Some(uuid) = value.get("uuid").and_then(|u| u.as_str()) {
-            return Some(uuid.to_string());
-        }
-    }
-    None
 }
 
 /// Parse a JSONL transcript file and return the last `permissionMode` value

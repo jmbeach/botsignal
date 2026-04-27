@@ -272,7 +272,6 @@ async fn successful_session_remove() {
                 tmux_session_name: None,
                 tmux_window_name: None,
                 pinned: false,
-                last_state_change_message_uuid: None,
             },
         );
     }

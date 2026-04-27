@@ -74,7 +74,6 @@ async fn start_server_with_tracking(
                 tmux_session_name: None,
                 tmux_window_name: None,
                 pinned: false,
-                last_state_change_message_uuid: None,
             },
         );
     }

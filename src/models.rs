@@ -109,16 +109,6 @@ pub struct Session {
     pub tmux_window_name: Option<String>,
     #[serde(default)]
     pub pinned: bool,
-    /// UUID of the last transcript message observed at the moment this
-    /// session's `current_state` last changed. Updated by every code path
-    /// that mutates `current_state` (the `/notify` and `/state-update`
-    /// handlers, and the state poller's inference loop). `None` when the
-    /// transcript had no uuid-bearing entries at the time of the flip.
-    ///
-    /// Always serialized (possibly as `null`) so clients can rely on the
-    /// key being present in `GET /status` responses.
-    #[serde(default)]
-    pub last_state_change_message_uuid: Option<String>,
 }
 
 /// Request body for POST /pin
