@@ -7,7 +7,7 @@ Every entry in Claude Code's transcript JSONL files carries a stable `uuid` fiel
 ## Goals / Non-Goals
 
 **Goals:**
-- Provide an HTTP endpoint that returns all transcript messages a session emitted since its last observed state transition.
+- Provide an HTTP endpoint that returns all transcript messages a session emitted as part of its most recent activity window — i.e., from the *previous* state transition through end-of-file.
 - Use the message `uuid` as the anchor (not byte offset or timestamp) so the mechanism survives transcript rewrites.
 - Keep the `StateChanged` broadcast payload unchanged (additive work only on the session model).
 
@@ -27,13 +27,28 @@ Alternatives considered:
 - **Byte offset**: fastest to resolve, but brittle if the transcript compacts.
 - **Timestamp**: requires full scan and has granularity issues if multiple messages share a timestamp.
 
-### Decision 2: Capture anchor at the moment `current_state` changes [SESS-001]
+### Decision 2: Lagging two-anchor model [SESS-001]
 
-Every place that mutates `current_state` (the `/notify` handler, `/state-update`, and the state poller's inference loop) must also record the uuid of the most recent transcript message at the time of the flip into a new `Session.last_state_change_message_uuid` field. If no messages exist yet, the anchor is `None` and the endpoint returns everything.
+A first-pass design captured a single anchor at the moment of the state change and returned messages strictly after it. Manual testing showed this is the wrong window: the message that *triggered* the transition (e.g., the assistant reply that caused state → idle) lands AT the anchor and is therefore excluded — callers see only what gets appended after the transition (often just a `system away_summary` line), not the activity that led up to it.
+
+This change uses a **lagging two-anchor model**:
+
+- `last_state_change_message_uuid` — the uuid of the most recent uuid-bearing transcript entry at the moment of the *most recent* transition. Internal bookkeeping; not used directly by the endpoint.
+- `prev_state_change_message_uuid` — the value `last_state_change_message_uuid` held *before* the most recent transition. This is the anchor the endpoint reads from.
+
+On every real `current_state` transition, the daemon does:
+```
+prev = current   // shift the previous "current" down to "prev"
+current = read_last_message_uuid(transcript)   // re-capture
+```
+
+The endpoint reads from `prev` with no upper cutoff, returning every transcript entry from the line after `prev` through end-of-file at fetch time. This naturally includes the message that triggered the most recent transition plus the entire activity window that preceded it, *plus* any late-arriving entries appended after the transition (e.g. the `system away_summary`) — nothing is lost to a hard upper bound.
+
+Idempotent same-state `/notify` and `/state-update` calls advance neither field. The shift happens atomically with the `current_state` write under the existing session mutex (Decision 10).
 
 ### Decision 3: Resolve messages by linear scan of the JSONL
 
-Transcript files are modest and already read end-to-end elsewhere. The endpoint reads the transcript, walks the lines, and once it finds the anchor uuid, collects every subsequent line. If the anchor is never found (transcript rotated or truncated), respond with an empty list plus `anchor_found: false` so callers can decide how to handle it.
+Transcript files are modest and already read end-to-end elsewhere. The endpoint reads the transcript, walks the lines, and once it finds the `prev` anchor uuid, collects every subsequent line through end-of-file. If the anchor is never found (transcript rotated or truncated), respond with an empty list plus `anchor_found: false` so callers can decide how to handle it. There is no upper cutoff at `last_state_change_message_uuid` — the next transition will close this window by shifting both anchors.
 
 ### Decision 4: New endpoint path `GET /sessions/:session_id/messages-since-state-change` [MSGS-001]
 
@@ -65,7 +80,7 @@ Response shape gains:
 ## Risks / Trade-offs
 
 - **Large message payloads**: long runs between state changes can produce many messages (including tool results with large content). → Apply a sensible default cap (see Decision 5) and let callers override via a `limit` query param. Callers are expected to pull on demand; no auto-broadcast.
-- **Anchor lost after daemon restart**: the anchor lives in memory. After restart, the first status-change for a known session may have no anchor. → On restart/rediscovery, set the anchor to the current last transcript uuid so the first post-restart fetch returns empty (rather than the whole file).
+- **Anchors lost after daemon restart**: the anchors live in memory. After restart, neither has been observed for the new daemon process. → On restart/rediscovery, initialize `last_state_change_message_uuid` to the current last transcript uuid and `prev_state_change_message_uuid` to `None`. The first post-restart fetch returns the full transcript with `anchor_found: false`; the next real transition shifts the freshly-captured `last` into `prev` and the endpoint becomes useful.
 - **Transcript rotation**: if Claude Code rewrites the transcript, the anchor uuid may disappear. → Endpoint reports `anchor_found: false` and returns an empty list; no crash.
 - **Race between state flip and transcript flush**: a state change may be recorded before the transcript is flushed, making the "latest uuid at flip time" slightly stale. → Acceptable: the next fetch includes any messages whose uuid came after the anchor. Worst case is including one extra message from the previous window, which is preferable to missing one.
 
@@ -75,17 +90,17 @@ Verified against real transcripts at `~/.claude/projects/*/*.jsonl`: entries of 
 
 This keeps "anchor = uuid" as a single universal rule. A null-anchor-dumps-everything fallback would be surprisingly noisy because uuid-less lines (snapshots, permission-mode) frequently land at the tail.
 
-### Decision 7: Anchor is exclusive
+### Decision 7: `prev` anchor is exclusive
 
-Response contains only lines *after* the anchor, not the anchor message itself. The anchor represents "end of previous window"; including it would produce duplicates when clients poll repeatedly across state changes.
+Response contains only lines *after* the `prev` anchor, not the anchor message itself. `prev` represents "end of the window before the most recent activity window"; including it would produce duplicates when clients poll repeatedly across state changes.
 
-### Decision 8: Anchor advances only on real state transitions
+### Decision 8: Anchors advance only on real state transitions
 
-Idempotent `/notify` or `/state-update` calls that don't change `current_state` must not advance the anchor. Implementation: compare new state to old under the session mutex; only update the anchor when `current_state` actually differs from the prior value. This prevents idempotent hook calls from shrinking the response window.
+Idempotent `/notify` or `/state-update` calls that don't change `current_state` must not advance either `prev` or `last`. Implementation: compare new state to old under the session mutex; only perform the `prev = last; last = new_uuid` shift when `current_state` actually differs from the prior value. This prevents idempotent hook calls from collapsing the response window.
 
 ### Decision 9: Include sidechain and uuid-less entries
 
-The endpoint returns all raw JSONL entries between the anchor and the tail, including:
+The endpoint returns all raw JSONL entries between the `prev` anchor and end-of-file, including:
 - entries with `isSidechain: true`
 - entries that lack a `uuid` (e.g. `permission-mode`, `file-history-snapshot`)
 
