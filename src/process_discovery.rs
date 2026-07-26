@@ -494,8 +494,10 @@ pub fn deduplicate_sessions(
 }
 
 /// Read a JSONL transcript file and return the uuid of the last
-/// uuid-bearing entry (walking back from EOF). Returns `None` if the file
-/// cannot be opened or contains no entries with a `uuid` field.
+/// uuid-bearing entry. Scans forward end-to-end, remembering the most recent
+/// `uuid` field seen; the caller treats the result as the tail anchor.
+/// Returns `None` if the file cannot be opened or contains no entries with a
+/// `uuid` field.
 pub fn read_last_message_uuid(transcript_path: &str) -> Option<String> {
     let file = File::open(transcript_path).ok()?;
     let reader = std::io::BufReader::new(file);

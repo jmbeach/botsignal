@@ -181,6 +181,26 @@ pub mod testing {
             .collect()
     }
 
+    /// Anchor-aware variant: callers pass `(session_id, new_state, mtime, new_last_anchor_uuid)`
+    /// so anchor-shift behavior can actually be exercised from tests. The
+    /// 3-tuple `apply_state_updates_pub` below predates the anchor logic and
+    /// hardcodes the anchor to `None`; prefer this entry point for new tests.
+    pub fn apply_state_updates_with_anchor_pub(
+        state: &AppState,
+        updates: Vec<(String, String, String, Option<String>)>,
+    ) {
+        let updates: Vec<StateUpdate> = updates
+            .into_iter()
+            .map(|(id, new_state, mtime, anchor)| StateUpdate {
+                session_id: id,
+                new_state,
+                mtime_rfc3339: mtime,
+                new_last_anchor_uuid: anchor,
+            })
+            .collect();
+        apply_state_updates(state, &updates);
+    }
+
     pub fn apply_state_updates_pub(
         state: &AppState,
         updates: Vec<(String, String, String)>,

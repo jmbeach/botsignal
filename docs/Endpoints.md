@@ -52,6 +52,69 @@ HTTP/1.1 200 OK
 
 ---
 
+## GET /sessions/:session_id/messages-since-state-change
+
+Return the raw transcript JSONL entries for a session from its `prev_state_change_message_uuid` anchor (exclusive) through end-of-file, with no upper cutoff. This lets a client fetch everything that happened around and after the most recent state transition, including the message that triggered it and any entries appended afterward.
+
+Each session tracks two anchors, both updated atomically with `current_state` on every real transition (via `/notify`, `/state-update`, or the state-poller's inference loop): `last_state_change_message_uuid` (the transcript tail at the most recent transition) and `prev_state_change_message_uuid` (the value `last_state_change_message_uuid` held before that transition). This endpoint reads from `prev_state_change_message_uuid`.
+
+### Request Body
+
+None.
+
+### Response
+
+| Status          | Body                                       |
+|-----------------|---------------------------------------------|
+| `200 OK`        | JSON object (see schema below)             |
+| `404 Not Found` | Session with given `session_id` not found  |
+
+#### Response Body Schema
+
+```json
+{
+  "session_id": "string",
+  "anchor_uuid": "string | null",
+  "anchor_found": "boolean",
+  "messages": ["object"]
+}
+```
+
+| Field          | Type            | Description                                                                                     |
+|----------------|-----------------|---------------------------------------------------------------------------------------------------|
+| `session_id`   | `string`        | Unique identifier for the session.                                                                |
+| `anchor_uuid`  | `string\|null`  | The `prev_state_change_message_uuid` used to resolve the window, or `null` if none is recorded.  |
+| `anchor_found` | `boolean`       | Whether `anchor_uuid` was located in the transcript. `false` if there is no anchor, the anchor isn't in the transcript, or the transcript is missing/unreadable. |
+| `messages`     | `array<object>` | Raw JSONL entries from the transcript. Empty when `anchor_found` is `false` and an anchor was expected but not located, or the transcript couldn't be read; contains every entry when there's no anchor yet; contains every entry after the anchor when found. |
+
+### Example Request
+
+```bash
+curl http://127.0.0.1:3456/sessions/abc-123/messages-since-state-change
+```
+
+### Example Response
+
+```json
+{
+  "session_id": "abc-123",
+  "anchor_uuid": "9f2c1e3a-...-uuid",
+  "anchor_found": true,
+  "messages": [
+    { "uuid": "...", "type": "assistant", "role": "assistant" },
+    { "type": "system", "subtype": "away_summary" }
+  ]
+}
+```
+
+When the session is unknown:
+
+```
+HTTP/1.1 404 Not Found
+```
+
+---
+
 ## POST /session-remove
 
 Remove a tracked Claude session. The operation is idempotent -- removing a session that does not exist still returns `200 OK`.

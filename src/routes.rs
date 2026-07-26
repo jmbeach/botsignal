@@ -174,51 +174,67 @@ pub async fn notify(
     }
 
     // Determine new state and check if it constitutes a real transition.
-    // Read transcript_path under the lock, then drop the lock to read the
-    // last uuid from disk, then re-lock to perform the atomic shift.
     let new_state = match req.notification_type.as_deref() {
         Some("stop") => "idle",
         Some("permission_prompt") => "waiting_for_permission",
         _ => "waiting_for_user",
     };
 
-    let (is_transition, transcript_path_opt) = {
-        let s = lock_state(&state);
-        match s.sessions.get(&req.session_id) {
-            Some(session) => {
-                let is_transition =
-                    session.current_state.as_deref() != Some(new_state);
-                (is_transition, session.transcript_path.clone())
+    // Compare-and-retry: only pay the transcript-read cost (a full linear
+    // file scan) when a snapshot taken under the lock indicates a real
+    // transition is happening — this endpoint is called on the vast majority
+    // of hook events where the state doesn't actually change. We verify the
+    // snapshot is still current before applying; if another writer raced us,
+    // we loop and recompute rather than trusting a stale read, which closes
+    // the TOCTOU window without paying the read cost on every call.
+    loop {
+        let (observed_state, transcript_path_opt) = {
+            let s = lock_state(&state);
+            match s.sessions.get(&req.session_id) {
+                Some(session) => (session.current_state.clone(), session.transcript_path.clone()),
+                None => break,
             }
-            None => (false, None),
+        };
+
+        let is_transition = observed_state.as_deref() != Some(new_state);
+
+        if !is_transition {
+            let mut s = lock_state(&state);
+            match s.sessions.get_mut(&req.session_id) {
+                Some(session) if session.current_state == observed_state => {
+                    session.current_state = Some(new_state.to_string());
+                    session.last_updated = Some(chrono::Utc::now().to_rfc3339());
+                    s.broadcast(StateEvent::StateChanged {
+                        session_id: req.session_id.clone(),
+                        state: new_state.to_string(),
+                    });
+                    break;
+                }
+                Some(_) => continue, // state moved under us — retry with a fresh snapshot
+                None => break,
+            }
         }
-    };
 
-    let new_last_anchor: Option<String> = if is_transition {
-        transcript_path_opt
+        let new_last_anchor: Option<String> = transcript_path_opt
             .as_deref()
-            .and_then(read_last_message_uuid)
-    } else {
-        None
-    };
+            .and_then(read_last_message_uuid);
 
-    {
         let mut s = lock_state(&state);
-        if let Some(session) = s.sessions.get_mut(&req.session_id) {
-            // Re-check transition under the lock (state may have changed).
-            let is_transition_now =
-                session.current_state.as_deref() != Some(new_state);
-            if is_transition_now {
+        match s.sessions.get_mut(&req.session_id) {
+            Some(session) if session.current_state == observed_state => {
                 let prior_last = session.last_state_change_message_uuid.clone();
                 session.prev_state_change_message_uuid = prior_last;
                 session.last_state_change_message_uuid = new_last_anchor;
+                session.current_state = Some(new_state.to_string());
+                session.last_updated = Some(chrono::Utc::now().to_rfc3339());
+                s.broadcast(StateEvent::StateChanged {
+                    session_id: req.session_id.clone(),
+                    state: new_state.to_string(),
+                });
+                break;
             }
-            session.current_state = Some(new_state.to_string());
-            session.last_updated = Some(chrono::Utc::now().to_rfc3339());
-            s.broadcast(StateEvent::StateChanged {
-                session_id: req.session_id.clone(),
-                state: new_state.to_string(),
-            });
+            Some(_) => continue, // state moved under us — retry with a fresh snapshot
+            None => break,
         }
     }
 
@@ -273,48 +289,67 @@ pub async fn state_update(
         return StatusCode::BAD_REQUEST;
     }
 
-    // Read transcript_path under the lock; drop it to read the last uuid from
-    // disk; then re-lock to perform the atomic shift alongside state write.
-    let (exists, is_transition, transcript_path_opt) = {
-        let s = lock_state(&state);
-        match s.sessions.get(&req.session_id) {
-            Some(session) => {
-                let is_transition =
-                    session.current_state.as_deref() != Some(req.state.as_str());
-                (true, is_transition, session.transcript_path.clone())
+    // Compare-and-retry: only pay the transcript-read cost (a full linear
+    // file scan) when a snapshot taken under the lock indicates a real
+    // transition is happening — this endpoint fires on nearly every hook
+    // event (UserPromptSubmit, PreToolUse) and is idempotent the vast
+    // majority of the time. We verify the snapshot is still current before
+    // applying; if another writer raced us, we loop and recompute rather
+    // than trusting a stale read, which closes the TOCTOU window without
+    // paying the read cost on every call.
+    loop {
+        let (exists, observed_state, transcript_path_opt) = {
+            let s = lock_state(&state);
+            match s.sessions.get(&req.session_id) {
+                Some(session) => (true, session.current_state.clone(), session.transcript_path.clone()),
+                None => (false, None, None),
             }
-            None => (false, false, None),
+        };
+
+        if !exists {
+            return StatusCode::NOT_FOUND;
         }
-    };
 
-    if !exists {
-        return StatusCode::NOT_FOUND;
-    }
+        let is_transition = observed_state.as_deref() != Some(req.state.as_str());
 
-    let new_last_anchor: Option<String> = if is_transition {
-        transcript_path_opt
+        if !is_transition {
+            let mut s = lock_state(&state);
+            match s.sessions.get_mut(&req.session_id) {
+                Some(session) if session.current_state == observed_state => {
+                    session.current_state = Some(req.state.clone());
+                    session.last_updated = Some(chrono::Utc::now().to_rfc3339());
+                    s.broadcast(StateEvent::StateChanged {
+                        session_id: req.session_id.clone(),
+                        state: req.state.clone(),
+                    });
+                    return StatusCode::OK;
+                }
+                Some(_) => continue, // state moved under us — retry with a fresh snapshot
+                None => return StatusCode::NOT_FOUND,
+            }
+        }
+
+        let new_last_anchor: Option<String> = transcript_path_opt
             .as_deref()
-            .and_then(read_last_message_uuid)
-    } else {
-        None
-    };
+            .and_then(read_last_message_uuid);
 
-    let mut s = lock_state(&state);
-    match s.sessions.get_mut(&req.session_id) {
-        Some(session) => {
-            let is_transition_now =
-                session.current_state.as_deref() != Some(req.state.as_str());
-            if is_transition_now {
+        let mut s = lock_state(&state);
+        match s.sessions.get_mut(&req.session_id) {
+            Some(session) if session.current_state == observed_state => {
                 let prior_last = session.last_state_change_message_uuid.clone();
                 session.prev_state_change_message_uuid = prior_last;
                 session.last_state_change_message_uuid = new_last_anchor;
+                session.current_state = Some(req.state.clone());
+                session.last_updated = Some(chrono::Utc::now().to_rfc3339());
+                s.broadcast(StateEvent::StateChanged {
+                    session_id: req.session_id.clone(),
+                    state: req.state.clone(),
+                });
+                return StatusCode::OK;
             }
-            session.current_state = Some(req.state.clone());
-            session.last_updated = Some(chrono::Utc::now().to_rfc3339());
-            s.broadcast(StateEvent::StateChanged { session_id: req.session_id, state: req.state });
-            StatusCode::OK
+            Some(_) => continue, // state moved under us — retry with a fresh snapshot
+            None => return StatusCode::NOT_FOUND,
         }
-        None => StatusCode::NOT_FOUND,
     }
 }
 

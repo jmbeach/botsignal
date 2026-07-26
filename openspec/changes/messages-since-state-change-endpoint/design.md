@@ -64,18 +64,9 @@ Keeps the existing session endpoints unchanged. Response shape:
 
 Alternatives considered: extending `GET /status` — rejected because it would bloat every status poll with potentially large message arrays for every session.
 
-### Decision 5: Default response limit
+### Decision 5: No default response limit (deferred)
 
-Cap the response at a sensible default (proposed: **500** messages from the tail of the post-anchor window) to protect clients and the daemon from runaway transcripts. Callers can override via a `?limit=N` query param. When the cap is hit, response includes `truncated: true` and the messages returned are the most recent N (so clients can still see the latest activity); a future iteration can add `?after_uuid=` for pagination through the full window.
-
-Response shape gains:
-```json
-{
-  "truncated": false,
-  "limit": 500,
-  ...
-}
-```
+Earlier drafts proposed a default 500-message cap with `truncated`/`limit` fields and a `?limit=N` query param. This is **deferred**: the endpoint currently returns the entire window from `prev` through end-of-file with no cap. If runaway transcripts become a problem in practice, revisit this decision and add a cap + pagination then.
 
 ## Risks / Trade-offs
 
@@ -110,6 +101,6 @@ Clients filter by type/role as needed. Keeping the server uniform avoids hidden 
 
 Read and update the anchor under the existing session mutex (`Arc<Mutex<State>>` in `src/models.rs`). State mutations already serialize on this mutex; piggybacking keeps the anchor atomic with the `current_state` write — no new locking primitive needed.
 
-### Decision 11: Missing transcript path returns an error
+### Decision 11: Missing or unreadable transcript returns 200 + anchor_found:false
 
-If the session has no `transcript_path`, respond with `404 Not Found` and a body like `{ "error": "session has no transcript_path" }`. The session exists but has no transcript to read, so there is no meaningful response to give; signaling that explicitly is more honest than a silent empty success. `404` is preferred over `409` to stay consistent with the "transcript missing/unreadable" case, which should likewise be an error rather than a silent empty success — see the corresponding spec scenario for the unreadable-transcript path.
+If the session has no `transcript_path`, or the file is missing/unreadable, respond `200 OK` with `{ anchor_found: false, messages: [] }`. This matches the spec scenario "Transcript unreadable" and keeps the endpoint shape uniform with the "anchor not found" case. An earlier draft of this design called for a `404` here; that was discarded in favor of the spec's silent-empty-success because callers polling on a websocket transition want a single response shape rather than branching on session-vs-transcript-missing.
