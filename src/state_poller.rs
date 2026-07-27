@@ -14,6 +14,10 @@ struct StateUpdate {
     session_id: String,
     new_state: String,
     mtime_rfc3339: String,
+    /// uuid of the latest uuid-bearing transcript entry at detection time.
+    /// Used to set `last_state_change_message_uuid` after shifting the prior
+    /// `last` value down to `prev`.
+    new_last_anchor_uuid: Option<String>,
 }
 
 /// Phase 1: Lock state, collect sessions that have transcript paths, unlock.
@@ -70,10 +74,16 @@ fn check_transcripts(sessions: Vec<SessionPollInfo>) -> Vec<StateUpdate> {
 
         // Only produce an update if the state actually changed
         if info.current_state.as_deref() != Some(new_state.as_str()) {
+            // Capture the latest uuid-bearing transcript entry at detection
+            // time. This is read in Phase 2 (no lock held) per Decision 10.
+            let new_last_anchor_uuid =
+                crate::process_discovery::read_last_message_uuid(&info.transcript_path);
+
             updates.push(StateUpdate {
                 session_id: info.session_id,
                 new_state,
                 mtime_rfc3339,
+                new_last_anchor_uuid,
             });
         }
     }
@@ -94,12 +104,25 @@ fn apply_state_updates(state: &AppState, updates: &[StateUpdate]) {
 
     for update in updates {
         if let Some(session) = guard.sessions.get_mut(&update.session_id) {
+            // Re-check that the inferred state still differs from the stored
+            // state under the lock, so we don't shift anchors if a concurrent
+            // writer (e.g. /notify) already moved current_state to match.
+            if session.current_state.as_deref() == Some(update.new_state.as_str()) {
+                continue;
+            }
+
             tracing::info!(
                 session_id = %update.session_id,
                 old_state = ?session.current_state,
                 new_state = %update.new_state,
                 "State poller detected state change"
             );
+
+            // Lagging two-anchor shift: prev = current; current = uuid_at_detection.
+            let prior_last = session.last_state_change_message_uuid.clone();
+            session.prev_state_change_message_uuid = prior_last;
+            session.last_state_change_message_uuid = update.new_last_anchor_uuid.clone();
+
             session.current_state = Some(update.new_state.clone());
             session.last_updated = Some(update.mtime_rfc3339.clone());
             let snapshot = session.clone();
@@ -158,6 +181,26 @@ pub mod testing {
             .collect()
     }
 
+    /// Anchor-aware variant: callers pass `(session_id, new_state, mtime, new_last_anchor_uuid)`
+    /// so anchor-shift behavior can actually be exercised from tests. The
+    /// 3-tuple `apply_state_updates_pub` below predates the anchor logic and
+    /// hardcodes the anchor to `None`; prefer this entry point for new tests.
+    pub fn apply_state_updates_with_anchor_pub(
+        state: &AppState,
+        updates: Vec<(String, String, String, Option<String>)>,
+    ) {
+        let updates: Vec<StateUpdate> = updates
+            .into_iter()
+            .map(|(id, new_state, mtime, anchor)| StateUpdate {
+                session_id: id,
+                new_state,
+                mtime_rfc3339: mtime,
+                new_last_anchor_uuid: anchor,
+            })
+            .collect();
+        apply_state_updates(state, &updates);
+    }
+
     pub fn apply_state_updates_pub(
         state: &AppState,
         updates: Vec<(String, String, String)>,
@@ -168,6 +211,7 @@ pub mod testing {
                 session_id: id,
                 new_state,
                 mtime_rfc3339: mtime,
+                new_last_anchor_uuid: None,
             })
             .collect();
         apply_state_updates(state, &updates);

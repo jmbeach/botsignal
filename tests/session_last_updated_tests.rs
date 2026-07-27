@@ -34,6 +34,8 @@ fn session_struct_has_last_updated_field() {
         tmux_session_name: None,
         tmux_window_name: None,
         pinned: false,
+        last_state_change_message_uuid: None,
+        prev_state_change_message_uuid: None,
     };
 
     let json = serde_json::to_value(&session).unwrap();

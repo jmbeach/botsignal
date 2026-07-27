@@ -340,6 +340,10 @@ pub fn discover_sessions_with_processes(
                 .map(|ctx| (Some(ctx.session_name), Some(ctx.window_name)))
                 .unwrap_or((None, None));
 
+            let last_state_change_message_uuid = transcript_path
+                .as_deref()
+                .and_then(read_last_message_uuid);
+
             Some(Session {
                 session_id,
                 cwd: Some(proc.cwd.clone()),
@@ -354,6 +358,8 @@ pub fn discover_sessions_with_processes(
                 tmux_session_name,
                 tmux_window_name,
                 pinned: false,
+                last_state_change_message_uuid,
+                prev_state_change_message_uuid: None,
             })
         })
         .collect()
@@ -485,6 +491,33 @@ pub fn deduplicate_sessions(
     }
 
     results
+}
+
+/// Read a JSONL transcript file and return the uuid of the last
+/// uuid-bearing entry. Scans forward end-to-end, remembering the most recent
+/// `uuid` field seen; the caller treats the result as the tail anchor.
+/// Returns `None` if the file cannot be opened or contains no entries with a
+/// `uuid` field.
+pub fn read_last_message_uuid(transcript_path: &str) -> Option<String> {
+    let file = File::open(transcript_path).ok()?;
+    let reader = std::io::BufReader::new(file);
+    let mut last_uuid: Option<String> = None;
+
+    for line in reader.lines() {
+        let line = match line {
+            Ok(l) => l,
+            Err(_) => continue,
+        };
+        let value: serde_json::Value = match serde_json::from_str(&line) {
+            Ok(v) => v,
+            Err(_) => continue,
+        };
+        if let Some(uuid) = value.get("uuid").and_then(|u| u.as_str()) {
+            last_uuid = Some(uuid.to_string());
+        }
+    }
+
+    last_uuid
 }
 
 /// Read a JSONL file and return the last 5 valid JSON lines.

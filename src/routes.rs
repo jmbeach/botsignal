@@ -3,7 +3,7 @@ use std::net::IpAddr;
 use std::sync::Arc;
 
 use axum::Json;
-use axum::extract::{FromRequest, Query, State};
+use axum::extract::{FromRequest, Path, Query, State};
 use axum::extract::ws::WebSocketUpgrade;
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
@@ -11,7 +11,7 @@ use axum::Extension;
 use tracing::{debug, info};
 
 use crate::models::*;
-use crate::process_discovery::{read_last_lines, resolve_git_branch};
+use crate::process_discovery::{read_last_lines, read_last_message_uuid, resolve_git_branch};
 
 fn populate_last_lines(session: &mut Session) {
     if let Some(ref path) = session.transcript_path {
@@ -55,6 +55,10 @@ pub async fn session_add(
         .as_deref()
         .map(crate::process_discovery::infer_session_state)
         .unwrap_or_else(|| "active".to_string());
+    let last_state_change_message_uuid = req
+        .transcript_path
+        .as_deref()
+        .and_then(read_last_message_uuid);
     let session = Session {
         session_id: req.session_id.clone(),
         transcript_path: req.transcript_path,
@@ -69,6 +73,8 @@ pub async fn session_add(
         tmux_session_name,
         tmux_window_name,
         pinned: false,
+        last_state_change_message_uuid,
+        prev_state_change_message_uuid: None,
     };
     let mut s = lock_state(&state);
     s.sessions.insert(req.session_id, session.clone());
@@ -167,21 +173,68 @@ pub async fn notify(
         );
     }
 
-    // Update session state based on notification type
-    {
+    // Determine new state and check if it constitutes a real transition.
+    let new_state = match req.notification_type.as_deref() {
+        Some("stop") => "idle",
+        Some("permission_prompt") => "waiting_for_permission",
+        _ => "waiting_for_user",
+    };
+
+    // Compare-and-retry: only pay the transcript-read cost (a full linear
+    // file scan) when a snapshot taken under the lock indicates a real
+    // transition is happening — this endpoint is called on the vast majority
+    // of hook events where the state doesn't actually change. We verify the
+    // snapshot is still current before applying; if another writer raced us,
+    // we loop and recompute rather than trusting a stale read, which closes
+    // the TOCTOU window without paying the read cost on every call.
+    loop {
+        let (observed_state, transcript_path_opt) = {
+            let s = lock_state(&state);
+            match s.sessions.get(&req.session_id) {
+                Some(session) => (session.current_state.clone(), session.transcript_path.clone()),
+                None => break,
+            }
+        };
+
+        let is_transition = observed_state.as_deref() != Some(new_state);
+
+        if !is_transition {
+            let mut s = lock_state(&state);
+            match s.sessions.get_mut(&req.session_id) {
+                Some(session) if session.current_state == observed_state => {
+                    session.current_state = Some(new_state.to_string());
+                    session.last_updated = Some(chrono::Utc::now().to_rfc3339());
+                    s.broadcast(StateEvent::StateChanged {
+                        session_id: req.session_id.clone(),
+                        state: new_state.to_string(),
+                    });
+                    break;
+                }
+                Some(_) => continue, // state moved under us — retry with a fresh snapshot
+                None => break,
+            }
+        }
+
+        let new_last_anchor: Option<String> = transcript_path_opt
+            .as_deref()
+            .and_then(read_last_message_uuid);
+
         let mut s = lock_state(&state);
-        if let Some(session) = s.sessions.get_mut(&req.session_id) {
-            let new_state = match req.notification_type.as_deref() {
-                Some("stop") => "idle",
-                Some("permission_prompt") => "waiting_for_permission",
-                _ => "waiting_for_user",
-            };
-            session.current_state = Some(new_state.to_string());
-            session.last_updated = Some(chrono::Utc::now().to_rfc3339());
-            s.broadcast(StateEvent::StateChanged {
-                session_id: req.session_id.clone(),
-                state: new_state.to_string(),
-            });
+        match s.sessions.get_mut(&req.session_id) {
+            Some(session) if session.current_state == observed_state => {
+                let prior_last = session.last_state_change_message_uuid.clone();
+                session.prev_state_change_message_uuid = prior_last;
+                session.last_state_change_message_uuid = new_last_anchor;
+                session.current_state = Some(new_state.to_string());
+                session.last_updated = Some(chrono::Utc::now().to_rfc3339());
+                s.broadcast(StateEvent::StateChanged {
+                    session_id: req.session_id.clone(),
+                    state: new_state.to_string(),
+                });
+                break;
+            }
+            Some(_) => continue, // state moved under us — retry with a fresh snapshot
+            None => break,
         }
     }
 
@@ -235,15 +288,68 @@ pub async fn state_update(
     if !VALID_STATES.contains(&req.state.as_str()) {
         return StatusCode::BAD_REQUEST;
     }
-    let mut s = lock_state(&state);
-    match s.sessions.get_mut(&req.session_id) {
-        Some(session) => {
-            session.current_state = Some(req.state.clone());
-            session.last_updated = Some(chrono::Utc::now().to_rfc3339());
-            s.broadcast(StateEvent::StateChanged { session_id: req.session_id, state: req.state });
-            StatusCode::OK
+
+    // Compare-and-retry: only pay the transcript-read cost (a full linear
+    // file scan) when a snapshot taken under the lock indicates a real
+    // transition is happening — this endpoint fires on nearly every hook
+    // event (UserPromptSubmit, PreToolUse) and is idempotent the vast
+    // majority of the time. We verify the snapshot is still current before
+    // applying; if another writer raced us, we loop and recompute rather
+    // than trusting a stale read, which closes the TOCTOU window without
+    // paying the read cost on every call.
+    loop {
+        let (exists, observed_state, transcript_path_opt) = {
+            let s = lock_state(&state);
+            match s.sessions.get(&req.session_id) {
+                Some(session) => (true, session.current_state.clone(), session.transcript_path.clone()),
+                None => (false, None, None),
+            }
+        };
+
+        if !exists {
+            return StatusCode::NOT_FOUND;
         }
-        None => StatusCode::NOT_FOUND,
+
+        let is_transition = observed_state.as_deref() != Some(req.state.as_str());
+
+        if !is_transition {
+            let mut s = lock_state(&state);
+            match s.sessions.get_mut(&req.session_id) {
+                Some(session) if session.current_state == observed_state => {
+                    session.current_state = Some(req.state.clone());
+                    session.last_updated = Some(chrono::Utc::now().to_rfc3339());
+                    s.broadcast(StateEvent::StateChanged {
+                        session_id: req.session_id.clone(),
+                        state: req.state.clone(),
+                    });
+                    return StatusCode::OK;
+                }
+                Some(_) => continue, // state moved under us — retry with a fresh snapshot
+                None => return StatusCode::NOT_FOUND,
+            }
+        }
+
+        let new_last_anchor: Option<String> = transcript_path_opt
+            .as_deref()
+            .and_then(read_last_message_uuid);
+
+        let mut s = lock_state(&state);
+        match s.sessions.get_mut(&req.session_id) {
+            Some(session) if session.current_state == observed_state => {
+                let prior_last = session.last_state_change_message_uuid.clone();
+                session.prev_state_change_message_uuid = prior_last;
+                session.last_state_change_message_uuid = new_last_anchor;
+                session.current_state = Some(req.state.clone());
+                session.last_updated = Some(chrono::Utc::now().to_rfc3339());
+                s.broadcast(StateEvent::StateChanged {
+                    session_id: req.session_id.clone(),
+                    state: req.state.clone(),
+                });
+                return StatusCode::OK;
+            }
+            Some(_) => continue, // state moved under us — retry with a fresh snapshot
+            None => return StatusCode::NOT_FOUND,
+        }
     }
 }
 
@@ -265,6 +371,121 @@ pub async fn pin(
         }
         None => StatusCode::NOT_FOUND,
     }
+}
+
+/// Response body for GET /sessions/:session_id/messages-since-state-change.
+///
+/// `anchor_uuid` is the value of `prev_state_change_message_uuid` used to
+/// resolve the window — i.e., the *previous* state-change boundary, not the
+/// most recent one. The endpoint returns every transcript JSONL entry after
+/// that anchor through end-of-file at fetch time.
+#[derive(Debug, Clone, serde::Serialize)]
+pub struct MessagesSinceStateChangeResponse {
+    pub session_id: String,
+    pub anchor_uuid: Option<String>,
+    pub anchor_found: bool,
+    pub messages: Vec<serde_json::Value>,
+}
+
+pub async fn messages_since_state_change(
+    State(state): State<AppState>,
+    Path(session_id): Path<String>,
+) -> Result<Json<MessagesSinceStateChangeResponse>, StatusCode> {
+    info!(session_id = %session_id, "GET /sessions/:id/messages-since-state-change");
+
+    let (transcript_path_opt, prev_anchor) = {
+        let s = lock_state(&state);
+        match s.sessions.get(&session_id) {
+            Some(session) => (
+                session.transcript_path.clone(),
+                session.prev_state_change_message_uuid.clone(),
+            ),
+            None => return Err(StatusCode::NOT_FOUND),
+        }
+    };
+
+    // Read transcript file (if any). Missing or unreadable transcripts result
+    // in an empty messages list with anchor_found = false.
+    let transcript_lines: Option<Vec<serde_json::Value>> = match transcript_path_opt.as_deref() {
+        Some(path) => read_jsonl_entries(path),
+        None => None,
+    };
+
+    let lines = match transcript_lines {
+        Some(l) => l,
+        None => {
+            return Ok(Json(MessagesSinceStateChangeResponse {
+                session_id,
+                anchor_uuid: prev_anchor,
+                anchor_found: false,
+                messages: vec![],
+            }));
+        }
+    };
+
+    // No prev anchor recorded → return all entries with anchor_found=false.
+    let prev = match prev_anchor {
+        Some(p) => p,
+        None => {
+            return Ok(Json(MessagesSinceStateChangeResponse {
+                session_id,
+                anchor_uuid: None,
+                anchor_found: false,
+                messages: lines,
+            }));
+        }
+    };
+
+    // Scan for the prev anchor; collect everything after it.
+    let mut found_at: Option<usize> = None;
+    for (i, value) in lines.iter().enumerate() {
+        if let Some(uuid) = value.get("uuid").and_then(|u| u.as_str())
+            && uuid == prev
+        {
+            found_at = Some(i);
+            break;
+        }
+    }
+
+    match found_at {
+        Some(idx) => {
+            let messages = lines.into_iter().skip(idx + 1).collect();
+            Ok(Json(MessagesSinceStateChangeResponse {
+                session_id,
+                anchor_uuid: Some(prev),
+                anchor_found: true,
+                messages,
+            }))
+        }
+        None => Ok(Json(MessagesSinceStateChangeResponse {
+            session_id,
+            anchor_uuid: Some(prev),
+            anchor_found: false,
+            messages: vec![],
+        })),
+    }
+}
+
+/// Read a JSONL file and parse every valid line into a Value. Returns None if
+/// the file cannot be opened. Invalid JSON lines are silently skipped.
+fn read_jsonl_entries(path: &str) -> Option<Vec<serde_json::Value>> {
+    use std::io::BufRead;
+    let file = std::fs::File::open(path).ok()?;
+    let reader = std::io::BufReader::new(file);
+    let mut out = Vec::new();
+    for line in reader.lines() {
+        let line = match line {
+            Ok(l) => l,
+            Err(_) => continue,
+        };
+        if line.trim().is_empty() {
+            continue;
+        }
+        if let Ok(v) = serde_json::from_str::<serde_json::Value>(&line) {
+            out.push(v);
+        }
+    }
+    Some(out)
 }
 
 pub async fn ws_handler(

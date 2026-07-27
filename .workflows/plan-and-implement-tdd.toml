@@ -1,0 +1,210 @@
+workflow = "plan-and-implement-tdd"
+description = "{{feature_name}} Feature implementation using openspec to plan and TaskCreate / agent teams to implement"
+version = 1
+
+[vars.feature_name]
+description = "Name of the feature"
+required = true
+
+[vars.plan_file]
+description = "Plan file path"
+required = true
+
+[[steps]]
+id = "plan"
+title = "[{{feature_name}}] Plan the feature and create artifacts using /opsx:new"
+type = "human"
+
+[[steps]]
+id = "mark-progress"
+title = "[{{feature_name}}] Run 'gbiv mark --in-progress'"
+needs = ["plan"]
+
+[[steps]]
+id = "cbcp"
+title = "[{{feature_name}}] Create a branch, commit, and push (use /cbcp)"
+needs = ["mark-progress"]
+
+[[steps]]
+id = "add-ids"
+title = "[{{feature_name}}] Add grepable ID's to each spec that's been created"
+description = """
+For each spec file that was created for this effort:
+For each spec in the spec file:
+Generate a unique, serial ID for the spec.
+Ex: "IMPORT-002" for the second spec in a theoretical "import" feature spec file.
+Add these ID's to the specs themselves.
+Also add these ID's to the proposal, design, and tasks artifacts inline where they
+make sense. This makes them easier to find post-implementation.
+"""
+needs = ["cbcp"]
+
+[[steps]]
+id = "create-test-tasks"
+title = "[{{feature_name}}] Create Test Tasks"
+description = """
+Looking at the openspec artifacts that were created for this branch (Plan file: {{plan_file}}),
+use TaskCreate to create tasks for TDD (one task per test we need) as children of this task.
+Each task should have Acceptance Criteria that the tests should fail!
+That's how TDD works.
+DO NOT WRITE THE IMPLEMENTATION TO PASS THE TESTS: We'll do that later.
+"""
+needs = ["add-ids"]
+
+[[steps]]
+id = "create-tests"
+title = "[{{feature_name}}] Spawn subagents to create the tests"
+description = """
+Use TaskList to find children of the "Create Test Tasks" task to see what tests need created.
+
+Write failing tests in parallel by spawning subagents. Follow these rules:
+
+- Count the number of test tasks under the parent task.
+- Spawn ceil(task_count / 5) subagents, maximum 10.
+- Start each agent with model "sonnet".
+
+WORK PARTITIONING (file ownership):
+- Assign each agent a disjoint set of test tasks. No two subagents share a task.
+- Each subagent OWNS the test files for their assigned tasks. No other subagent may edit those files.
+
+SPAWN PROMPT (include all of this for every subagent):
+- The openspec artifact paths for this branch (list them explicitly - the ones with plan file: {{plan_file}}).
+- The test framework and conventions used in this project (detect from existing tests).
+- The specific task IDs and descriptions assigned to this subagent.
+- The exact file paths this subagent is responsible for creating.
+- The instruction: "Write tests that FAIL. Do not write any implementation code."
+
+WORKFLOW:
+1. Partition tasks across subagents and spawn them with detailed prompts.
+2. Subagents work in parallel, each writing tests only for their assigned tasks/files.
+3. After all subagents finish, do a consistency review across all test files
+   to check for duplicated setup, inconsistent naming, or missing coverage.
+4. Use TaskUpdate to mark each task as done only after verifying the tests exist and fail.
+5. Ensure each test has a comment with the spec ID it covers (e.g., "@spec IMPORT-002").
+   IMPORTANT: Do NOT include task IDs in code comments — they are ephemeral and meaningless
+   outside this session. Only use the spec IDs from the spec files.
+
+DO NOT WRITE THE IMPLEMENTATION TO PASS THE TESTS: We'll do that later.
+"""
+needs = ["create-test-tasks"]
+
+[[steps]]
+id = "create-implementation-tasks"
+title = "[{{feature_name}}] Create Implementation Tasks"
+description = """
+Looking at the openspec artifacts that were created for this branch (Plan file: {{plan_file}}),
+use TaskCreate to create tasks for implementing everything, using this task (the "Create Implementation Tasks" task)
+as the parent.
+
+The descriptions / acceptance criteria for the new implementation tasks should
+be based on the openspec artifacts created for this branch (the ones with plan file {{plan_file}}) and
+the tests that have already been created.
+"""
+needs = ["create-tests"]
+
+[[steps]]
+id = "implement"
+title = "[{{feature_name}}] Run subagents to implement the implementation tasks."
+description = """
+Use TaskList to find children of the "Create Implementation Tasks" task to see the tasks that need implemented.
+
+Create subagents to implement the feature in parallel. Follow these rules:
+
+SIZING:
+- Count the number of implementation tasks under the "Create Implementation Tasks" task.
+- If task_count <= 5, spawn 1 subagent. Otherwise spawn ceil(task_count / 5) subagents, maximum 10.
+- Start each subagent with model "opus".
+
+WORK PARTITIONING (file ownership):
+- Assign each subagent a disjoint set of implementation tasks.
+- Each subagent OWNS the source files for their assigned tasks. No two subagents edit the same file.
+- If two tasks require changes to the same file, assign them to the same subagent.
+- You must state the file ownership mapping in each subagent's spawn prompt.
+
+SPAWN PROMPT (include all of this for every subagent):
+- The openspec artifact paths for this branch (list them explicitly - the ones with plan file {{plan_file}}).
+- The paths to the failing test files relevant to this subagent's tasks.
+- The specific task IDs and descriptions assigned to this subagent.
+- The exact source file paths this subagent is responsible for.
+- The instruction: "Make the failing tests pass. Do not modify test files."
+
+WORKFLOW:
+1. Partition tasks, map file ownership, and spawn subagents with detailed prompts.
+2. Subagents implement in parallel, each only touching their own files.
+3. After all subagents finish, run the full test suite.
+4. If tests fail, identify and fix spawning new subagents if appropriate.
+5. Use TaskUpdate to mark each task as done only after its tests pass.
+"""
+needs = ["create-implementation-tasks"]
+
+[[steps]]
+id = "codereview"
+title = "[{{feature_name}}] Commit any unstaged changes then run the /codereview skill"
+needs = ["implement"]
+
+[[steps]]
+id = "fix-review"
+title = "[{{feature_name}}] Address code review feedback"
+description = """
+Scan the codebase for comments containing "AI_REVIEW".
+If there are no findings, skip this step.
+
+If there are findings that need to be addressed:
+
+Use subagents (Task tool) — NOT an agent team — to fix findings in parallel.
+
+GROUPING:
+- Parse AI_REVIEW findings and group them by file (or group of closely related files).
+- Spawn one subagent per group. No two subagents should touch the same file.
+
+SUBAGENT PROMPT (include all of this for every subagent):
+- The specific AI_REVIEW comments assigned to this subagent (paste the full text).
+- The file paths this subagent is responsible for.
+- The instruction: "Address these review findings. Do not modify files outside your assignment."
+
+WORKFLOW:
+1. Group findings by file.
+2. Spawn all subagents in parallel (multiple Task tool calls in a single message).
+3. When all subagents return, review the changes for correctness.
+"""
+needs = ["codereview"]
+
+[[steps]]
+id = "test"
+title = "[{{feature_name}}] Make sure tests still pass."
+needs = ["fix-review"]
+
+[[steps]]
+id = "opsx-verify"
+title = "[{{feature_name}}] Verify the implementation with opsx:verify"
+needs = ["test"]
+
+[[steps]]
+id = "manual-verify"
+title = "[{{feature_name}}] Optionally manually verify that the implementation actually works"
+type = "human"
+needs = ["opsx-verify"]
+
+[[steps]]
+id = "opsx-archive"
+title = "[{{feature_name}}] Archive the artifacts with opsx:archive"
+needs = ["manual-verify"]
+
+[[steps]]
+id = "push"
+title = "[{{feature_name}}] Commit (if there's any unstaged changes), push, open a PR"
+needs = ["opsx-archive"]
+
+[[steps]]
+id = "merge"
+title = "[{{feature_name}}] Merge"
+description = """
+Merge the PR if it's ready
+This is a human step. Let the human decide what to do.
+"""
+needs = ["push"]
+
+[[steps]]
+id = "mark-done"
+title = "[{{feature_name}}] Run 'gbiv mark --done'"
+needs = ["merge"]
