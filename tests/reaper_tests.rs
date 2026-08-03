@@ -49,6 +49,7 @@ fn state_with_sessions(sessions: Vec<Session>) -> State {
 // Test 1: check_session_liveness identifies stale sessions by CWD
 // Sessions whose CWD doesn't match any running process should be stale.
 // ---------------------------------------------------------------------------
+// @spec REAP-004
 #[test]
 fn check_session_liveness_detects_stale_sessions() {
     let sessions: HashMap<String, Session> = [
@@ -71,6 +72,7 @@ fn check_session_liveness_detects_stale_sessions() {
 // ---------------------------------------------------------------------------
 // Test 2: check_session_liveness retains sessions with matching CWD
 // ---------------------------------------------------------------------------
+// @spec REAP-005
 #[test]
 fn check_session_liveness_retains_live_sessions() {
     let sessions: HashMap<String, Session> = [
@@ -96,6 +98,7 @@ fn check_session_liveness_retains_live_sessions() {
 // Test 3: First stale detection does NOT remove session (grace period)
 // The first sweep marks a session as a stale candidate but does not remove it.
 // ---------------------------------------------------------------------------
+// @spec REAP-008
 #[test]
 fn first_stale_detection_does_not_remove_session() {
     let mut state = state_with_sessions(vec![
@@ -122,6 +125,7 @@ fn first_stale_detection_does_not_remove_session() {
 // ---------------------------------------------------------------------------
 // Test 4: Second consecutive stale detection removes session
 // ---------------------------------------------------------------------------
+// @spec REAP-009
 #[test]
 fn second_consecutive_stale_detection_removes_session() {
     let mut state = state_with_sessions(vec![
@@ -150,6 +154,7 @@ fn second_consecutive_stale_detection_removes_session() {
 // ---------------------------------------------------------------------------
 // Test 5: Session recovers between sweeps — clears stale candidate
 // ---------------------------------------------------------------------------
+// @spec REAP-010
 #[test]
 fn session_recovery_clears_stale_candidate() {
     let mut state = state_with_sessions(vec![
@@ -179,6 +184,7 @@ fn session_recovery_clears_stale_candidate() {
 // Test 6: Stale session removal is logged at info level
 // Uses tracing's test support to capture log output.
 // ---------------------------------------------------------------------------
+// @spec REAP-013
 #[test]
 fn stale_session_removal_is_logged_at_info_level() {
     // Set up a subscriber that writes to a buffer we can inspect

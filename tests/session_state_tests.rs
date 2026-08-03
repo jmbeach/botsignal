@@ -16,6 +16,7 @@ async fn start_server() -> String {
 }
 
 /// Test that session-add sets current_state to active
+// @spec SESS-003
 #[tokio::test]
 async fn session_add_sets_current_state_to_active() {
     let base = start_server().await;
@@ -55,6 +56,7 @@ async fn session_add_sets_current_state_to_active() {
 }
 
 /// Test that discovered session has null current_state
+// @spec SESS-002
 #[tokio::test]
 async fn discovered_session_has_null_current_state() {
     // A session inserted directly into state (as process discovery would do)
@@ -110,6 +112,7 @@ async fn discovered_session_has_null_current_state() {
 }
 
 /// Test that status response includes current_state field
+// @spec REG-002,SESS-002
 #[tokio::test]
 async fn status_response_includes_current_state_field() {
     let base = start_server().await;
@@ -149,6 +152,7 @@ async fn status_response_includes_current_state_field() {
 }
 
 /// Test that stop notification sets state to idle
+// @spec SESS-005
 #[tokio::test]
 async fn stop_notification_sets_state_to_idle() {
     let base = start_server().await;

@@ -5,6 +5,7 @@ use botsignal::models::{State, StateEvent};
 // ---------------------------------------------------------------------------
 
 /// Verify that StateEvent::SessionAdded variant exists and holds a Session.
+// @spec WS-002
 #[tokio::test]
 async fn state_event_session_added_variant_exists() {
     let session = botsignal::models::Session {
@@ -40,6 +41,7 @@ async fn state_event_session_added_variant_exists() {
 }
 
 /// Verify that StateEvent::SessionRemoved variant exists and holds a session_id.
+// @spec WS-002
 #[tokio::test]
 async fn state_event_session_removed_variant_exists() {
     // This will fail to compile until StateEvent is defined with a SessionRemoved variant
@@ -56,6 +58,7 @@ async fn state_event_session_removed_variant_exists() {
 }
 
 /// Verify that StateEvent::StateChanged variant exists and holds session_id + state.
+// @spec WS-002
 #[tokio::test]
 async fn state_event_state_changed_variant_exists() {
     // This will fail to compile until StateEvent is defined with a StateChanged variant
@@ -78,6 +81,7 @@ async fn state_event_state_changed_variant_exists() {
 // ---------------------------------------------------------------------------
 
 /// Verify that State has a broadcast channel and we can subscribe to it.
+// @spec WS-001
 #[tokio::test]
 async fn state_has_broadcast_channel() {
     let state_inner = State::with_platform(botsignal::platform::NoopPlatform);
@@ -108,6 +112,7 @@ async fn state_has_broadcast_channel() {
 }
 
 /// Verify that multiple subscribers receive the same event.
+// @spec WS-001
 #[tokio::test]
 async fn broadcast_delivers_to_multiple_subscribers() {
     let state_inner = State::with_platform(botsignal::platform::NoopPlatform);

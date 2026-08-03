@@ -46,6 +46,7 @@ fn restore_env_vars(saved: Vec<(&'static str, Option<String>)>) {
 //           TERM_PROGRAM=iTerm.app
 // ---------------------------------------------------------------------------
 
+// @spec DISC-022
 #[test]
 fn detect_terminal_from_env_iterm() {
     let _lock = ENV_MUTEX.lock().unwrap();
@@ -70,6 +71,7 @@ fn detect_terminal_from_env_iterm() {
 //           TERM_PROGRAM=Apple_Terminal
 // ---------------------------------------------------------------------------
 
+// @spec DISC-022
 #[test]
 fn detect_terminal_from_env_apple_terminal() {
     let _lock = ENV_MUTEX.lock().unwrap();
@@ -94,6 +96,7 @@ fn detect_terminal_from_env_apple_terminal() {
 //           TERM_PROGRAM=WarpTerminal
 // ---------------------------------------------------------------------------
 
+// @spec DISC-022
 #[test]
 fn detect_terminal_from_env_warp() {
     let _lock = ENV_MUTEX.lock().unwrap();

@@ -1,0 +1,52 @@
+---
+parent: high-level-design
+prefix: CLI
+---
+
+# CLI — EARS Specs
+
+## Subcommand surface
+
+- [x] **CLI-001**: The `botsignal` binary shall provide the subcommands `start`, `session-add`, `session-remove`, `notify`, `state-active`, `navigate`, `keygen`, and `debug get-claude-processes`.
+- [x] **CLI-002**: If the user invokes `botsignal` with an unrecognized subcommand, then the binary shall print usage help to stderr and exit with a non-zero code.
+- [x] **CLI-003**: When the user runs `botsignal start`, the binary shall run the daemon in the foreground of that process rather than acting as an HTTP client.
+- [x] **CLI-004**: When the user runs `botsignal keygen`, the CLI shall generate a replacement API key, persist it to the config file, and print it to stdout.
+- [x] **CLI-005**: When the user runs `botsignal debug get-claude-processes`, the CLI shall print the Claude processes visible to process discovery — with pid, parent, name, exe, cmd, and cwd — to stdout and exit 0.
+
+## Hook payload intake
+
+- [x] **CLI-006**: When any of `session-add`, `session-remove`, `state-active`, or `notify` runs, the CLI shall read stdin to EOF and treat its contents as the Claude Code hook JSON payload.
+- [x] **CLI-007**: If a hook subcommand (`session-add`, `session-remove`, `state-active`, `notify`) cannot read stdin, then the CLI shall print the read error to stderr and exit 1.
+- [x] **CLI-008**: If the stdin contents of `session-add`, `session-remove`, or `state-active` do not deserialize as hook JSON, then the CLI shall print `Error: invalid hook JSON` with the parse error to stderr and exit 1.
+- [x] **CLI-009**: The `session-remove` and `state-active` subcommands shall accept an optional positional tmux pane argument and ignore its value.
+
+## Request construction
+
+- [x] **CLI-010**: When `session-add` runs, the CLI shall POST to `/session-add` a body carrying the payload's `session_id`, `transcript_path`, `cwd`, and `permission_mode`, plus the tmux pane from its positional argument and a resolved `terminal_app`.
+- [x] **CLI-011**: When `session-add` runs with a tmux pane argument, the CLI shall set `terminal_app` to the literal `"tmux"`; when it runs without one, the CLI shall set `terminal_app` to the terminal resolved from environment auto-detection and the config file.
+- [x] **CLI-012**: When `session-remove` runs, the CLI shall POST the payload's `session_id` to `/session-remove`.
+- [x] **CLI-013**: When `state-active` runs, the CLI shall POST `{ session_id, state: "active" }` to `/state-update`.
+- [x] **CLI-014**: When `notify` runs, the CLI shall normalize the stdin payload into a notify request, set its `tmux_pane` field from the positional argument (absent when no argument was given), and POST it to `/notify`.
+
+## Notify payload normalization
+
+- [x] **CLI-015**: When the `notify` payload has `hook_event_name` `"Stop"`, the CLI shall send title `"Claude finished"`, message `last_assistant_message` truncated to 200 characters (or `"Task completed"` when that field is absent), and `notification_type` `"stop"`.
+- [x] **CLI-016**: When the `notify` payload has `hook_event_name` `"PreToolUse"` with `tool_name` `"AskUserQuestion"`, the CLI shall send title `"Q: "` followed by `tool_input.question` truncated to 80 characters, message the question truncated to 200 characters, and no `notification_type`.
+- [x] **CLI-017**: When the `notify` payload is a `PreToolUse` `AskUserQuestion` event whose `tool_input.question` is absent, the CLI shall send title and message `"Claude has a question"`.
+- [x] **CLI-018**: When the `notify` payload has `hook_event_name` `"PreToolUse"` and `tool_name` other than `"AskUserQuestion"`, the CLI shall send no HTTP request and exit 0.
+- [x] **CLI-019**: When the `notify` payload has any `hook_event_name` other than `"Stop"` or `"PreToolUse"`, the CLI shall deserialize the payload directly as the notify request, forwarding its `title`, `message`, and `notification_type` unchanged; if that deserialization fails, then the CLI shall print `Error: invalid hook JSON` to stderr, send no request, and exit 0.
+- [x] **CLI-020**: When notify-payload normalization truncates a string, the CLI shall count characters rather than bytes and shall replace the truncated tail with `...` so the result does not exceed the limit.
+
+## navigate
+
+- [x] **CLI-021**: When the user runs `botsignal navigate --session-id <id>`, the CLI shall POST `{"session_id": "<id>"}` to `/navigate` and, on a 2xx response, print a success message naming the session to stderr.
+- [x] **CLI-022**: If `/navigate` responds with a non-2xx status, then the CLI shall print the status to stderr and exit 1.
+
+## Client configuration and transport
+
+- [x] **CLI-023**: When any client subcommand (`session-add`, `session-remove`, `state-active`, `notify`, `navigate`) issues its request, the CLI shall include an `Authorization: Bearer <api_key>` header.
+- [x] **CLI-024**: When any client subcommand builds its request URL, the CLI shall address `http://<bind>:<port>`, taking the port from `BOTSIGNAL_PORT` when set, otherwise the `port` config value, otherwise 3456.
+- [x] **CLI-025**: When any client subcommand builds its request URL, the CLI shall take the bind address from `BOTSIGNAL_BIND` when set and non-empty, otherwise the `bind` config value, otherwise `127.0.0.1`.
+- [x] **CLI-026**: When any client subcommand resolves its API key, the CLI shall use `BOTSIGNAL_API_KEY` when set and non-empty, and otherwise read the key from the config file, generating and persisting one when the file has none.
+- [x] **CLI-027**: If a client subcommand's HTTP request fails at the transport layer (the daemon is not reachable), then the CLI shall print a connection error to stderr and exit 1.
+- [ ] **CLI-028**: If the daemon responds to `session-add`, `session-remove`, `state-active`, or `notify` with a non-success status, then the CLI shall report the status to stderr and exit non-zero.

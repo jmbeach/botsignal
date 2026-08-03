@@ -35,6 +35,7 @@ async fn start_server() -> String {
     format!("http://{addr}")
 }
 
+// @spec NOTIF-004
 #[tokio::test]
 async fn notify_with_tmux_pane_returns_200() {
     let base = start_server().await;
@@ -56,6 +57,7 @@ async fn notify_with_tmux_pane_returns_200() {
     assert_eq!(resp.status(), 200);
 }
 
+// @spec NOTIF-004, NOTIF-008
 #[tokio::test]
 async fn notify_without_tmux_pane_returns_200() {
     let base = start_server().await;
@@ -83,6 +85,7 @@ struct NotifyResponse {
     subtitle: Option<String>,
 }
 
+// @spec NOTIF-008
 #[tokio::test]
 async fn notify_with_nonexistent_pane_returns_no_subtitle() {
     let base = start_server().await;
@@ -113,6 +116,7 @@ async fn notify_with_nonexistent_pane_returns_no_subtitle() {
     );
 }
 
+// @spec NOTIF-006
 #[tokio::test]
 async fn notify_resolves_tmux_context_on_demand_from_pane_id() {
     let base = start_server().await;
@@ -150,6 +154,7 @@ async fn notify_resolves_tmux_context_on_demand_from_pane_id() {
     // If subtitle is None, tmux/pane not available in this environment — that's OK.
 }
 
+// @spec NOTIF-008
 #[tokio::test]
 async fn notify_with_tmux_pane_when_tmux_not_available_proceeds_without_subtitle() {
     let base = start_server().await;
@@ -181,6 +186,7 @@ async fn notify_with_tmux_pane_when_tmux_not_available_proceeds_without_subtitle
     );
 }
 
+// @spec NOTIF-002
 #[tokio::test]
 async fn notify_missing_session_id_returns_422() {
     let base = start_server().await;
@@ -197,6 +203,7 @@ async fn notify_missing_session_id_returns_422() {
     assert_eq!(resp.status(), 422);
 }
 
+// @spec NOTIF-002
 #[tokio::test]
 async fn notify_missing_message_returns_422() {
     let base = start_server().await;
@@ -213,6 +220,7 @@ async fn notify_missing_message_returns_422() {
     assert_eq!(resp.status(), 422);
 }
 
+// @spec NOTIF-005
 #[tokio::test]
 async fn notify_accepts_all_known_notification_types() {
     let base = start_server().await;
@@ -247,6 +255,7 @@ async fn notify_accepts_all_known_notification_types() {
     }
 }
 
+// @spec NOTIF-005
 #[tokio::test]
 async fn notify_accepts_unknown_notification_type_forward_compatible() {
     let base = start_server().await;
@@ -272,6 +281,7 @@ async fn notify_accepts_unknown_notification_type_forward_compatible() {
     );
 }
 
+// @spec NOTIF-003
 #[tokio::test]
 async fn notify_unknown_session_returns_404() {
     let base = start_server().await;
@@ -293,6 +303,7 @@ async fn notify_unknown_session_returns_404() {
     assert_eq!(resp.status(), 404);
 }
 
+// @spec NOTIF-002
 #[tokio::test]
 async fn notify_missing_title_returns_422() {
     let base = start_server().await;

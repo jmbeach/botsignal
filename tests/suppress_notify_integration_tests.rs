@@ -92,6 +92,7 @@ async fn start_server_with_suppressing_platform() -> (String, Arc<Mutex<usize>>)
 // POST /notify suppresses notification but updates session state
 // ---------------------------------------------------------------------------
 
+// @spec NOTIF-019,SESS-005
 #[tokio::test]
 async fn notify_suppresses_send_but_still_updates_state_when_pane_is_focused() {
     let (base, send_count) = start_server_with_suppressing_platform().await;
@@ -145,6 +146,7 @@ async fn notify_suppresses_send_but_still_updates_state_when_pane_is_focused() {
 // should_suppress returns false when terminal not frontmost (NoopPlatform)
 // ---------------------------------------------------------------------------
 
+// @spec PLAT-005
 #[test]
 fn should_suppress_returns_false_when_no_tmux_pane_and_terminal_not_frontmost() {
     let platform = botsignal::platform::NoopPlatform;

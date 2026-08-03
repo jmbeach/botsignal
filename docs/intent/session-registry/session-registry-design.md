@@ -1,0 +1,166 @@
+---
+parent: high-level-design
+prefix: REG
+---
+
+# Session Registry
+
+## Context and Current State
+
+This segment owns the registry itself: the `Session` record, the map it lives in, and the four endpoints that create, delete, read, and pin entries — `POST /session-add`, `POST /session-remove`, `GET /status`, and `POST /pin`. Everything else in the daemon is either a producer that mutates records the registry holds (hooks, the state poller, discovery, the reaper) or a consumer that reads them (`/ws`, the activity-window endpoint). The registry is the vocabulary those parts share.
+
+Storage is a `HashMap<String, Session>` keyed by `session_id`, inside `Arc<Mutex<State>>` (`src/models.rs`). Nothing is persisted; per the HLD's rebuild-don't-persist tenet, a daemon restart repopulates the map from process/pane discovery rather than from disk. The handlers live in `src/routes.rs`.
+
+Registration is an upsert with enrichment: the hook payload carries only `session_id`, `transcript_path`, `cwd`, `permission_mode`, and `tmux_pane`, and the handler fills in everything else it can derive — permission mode from the transcript when the body omits it, git branch from the cwd, tmux session and window names from the pane, initial state and the first state-change anchor from the transcript.
+
+## The `Session` record
+
+| Field | Type | Source | Wire policy |
+|---|---|---|---|
+| `session_id` | `String` | request / discovery | always present |
+| `transcript_path` | `Option<String>` | request / discovery | emit null |
+| `cwd` | `Option<String>` | request / discovery | emit null |
+| `permission_mode` | `Option<String>` | request body, else transcript parse | emit null |
+| `tmux_pane` | `Option<String>` | request / discovery | emit null |
+| `terminal_app` | `Option<String>` | request body (CLI-resolved), else discovery | emit null |
+| `current_state` | `Option<String>` | inference / hooks / poller (`SESS-*`) | emit null |
+| `last_updated` | `Option<String>` | RFC3339; see below | emit null |
+| `last_state_change_message_uuid` | `Option<String>` | transcript anchor (`SESS-001`) | emit null |
+| `prev_state_change_message_uuid` | `Option<String>` | transcript anchor (`SESS-001`) | emit null |
+| `pinned` | `bool` | `POST /pin`; `false` at registration | always present |
+| `last_lines` | `Option<Vec<Value>>` | populated per-response in `/status` | omit when none |
+| `branch` | `Option<String>` | `resolve_git_branch(cwd)` | omit when none |
+| `tmux_session_name` | `Option<String>` | tmux pane resolution | omit when none |
+| `tmux_window_name` | `Option<String>` | tmux pane resolution | omit when none |
+
+There are two deliberate serde policies here, and the split is meaningful. The **context and enrichment** fields (`last_lines`, `branch`, `tmux_session_name`, `tmux_window_name`) carry `skip_serializing_if = "Option::is_none"`: they describe an environment the session may simply not have — no git repo, no tmux, no readable transcript — and their absence from the JSON says exactly that. The **identity and lifecycle** fields, including both state-change anchors, are always emitted, `null` included, so a consumer can key off their presence unconditionally; the anchors in particular are contractually always-present in `/status` because the activity-window client needs to distinguish "no anchor yet" from "field not in this build".
+
+All wire names are the Rust field names verbatim — there is no `rename` or `rename_all` anywhere in the model. Every optional field is `#[serde(default)]`, so a partial JSON body deserializes without error; the endpoints rely on this rather than on per-endpoint request validation.
+
+## Registration: `POST /session-add`
+
+Request body (`SessionAddRequest`):
+
+| Field | Type | Required | Meaning |
+|---|---|---|---|
+| `session_id` | `string` | yes | Registry key. |
+| `transcript_path` | `string` | no | Path to the session's JSONL transcript. |
+| `cwd` | `string` | no | Session working directory. |
+| `permission_mode` | `string` | no | Permission mode reported by the hook. |
+| `tmux_pane` | `string` | no | Pane ID (`%N`) the session runs in. |
+| `terminal_app` | `string` | no | Terminal to activate, or the `"tmux"` sentinel. |
+
+The response is `200 OK` with an empty body, unconditionally — there is no failure mode short of a body that will not deserialize (which axum rejects with `422` before the handler runs).
+
+Enrichment happens before the lock is taken:
+
+- **`permission_mode`** — the body value wins; when absent, the transcript is parsed for its most recent `permissionMode` (transcripts segment).
+- **`branch`** — `resolve_git_branch(cwd)`, which shells out to git; `None` outside a repo or when `cwd` is absent.
+- **`tmux_session_name` / `tmux_window_name`** — resolved from `tmux_pane`; both `None` together when the pane is absent or unresolvable.
+- **`current_state` and `last_state_change_message_uuid`** — seeded from the transcript per the session-state segment's rules (`SESS-003`, `SESS-001`); `prev_state_change_message_uuid` starts `null`.
+- **`terminal_app`** — stored verbatim from the body. The CLI sets it to the literal `"tmux"` when the session has a pane, marking "focus this through tmux, not through a terminal window"; consumers that need a real application name (`/notify`, `/navigate`) filter that sentinel out and fall back to the daemon's configured default terminal.
+- **`last_updated`** — current UTC, RFC3339.
+- **`pinned`** — `false`.
+
+Insertion is a whole-record overwrite: a re-fired `SessionStart` for a known `session_id` replaces the entry rather than merging into it, and the handler broadcasts `SessionAdded` either way. That upsert is what makes the hook path idempotent under restarts, but it also drops fields the registry accumulated after the first registration — see Technical Debt.
+
+## Deregistration: `POST /session-remove`
+
+Body is `{"session_id": "..."}`. The handler removes the key and responds `200 OK`; a `SessionRemoved` broadcast is emitted only when a record was actually present, so removing an unknown session is a silent no-op on the event stream. The endpoint is deliberately idempotent — the `SessionEnd` hook can fire for a session the daemon never saw (started before the daemon, or already reaped), and the CLI does not inspect response status, so a `404` would be both unactionable and invisible.
+
+Removal is not exclusive to this endpoint: the reaper deletes sessions whose backing process is gone (reaper segment), through the same map and the same `SessionRemoved` event.
+
+## Reading: `GET /status`
+
+Response is `200 OK` with `{"claudes": [ <session>, … ]}` — an empty array when nothing is tracked, never `404`. Field-by-field, each element is the `Session` record above under its wire policy.
+
+The handler clones every session, **drops the lock**, and only then reads transcripts to populate `last_lines` with up to the last five parsed JSON entries (the tail read itself belongs to the transcripts segment). This ordering is the point: transcript reads scale with session count and can block on cold cache or a slow filesystem, and `/status` is the most frequently polled endpoint in the system. Holding the session mutex across those reads would stall every hook request and both background loops.
+
+Because `last_lines` is populated onto a clone, it is never stored in the map — its resting value is always `None` — and it is not part of any WebSocket payload derived from stored state except where that path populates it itself.
+
+## Pinning: `POST /pin`
+
+Body is `{"session_id": "...", "pinned": true|false}`. Known session: set the flag, respond `200 OK`, broadcast. Unknown session: `404 Not Found`. Setting the flag to its existing value is accepted and still broadcasts.
+
+Pinning has no event type of its own — it piggybacks on `StateChanged`, carrying the session's *current* state (rendered `"unknown"` when `current_state` is `None`). A client therefore cannot tell a pin toggle from a genuine state transition without diffing its own copy. Pin also does not touch `last_updated`: pinning is a client-side annotation, not activity on the session.
+
+## Navigation: `POST /navigate`
+
+Body is `{"session_id": "..."}`. The route validates against the registry — `404 Not Found` for an unknown session, `422 Unprocessable Entity` for a session without a tmux pane — and otherwise hands the session's pane and effective terminal application (the session's own `terminal_app`, unless absent or the `"tmux"` sentinel, then the daemon default) to the platform's navigate-to-pane operation. The response is `200 OK` even when that platform operation fails; the failure is logged at warn level, so the CLI's success message is not a delivery guarantee. The platform mechanics — window activation and pane focus per OS — belong to the platform segment; the `botsignal navigate` subcommand belongs to cli.
+
+## `last_updated` semantics
+
+The field means "when did the daemon last observe this session", not "when did its state last change". Three writers, two clocks:
+
+| Writer | Value |
+|---|---|
+| `POST /session-add` | current UTC at handling |
+| `POST /notify`, `POST /state-update` | current UTC at handling, including idempotent same-state calls (`SESS-010`) |
+| State poller | the transcript file's modification time |
+| Process discovery | the transcript file's modification time; `None` when it cannot be read |
+
+Mixing wall-clock and file-mtime into one field is intentional and load-bearing: the poller compares each transcript's mtime against `last_updated` to decide whether re-inference is needed (`SESS-019`), which only works if poller-written values are on the mtime clock. The cost is that `last_updated` is not a uniform clock across sessions, and a hook-driven update can push it ahead of any mtime and suppress the next poll cycle's re-inference for that session.
+
+## Segment boundaries
+
+- **session-state** owns `current_state` and both anchors: the value set, the inference rules, the transition sources, and what registration seeds them to (`SESS-001`, `SESS-003`). This segment owns only their presence on the record and their wire policy.
+- **discovery** owns how sessions found at startup are constructed and matched (`DISC-*`); they land in this registry through the same map, with `last_updated` on the mtime clock.
+- **reaper** owns automatic removal and its grace period (`REAP-*`).
+- **transcripts** owns the JSONL reading utilities — the tail read behind `last_lines`, the permission-mode parse, the last-uuid scan (`TRANS-*`). This segment owns where their results land.
+- **websocket** owns event types, payload encoding, and delivery guarantees (`WS-*`); `SessionAdded`, `SessionRemoved`, and the `StateChanged` that pinning reuses are emitted from here.
+- **cli** owns hook payload parsing and the client-side `terminal_app` resolution that produces the `"tmux"` sentinel (`CLI-*`); this segment stores what it sends.
+- **auth** owns the Bearer requirement in front of all five endpoints (`AUTH-*`).
+- **platform** owns the navigate-to-pane mechanics behind `POST /navigate` (`PLAT-MAC-016`, `PLAT-LINUX-016`); this segment owns the route's contract (`REG-029`–`REG-031`).
+- **activity-window** owns the endpoint that consumes `prev_state_change_message_uuid` (`MSGS-*`).
+
+## Decisions & Alternatives
+
+| Decision | Chosen | Alternatives Considered | Rationale |
+|----------|--------|------------------------|-----------|
+| Registry storage | In-memory `HashMap` behind one mutex, rebuilt by discovery | SQLite; file-backed map | Per the HLD tenet, sessions are OS processes and persisted rows outlive them. Restart-and-rediscover is self-healing; nothing needs migration. |
+| `session-add` on an existing id | Whole-record overwrite | Merge non-null fields into the existing record | [inferred] The hook can re-fire (resume, `/clear`) with the authoritative current payload; overwrite guarantees stale enrichment never survives. The cost — losing `pinned` and the anchors — was not weighed at the time and is now tracked as debt. |
+| Two serde policies on one struct | Omit context/enrichment fields; emit identity/lifecycle fields as null | One policy for all fields | Absence of `branch`/`tmux_*` is itself the information ("no repo", "no tmux"), while consumers of the anchors and `current_state` need those keys unconditionally to distinguish "not set" from "not supported". |
+| `last_lines` populated per-response | Read transcripts after cloning and dropping the lock | Store `last_lines` on the record and refresh it on write | Keeps file I/O out of the critical section on the hottest endpoint, and keeps the stored record small — the tail would otherwise be duplicated in memory per session and go stale between reads. |
+| `session-remove` for unknown ids | `200 OK` | `404` like `/pin` and `/state-update` | The `SessionEnd` hook legitimately fires for sessions the daemon never registered, and the CLI ignores response status; an error would be noise no one can act on. |
+| Pin as a `Session` field | Boolean on the record, set by a dedicated endpoint | Separate pinned-ids set in `State` | [inferred] Every consumer that reads a session wants the flag with it; a side table would need joining in `/status`, `/ws` snapshots, and every event payload. |
+| Pin broadcast | Reuse `StateChanged` with the session's current state | New `SessionPinned` event | [inferred] Reuse let clients pick the change up with no new event handling. The trade is that pin toggles are indistinguishable from real transitions. |
+| `last_updated` clock | Wall clock for hook writes, transcript mtime for poller/discovery writes | Wall clock everywhere | The poller's mtime-vs-`last_updated` skip (`SESS-019`) is the mechanism that keeps polling cheap; it requires poller writes on the mtime clock. |
+
+## Open Questions & Future Decisions
+
+1. **Should `session-add` merge rather than overwrite?** The known-bad cases are `pinned` and the anchor pair (below). A merge would need a rule per field for "body omitted it" versus "body cleared it", which the current `#[serde(default)]`-everything request shape cannot express.
+2. **Should `session-remove` align with `/pin` and `/state-update` on `404`?** Aligning would make the status codes predictable at the cost of the hook-fires-for-unknown-session case; the CLI would need to start inspecting status before the change means anything.
+3. **Should pinning have its own event type?** Related to the `StateChanged` reuse above; the answer depends on whether any client actually wants to react differently to the two.
+4. **Should `last_lines` be a query-parameter opt-in on `/status`?** Every caller pays for N transcript tail reads whether or not it renders them.
+
+### Deferred
+
+1. **Anchor and pin preservation across re-registration.** The intended behavior — a duplicate `session-add` refreshes payload-derived fields while preserving `pinned` and both state-change anchors — is specified as `REG-028` and is deliberately not implemented yet; it is queued as a backlog item.
+
+## Technical Debt & Inconsistencies
+
+- A duplicate `POST /session-add` resets `pinned` to `false` and both state-change anchors to their registration values, silently discarding a user's pin and the activity-window baseline.
+- Two tmux resolvers exist across the registry's paths: `session_add` calls the concrete `tmux::resolve_tmux_context` directly while `/notify` goes through the injectable `state.tmux_resolver` on `State`. Only the latter is fakeable, so the enrichment on the registration path cannot be tested without a live tmux server — and `tmux_session_name`/`tmux_window_name` are consequently never exercised as populated values anywhere.
+- Status codes for unknown sessions are inconsistent across the registry: `session-remove` returns `200`, `pin` returns `404`.
+- Pinning is invisible to the reaper: a pinned session whose process has exited is removed like any other, and nothing tests the interaction.
+- `last_lines` is `#[serde(default)]`-deserializable despite never being read from the wire — it is a response-only field with a request-shaped declaration.
+- `/status` for a session whose transcript is missing omits the `last_lines` key entirely, while the written contract says it is `null`. The existing test asserts `is_null()` on an indexed lookup, which cannot distinguish an absent key from a null value, so the divergence is untested in either direction.
+- All fields of `State` are public, so any module can mutate the session map directly; there are no invariant-preserving accessors, and nothing structurally prevents a writer from setting `current_state` to an unvalidated string.
+
+## Behavioral Quirks
+
+- **`terminal_app` holds a sentinel, not always an application.** The literal `"tmux"` means "route focus through tmux"; every consumer filters it before treating the value as an app name. A client rendering `terminal_app` verbatim will show `tmux` as the terminal.
+- **`last_lines` never lives in the registry.** It is `None` in the map at all times and is populated onto a clone for the duration of a `/status` response, so a debugger or a direct-state test will never observe it set.
+- **Pin does not refresh `last_updated`.** Pinning is the one registry mutation that leaves the timestamp alone.
+- **Pin broadcasts state `"unknown"`** for sessions whose `current_state` is `None` — a value no endpoint can set and that is not in the valid state set. It is a rendering of absence, produced only on this path.
+- **`session-add` always returns `200`,** including for a `session_id` that is not a valid session, a `transcript_path` that does not exist, and a `tmux_pane` that no longer resolves. The registry accepts what the hook reports and enriches best-effort.
+- **A discovered session's `last_updated` can be `null`** when its transcript mtime is unreadable, so consumers must not assume the field is set on every record in `/status`.
+
+## References
+
+- `session-registry-specs.md` — this segment's EARS specs (`REG-*`).
+- `docs/intent/session-state/` — `current_state` and the anchor pair (`SESS-*`).
+- `docs/intent/discovery/`, `docs/intent/reaper/` — the other two writers of the session map.
+- `docs/intent/websocket/` — the events this segment emits.
+- `docs/high-level-design.md` — the rebuild-don't-persist tenet this registry implements.
+- `src/models.rs` (`Session`, `State`, request/response types), `src/routes.rs` (`session_add`, `session_remove`, `status`, `pin`).

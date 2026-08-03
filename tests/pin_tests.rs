@@ -34,6 +34,7 @@ async fn register_session(client: &reqwest::Client, base: &str, session_id: &str
 // Test 1: New session defaults to pinned=false
 // ---------------------------------------------------------------------------
 
+// @spec REG-011, REG-004
 #[tokio::test]
 async fn new_session_defaults_to_pinned_false() {
     let base = start_server().await;
@@ -63,6 +64,7 @@ async fn new_session_defaults_to_pinned_false() {
 // Test 2: POST /pin with pinned=true sets pinned and returns 200
 // ---------------------------------------------------------------------------
 
+// @spec REG-021
 #[tokio::test]
 async fn pin_session_sets_pinned_true_returns_200() {
     let base = start_server().await;
@@ -108,6 +110,7 @@ async fn pin_session_sets_pinned_true_returns_200() {
 // Test 3: Unpin session sets pinned=false and returns 200
 // ---------------------------------------------------------------------------
 
+// @spec REG-021
 #[tokio::test]
 async fn unpin_session_sets_pinned_false_returns_200() {
     let base = start_server().await;
@@ -165,6 +168,7 @@ async fn unpin_session_sets_pinned_false_returns_200() {
 // Test 4: POST /pin for unknown session returns 404
 // ---------------------------------------------------------------------------
 
+// @spec REG-022
 #[tokio::test]
 async fn pin_unknown_session_returns_404() {
     let base = start_server().await;
@@ -191,6 +195,7 @@ async fn pin_unknown_session_returns_404() {
 // Test 5: pinned field is included in status response
 // ---------------------------------------------------------------------------
 
+// @spec REG-004
 #[tokio::test]
 async fn pinned_field_included_in_status_response() {
     let base = start_server().await;

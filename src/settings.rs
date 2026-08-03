@@ -7,6 +7,7 @@ use std::path::{Path, PathBuf};
 /// 1. `BOTSIGNAL_CONFIG` environment variable (useful for testing)
 /// 2. XDG-style `~/.config/botsignal/settings.toml`
 /// 3. Platform-specific `dirs::config_dir()` location (e.g. `~/Library/Application Support/` on macOS)
+// @spec CFG-001, CFG-002, CFG-003
 pub fn config_path() -> PathBuf {
     // Check BOTSIGNAL_CONFIG environment variable first (useful for testing)
     if let Ok(val) = std::env::var("BOTSIGNAL_CONFIG") {
@@ -34,6 +35,7 @@ pub fn config_path() -> PathBuf {
 }
 
 /// Application settings loaded from the config file.
+// @spec CFG-005, CFG-006, CFG-007
 #[derive(Debug, Clone, Deserialize)]
 pub struct Settings {
     /// The terminal application name (e.g. "Ghostty", "iTerm2", "Terminal").
@@ -75,6 +77,7 @@ impl Default for Settings {
 
 /// Check that the config file is not readable by group or others (Unix only).
 /// Returns `Ok(())` if permissions are acceptable, or `Err` with a message if too permissive.
+// @spec AUTH-010
 #[cfg(unix)]
 pub fn check_config_permissions(path: &Path) -> Result<(), String> {
     use std::os::unix::fs::PermissionsExt;
@@ -93,6 +96,7 @@ pub fn check_config_permissions(path: &Path) -> Result<(), String> {
 }
 
 /// No-op on non-Unix platforms.
+// @spec AUTH-011
 #[cfg(not(unix))]
 pub fn check_config_permissions(_path: &Path) -> Result<(), String> {
     Ok(())
@@ -101,6 +105,7 @@ pub fn check_config_permissions(_path: &Path) -> Result<(), String> {
 /// Load settings from a TOML config file at the given path.
 /// Returns default settings if the file does not exist.
 /// Returns default settings (with a warning) if the file is malformed.
+// @spec CFG-008, CFG-009, CFG-010, CFG-011
 pub fn load_settings(path: &Path) -> Settings {
     let content = match std::fs::read_to_string(path) {
         Ok(c) => c,
@@ -126,6 +131,7 @@ pub fn load_settings(path: &Path) -> Settings {
 }
 
 /// Generate a random API key: 32 random bytes encoded as a 64-character lowercase hex string.
+// @spec AUTH-001, AUTH-002
 pub fn generate_api_key() -> String {
     let mut bytes = [0u8; 32];
     rand::thread_rng().fill(&mut bytes);
@@ -135,6 +141,7 @@ pub fn generate_api_key() -> String {
 /// Ensure an API key exists in the config file at the given path.
 /// If one is already present, return it. Otherwise generate a new one,
 /// write it to the config file, and return it.
+// @spec AUTH-003, AUTH-004, AUTH-005
 pub fn ensure_api_key(path: &Path) -> String {
     let settings = load_settings(path);
     if let Some(key) = settings.api_key {
@@ -160,6 +167,7 @@ pub fn ensure_api_key(path: &Path) -> String {
 
 /// Always generate a new API key and write it to the config file, replacing any existing key.
 /// Used for key rotation via the `keygen` subcommand.
+// @spec AUTH-006
 pub fn regenerate_api_key(path: &Path) -> String {
     let key = generate_api_key();
 
@@ -200,6 +208,7 @@ pub fn regenerate_api_key(path: &Path) -> String {
 /// 2. `BOTSIGNAL_BIND` environment variable
 /// 3. `bind` key in the config file at `config_path`
 /// 4. Default: `"127.0.0.1"`
+// @spec CFG-012, CFG-013
 pub fn get_bind_address(config_path: &Path, env_override: Option<&str>) -> String {
     if let Some(val) = env_override
         && !val.is_empty()
@@ -222,6 +231,7 @@ pub fn get_bind_address(config_path: &Path, env_override: Option<&str>) -> Strin
 /// 2. `BOTSIGNAL_TERMINAL` environment variable
 /// 3. `terminal` key in the config file at `config_path`
 /// 4. Default: `"Terminal"`
+// @spec CFG-014, CFG-015, CFG-016
 pub fn get_terminal_app(config_path: &Path, auto_detected: Option<&str>) -> String {
     if let Some(val) = auto_detected
         && !val.is_empty()
@@ -244,6 +254,7 @@ pub fn get_terminal_app(config_path: &Path, auto_detected: Option<&str>) -> Stri
 /// 2. `BOTSIGNAL_SOUND` environment variable
 /// 3. `sound` key in the config file at `config_path`
 /// 4. None (no sound specified — platform decides)
+// @spec CFG-017, CFG-018, CFG-019, CFG-020, CFG-021
 pub fn get_sound_for_type(config_path: &Path, notification_type: Option<&str>) -> Option<String> {
     let settings = load_settings(config_path);
 

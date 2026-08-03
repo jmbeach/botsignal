@@ -14,6 +14,7 @@ async fn start_server() -> (String, AppState) {
     (format!("http://{addr}"), state)
 }
 
+// @spec REAP-004,REAP-008,REAP-009
 #[tokio::test]
 async fn stale_session_reaped_after_grace_period() {
     let (base, state) = start_server().await;

@@ -19,6 +19,7 @@ async fn start_server() -> String {
     format!("http://{addr}")
 }
 
+// @spec REG-008,REG-009
 #[tokio::test]
 async fn status_includes_context_fields_when_present() {
     let tmp = TempDir::new().unwrap();
@@ -99,6 +100,7 @@ async fn status_includes_context_fields_when_present() {
     );
 }
 
+// @spec REG-003
 #[tokio::test]
 async fn status_omits_context_fields_when_none() {
     let tmp = TempDir::new().unwrap();

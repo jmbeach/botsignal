@@ -1,3 +1,4 @@
+// @spec PLAT-001, PLAT-002
 pub trait Platform: Send + Sync + 'static {
     fn check_prerequisites(&self);
     fn send_notification(
@@ -27,6 +28,7 @@ impl NoopPlatform {
     }
 }
 
+// @spec PLAT-005
 impl Platform for NoopPlatform {
     fn check_prerequisites(&self) {}
 
@@ -62,6 +64,7 @@ pub mod macos;
 #[cfg(target_os = "linux")]
 pub mod linux;
 
+// @spec PLAT-003
 #[cfg(target_os = "macos")]
 pub use macos::MacPlatform as DefaultPlatform;
 

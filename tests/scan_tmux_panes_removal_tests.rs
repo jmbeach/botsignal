@@ -4,6 +4,7 @@
 
 /// Verify that scan_tmux_panes() is no longer defined in src/tmux.rs.
 /// This test FAILS before the removal (the function still exists).
+// @spec DISC-011
 #[test]
 fn scan_tmux_panes_not_in_tmux_rs() {
     let src = std::fs::read_to_string(
@@ -19,6 +20,7 @@ fn scan_tmux_panes_not_in_tmux_rs() {
 
 /// Verify that scan_tmux_panes is no longer called in src/main.rs startup.
 /// This test FAILS before the removal (the call still exists).
+// @spec DISC-011
 #[test]
 fn scan_tmux_panes_not_called_in_main() {
     let src = std::fs::read_to_string(
@@ -34,6 +36,7 @@ fn scan_tmux_panes_not_called_in_main() {
 
 /// Verify that the old scan_tmux_panes-specific tests have been removed
 /// from daemon_tests.rs.
+// @spec DISC-011
 #[test]
 fn old_scan_tmux_panes_tests_removed() {
     let src = std::fs::read_to_string(

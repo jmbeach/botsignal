@@ -6,6 +6,7 @@ use tokio::sync::broadcast;
 use crate::platform::Platform;
 
 /// Events broadcast to WebSocket clients when state changes.
+// @spec WS-002
 #[derive(Clone, Debug)]
 pub enum StateEvent {
     SessionAdded { session: Session },
@@ -22,6 +23,7 @@ pub type TmuxResolver = Arc<dyn Fn(&str) -> Option<crate::tmux::TmuxContext> + S
 /// Shared application state
 pub type AppState = Arc<Mutex<State>>;
 
+// @spec WS-001
 pub struct State {
     pub sessions: HashMap<String, Session>,
     pub stale_candidates: HashSet<String>,
@@ -31,6 +33,7 @@ pub struct State {
     pub broadcast_tx: broadcast::Sender<StateEvent>,
 }
 
+// @spec PLAT-006
 impl Default for State {
     fn default() -> Self {
         let config_path = crate::settings::config_path();
@@ -82,6 +85,7 @@ impl State {
 }
 
 /// A tracked Claude session
+// @spec REG-001, REG-002, REG-003, REG-004, SESS-002
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Session {
     pub session_id: String,
@@ -157,6 +161,7 @@ pub struct SessionRemoveRequest {
 }
 
 /// Request body for POST /notify
+// @spec NOTIF-001
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct NotifyRequest {
     pub session_id: String,

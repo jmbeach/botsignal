@@ -89,6 +89,7 @@ async fn start_server_with_tracking(
 }
 
 /// Test that first notification for a session calls send_notification.
+// @spec NOTIF-014
 #[tokio::test]
 async fn first_notification_for_session_calls_send_notification() {
     let (base, calls) = start_server_with_tracking(vec!["abc"]).await;
@@ -118,6 +119,7 @@ async fn first_notification_for_session_calls_send_notification() {
 }
 
 /// Test that notifications for different sessions both call send_notification.
+// @spec NOTIF-013, NOTIF-014
 #[tokio::test]
 async fn notification_for_different_session_is_independent() {
     let (base, calls) = start_server_with_tracking(vec!["abc", "xyz"]).await;

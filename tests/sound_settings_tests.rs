@@ -8,6 +8,7 @@ use botsignal::settings::load_settings;
 // Settings parses 'sound' field from TOML
 // ---------------------------------------------------------------------------
 
+// @spec CFG-005
 #[test]
 fn settings_deserializes_named_sound_from_toml() {
     let path = std::env::temp_dir().join("botsignal_test_sound_named.toml");
@@ -26,6 +27,7 @@ fn settings_deserializes_named_sound_from_toml() {
     let _ = std::fs::remove_file(&path);
 }
 
+// @spec CFG-005
 #[test]
 fn settings_deserializes_sound_none_from_toml() {
     let path = std::env::temp_dir().join("botsignal_test_sound_none.toml");
@@ -44,6 +46,7 @@ fn settings_deserializes_sound_none_from_toml() {
     let _ = std::fs::remove_file(&path);
 }
 
+// @spec CFG-005
 #[test]
 fn settings_deserializes_sound_default_from_toml() {
     let path = std::env::temp_dir().join("botsignal_test_sound_default.toml");
@@ -62,6 +65,7 @@ fn settings_deserializes_sound_default_from_toml() {
     let _ = std::fs::remove_file(&path);
 }
 
+// @spec CFG-005
 #[test]
 fn settings_deserializes_sound_file_path_from_toml() {
     let path = std::env::temp_dir().join("botsignal_test_sound_filepath.toml");
@@ -80,6 +84,7 @@ fn settings_deserializes_sound_file_path_from_toml() {
     let _ = std::fs::remove_file(&path);
 }
 
+// @spec CFG-005
 #[test]
 fn settings_sound_defaults_to_none_when_absent() {
     let path = std::env::temp_dir().join("botsignal_test_sound_absent.toml");
@@ -101,6 +106,7 @@ fn settings_sound_defaults_to_none_when_absent() {
 // Settings parses 'sound_overrides' table from TOML
 // ---------------------------------------------------------------------------
 
+// @spec CFG-005
 #[test]
 fn settings_deserializes_sound_overrides_table_from_toml() {
     let path = std::env::temp_dir().join("botsignal_test_sound_overrides.toml");
@@ -134,6 +140,7 @@ fn settings_deserializes_sound_overrides_table_from_toml() {
     let _ = std::fs::remove_file(&path);
 }
 
+// @spec CFG-005
 #[test]
 fn settings_sound_overrides_defaults_to_none_when_absent() {
     let path = std::env::temp_dir().join("botsignal_test_sound_overrides_absent.toml");
@@ -151,6 +158,7 @@ fn settings_sound_overrides_defaults_to_none_when_absent() {
     let _ = std::fs::remove_file(&path);
 }
 
+// @spec CFG-005
 #[test]
 fn settings_sound_overrides_accepts_file_paths() {
     let path = std::env::temp_dir().join("botsignal_test_sound_overrides_paths.toml");
@@ -177,6 +185,7 @@ fn settings_sound_overrides_accepts_file_paths() {
     let _ = std::fs::remove_file(&path);
 }
 
+// @spec CFG-005
 #[test]
 fn settings_sound_overrides_supports_none_value_to_silence_type() {
     let path = std::env::temp_dir().join("botsignal_test_sound_overrides_silence.toml");

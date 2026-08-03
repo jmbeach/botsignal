@@ -4,6 +4,7 @@ use botsignal::process_discovery::resolve_git_branch;
 use std::process::Command;
 use tempfile::TempDir;
 
+// @spec DISC-019
 #[test]
 fn returns_branch_name_for_valid_git_repo() {
     let tmp = TempDir::new().unwrap();
@@ -51,6 +52,7 @@ fn returns_branch_name_for_valid_git_repo() {
     );
 }
 
+// @spec DISC-020
 #[test]
 fn returns_none_for_non_git_directory() {
     let tmp = TempDir::new().unwrap();
@@ -63,6 +65,7 @@ fn returns_none_for_non_git_directory() {
     );
 }
 
+// @spec DISC-020
 #[test]
 fn returns_none_for_nonexistent_path() {
     let branch = resolve_git_branch("/tmp/botsignal-nonexistent-path-abc123");
@@ -72,6 +75,7 @@ fn returns_none_for_nonexistent_path() {
     );
 }
 
+// @spec DISC-019
 #[test]
 fn returns_head_for_detached_head_state() {
     let tmp = TempDir::new().unwrap();

@@ -13,6 +13,7 @@ static ENV_MUTEX: Mutex<()> = Mutex::new(());
 // get_sound_for_type returns None when nothing configured
 // ---------------------------------------------------------------------------
 
+// @spec CFG-020
 #[test]
 fn get_sound_for_type_returns_none_when_no_config_no_env_no_override() {
     let _lock = ENV_MUTEX.lock().unwrap();
@@ -42,6 +43,7 @@ fn get_sound_for_type_returns_none_when_no_config_no_env_no_override() {
     let _ = std::fs::remove_file(&path);
 }
 
+// @spec CFG-020
 #[test]
 fn get_sound_for_type_returns_none_with_no_notification_type_and_no_config() {
     let _lock = ENV_MUTEX.lock().unwrap();
@@ -72,6 +74,7 @@ fn get_sound_for_type_returns_none_with_no_notification_type_and_no_config() {
 // get_sound_for_type returns default sound when no override
 // ---------------------------------------------------------------------------
 
+// @spec CFG-019
 #[test]
 fn get_sound_for_type_returns_default_sound_when_no_per_type_override() {
     let _lock = ENV_MUTEX.lock().unwrap();
@@ -99,6 +102,7 @@ fn get_sound_for_type_returns_default_sound_when_no_per_type_override() {
     let _ = std::fs::remove_file(&path);
 }
 
+// @spec CFG-019
 #[test]
 fn get_sound_for_type_returns_default_sound_when_notification_type_is_none() {
     let _lock = ENV_MUTEX.lock().unwrap();
@@ -126,6 +130,7 @@ fn get_sound_for_type_returns_default_sound_when_notification_type_is_none() {
     let _ = std::fs::remove_file(&path);
 }
 
+// @spec CFG-019
 #[test]
 fn get_sound_for_type_returns_default_sound_when_no_matching_override() {
     let _lock = ENV_MUTEX.lock().unwrap();
@@ -162,6 +167,7 @@ fn get_sound_for_type_returns_default_sound_when_no_matching_override() {
 // get_sound_for_type returns per-type override
 // ---------------------------------------------------------------------------
 
+// @spec CFG-017
 #[test]
 fn get_sound_for_type_returns_per_type_override_when_present() {
     let _lock = ENV_MUTEX.lock().unwrap();
@@ -194,6 +200,7 @@ fn get_sound_for_type_returns_per_type_override_when_present() {
     let _ = std::fs::remove_file(&path);
 }
 
+// @spec CFG-017
 #[test]
 fn get_sound_for_type_override_takes_precedence_over_default() {
     let _lock = ENV_MUTEX.lock().unwrap();
@@ -225,6 +232,7 @@ fn get_sound_for_type_override_takes_precedence_over_default() {
     let _ = std::fs::remove_file(&path);
 }
 
+// @spec CFG-017
 #[test]
 fn get_sound_for_type_override_none_silences_notification_type() {
     let _lock = ENV_MUTEX.lock().unwrap();
@@ -260,6 +268,7 @@ fn get_sound_for_type_override_none_silences_notification_type() {
 // get_sound_for_type uses BOTSIGNAL_SOUND env var
 // ---------------------------------------------------------------------------
 
+// @spec CFG-018
 #[test]
 fn get_sound_for_type_uses_botsignal_sound_env_var_when_set() {
     let _lock = ENV_MUTEX.lock().unwrap();
@@ -289,6 +298,7 @@ fn get_sound_for_type_uses_botsignal_sound_env_var_when_set() {
     let _ = std::fs::remove_file(&path);
 }
 
+// @spec CFG-018
 #[test]
 fn get_sound_for_type_env_var_takes_precedence_over_config_sound() {
     let _lock = ENV_MUTEX.lock().unwrap();
@@ -317,6 +327,7 @@ fn get_sound_for_type_env_var_takes_precedence_over_config_sound() {
     let _ = std::fs::remove_file(&path);
 }
 
+// @spec CFG-021
 #[test]
 fn get_sound_for_type_per_type_override_takes_precedence_over_env_var() {
     let _lock = ENV_MUTEX.lock().unwrap();
@@ -349,6 +360,7 @@ fn get_sound_for_type_per_type_override_takes_precedence_over_env_var() {
     let _ = std::fs::remove_file(&path);
 }
 
+// @spec CFG-018
 #[test]
 fn get_sound_for_type_env_var_used_when_no_matching_per_type_override() {
     let _lock = ENV_MUTEX.lock().unwrap();

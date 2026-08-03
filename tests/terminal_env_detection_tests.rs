@@ -43,6 +43,7 @@ fn restore_env_vars(saved: Vec<(&str, Option<String>)>) {
 // GHOSTTY_RESOURCES_DIR is set
 // ---------------------------------------------------------------------------
 
+// @spec DISC-021
 #[test]
 fn detect_terminal_from_env_ghostty() {
     let _lock = ENV_MUTEX.lock().unwrap();
@@ -65,6 +66,7 @@ fn detect_terminal_from_env_ghostty() {
 // ALACRITTY_LOG is set
 // ---------------------------------------------------------------------------
 
+// @spec DISC-021
 #[test]
 fn detect_terminal_from_env_alacritty() {
     let _lock = ENV_MUTEX.lock().unwrap();
@@ -87,6 +89,7 @@ fn detect_terminal_from_env_alacritty() {
 // KITTY_PID is set
 // ---------------------------------------------------------------------------
 
+// @spec DISC-021
 #[test]
 fn detect_terminal_from_env_kitty() {
     let _lock = ENV_MUTEX.lock().unwrap();
@@ -109,6 +112,7 @@ fn detect_terminal_from_env_kitty() {
 // WEZTERM_EXECUTABLE is set
 // ---------------------------------------------------------------------------
 
+// @spec DISC-021
 #[test]
 fn detect_terminal_from_env_wezterm() {
     let _lock = ENV_MUTEX.lock().unwrap();
@@ -131,6 +135,7 @@ fn detect_terminal_from_env_wezterm() {
 // are set
 // ---------------------------------------------------------------------------
 
+// @spec DISC-023
 #[test]
 fn detect_terminal_from_env_none_when_no_vars() {
     let _lock = ENV_MUTEX.lock().unwrap();

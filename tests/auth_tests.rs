@@ -4,6 +4,7 @@ use botsignal::settings::generate_api_key;
 // Test that generate_api_key() returns exactly 64 lowercase hex chars
 // ---------------------------------------------------------------------------
 
+// @spec AUTH-001
 #[test]
 fn generate_api_key_returns_64_hex_chars() {
     let key = generate_api_key();
@@ -22,6 +23,7 @@ fn generate_api_key_returns_64_hex_chars() {
 // Test that two calls to generate_api_key() return different values
 // ---------------------------------------------------------------------------
 
+// @spec AUTH-002
 #[test]
 fn generate_api_key_returns_unique_values() {
     let key1 = generate_api_key();

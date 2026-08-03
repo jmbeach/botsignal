@@ -16,7 +16,7 @@ fn state_with_session(session: Session) -> AppState {
 
 #[test]
 fn state_poller_shifts_anchors_when_state_changes() {
-    // @spec SESS-001
+    // @spec SESS-001, SESS-018
 
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("transcript.jsonl");

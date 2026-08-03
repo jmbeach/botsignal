@@ -40,6 +40,7 @@ fn dep_names_in_table(table: &toml::Value) -> Vec<String> {
 // alerter_rs must NOT appear under [dependencies] (must be macOS-conditional).
 // ---------------------------------------------------------------------------
 
+// @spec PLAT-008
 #[test]
 fn alerter_rs_is_not_in_unconditional_dependencies() {
     let cargo = load_cargo_toml();
@@ -57,6 +58,7 @@ fn alerter_rs_is_not_in_unconditional_dependencies() {
 // objc2 must NOT appear under [dependencies].
 // ---------------------------------------------------------------------------
 
+// @spec PLAT-008
 #[test]
 fn objc2_is_not_in_unconditional_dependencies() {
     let cargo = load_cargo_toml();
@@ -73,6 +75,7 @@ fn objc2_is_not_in_unconditional_dependencies() {
 // objc2-foundation must NOT appear under [dependencies].
 // ---------------------------------------------------------------------------
 
+// @spec PLAT-008
 #[test]
 fn objc2_foundation_is_not_in_unconditional_dependencies() {
     let cargo = load_cargo_toml();
@@ -89,6 +92,7 @@ fn objc2_foundation_is_not_in_unconditional_dependencies() {
 // objc2-app-kit must NOT appear under [dependencies].
 // ---------------------------------------------------------------------------
 
+// @spec PLAT-008
 #[test]
 fn objc2_app_kit_is_not_in_unconditional_dependencies() {
     let cargo = load_cargo_toml();
@@ -105,6 +109,7 @@ fn objc2_app_kit_is_not_in_unconditional_dependencies() {
 // accessibility-sys must NOT appear under [dependencies].
 // ---------------------------------------------------------------------------
 
+// @spec PLAT-008
 #[test]
 fn accessibility_sys_is_not_in_unconditional_dependencies() {
     let cargo = load_cargo_toml();
@@ -121,6 +126,7 @@ fn accessibility_sys_is_not_in_unconditional_dependencies() {
 // core-foundation must NOT appear under [dependencies].
 // ---------------------------------------------------------------------------
 
+// @spec PLAT-008
 #[test]
 fn core_foundation_is_not_in_unconditional_dependencies() {
     let cargo = load_cargo_toml();
@@ -163,6 +169,7 @@ fn linux_dep_names(cargo: &toml::Value) -> Vec<String> {
 // alerter_rs must appear under the macOS-conditional target table.
 // ---------------------------------------------------------------------------
 
+// @spec PLAT-008
 #[test]
 fn alerter_rs_is_in_macos_conditional_dependencies() {
     let cargo = load_cargo_toml();
@@ -180,6 +187,7 @@ fn alerter_rs_is_in_macos_conditional_dependencies() {
 // objc2 must appear under the macOS-conditional target table.
 // ---------------------------------------------------------------------------
 
+// @spec PLAT-008
 #[test]
 fn objc2_is_in_macos_conditional_dependencies() {
     let cargo = load_cargo_toml();
@@ -197,6 +205,7 @@ fn objc2_is_in_macos_conditional_dependencies() {
 // objc2-foundation must appear under the macOS-conditional target table.
 // ---------------------------------------------------------------------------
 
+// @spec PLAT-008
 #[test]
 fn objc2_foundation_is_in_macos_conditional_dependencies() {
     let cargo = load_cargo_toml();
@@ -214,6 +223,7 @@ fn objc2_foundation_is_in_macos_conditional_dependencies() {
 // objc2-app-kit must appear under the macOS-conditional target table.
 // ---------------------------------------------------------------------------
 
+// @spec PLAT-008
 #[test]
 fn objc2_app_kit_is_in_macos_conditional_dependencies() {
     let cargo = load_cargo_toml();
@@ -231,6 +241,7 @@ fn objc2_app_kit_is_in_macos_conditional_dependencies() {
 // accessibility-sys must appear under the macOS-conditional target table.
 // ---------------------------------------------------------------------------
 
+// @spec PLAT-008
 #[test]
 fn accessibility_sys_is_in_macos_conditional_dependencies() {
     let cargo = load_cargo_toml();
@@ -248,6 +259,7 @@ fn accessibility_sys_is_in_macos_conditional_dependencies() {
 // core-foundation must appear under the macOS-conditional target table.
 // ---------------------------------------------------------------------------
 
+// @spec PLAT-008
 #[test]
 fn core_foundation_is_in_macos_conditional_dependencies() {
     let cargo = load_cargo_toml();
@@ -265,6 +277,7 @@ fn core_foundation_is_in_macos_conditional_dependencies() {
 // notify-rust must appear under the Linux-conditional target table.
 // ---------------------------------------------------------------------------
 
+// @spec PLAT-008
 #[test]
 fn notify_rust_is_in_linux_conditional_dependencies() {
     let cargo = load_cargo_toml();
@@ -282,6 +295,7 @@ fn notify_rust_is_in_linux_conditional_dependencies() {
 // notify-rust must NOT be in unconditional [dependencies].
 // ---------------------------------------------------------------------------
 
+// @spec PLAT-008
 #[test]
 fn notify_rust_is_not_in_unconditional_dependencies() {
     let cargo = load_cargo_toml();

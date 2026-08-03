@@ -8,6 +8,7 @@ use botsignal::models::NotifyRequest;
 /// cla-u10g: When a PreToolUse/AskUserQuestion payload contains a question,
 /// the resulting NotifyRequest title must be "Q: <question>" rather than the
 /// hardcoded "Claude has a question".
+// @spec CLI-016
 #[test]
 fn ask_user_question_title_uses_question_preview() {
     let payload = serde_json::json!({
@@ -35,6 +36,7 @@ fn ask_user_question_title_uses_question_preview() {
 
 /// cla-8r3e: When a PreToolUse/AskUserQuestion payload is missing
 /// `tool_input.question`, the title must fall back to "Claude has a question".
+// @spec CLI-017
 #[test]
 fn ask_user_question_with_missing_question_falls_back_to_default_title() {
     let payload = serde_json::json!({
@@ -56,6 +58,7 @@ fn ask_user_question_with_missing_question_falls_back_to_default_title() {
 /// cla-v038: When a PreToolUse/AskUserQuestion payload contains a question
 /// longer than 80 characters, the title must be truncated to 80 characters
 /// with "..." appended.
+// @spec CLI-016,CLI-020
 #[test]
 fn ask_user_question_with_long_question_truncates_title_to_80_chars() {
     // Construct a question that is clearly longer than 80 characters.

@@ -93,6 +93,7 @@ async fn run_with_stdin(mut cmd: Command, stdin_data: &str) -> std::process::Out
 // Scenario 1: Start subcommand
 // Verify the binary accepts the `start` subcommand via --help output.
 // ---------------------------------------------------------------------------
+// @spec CLI-001
 #[tokio::test]
 async fn start_subcommand_is_accepted() {
     let output = tokio::task::spawn_blocking(|| {
@@ -113,6 +114,7 @@ async fn start_subcommand_is_accepted() {
 }
 
 /// Verify the daemon actually starts and listens when `start` is invoked.
+// @spec CLI-003, DAEMON-009
 #[tokio::test]
 async fn start_subcommand_begins_listening() {
     let port = find_unused_port();
@@ -154,6 +156,7 @@ async fn start_subcommand_begins_listening() {
 // Running the binary with an invalid subcommand should exit non-zero
 // and print error/usage information to stderr.
 // ---------------------------------------------------------------------------
+// @spec CLI-002
 #[tokio::test]
 async fn unknown_subcommand_exits_nonzero_with_error() {
     let output = tokio::task::spawn_blocking(|| {
@@ -186,6 +189,7 @@ async fn unknown_subcommand_exits_nonzero_with_error() {
 // Start a test server, then run the binary with `session-add %42` piping
 // hook JSON to stdin. Verify the server state contains the new session.
 // ---------------------------------------------------------------------------
+// @spec CLI-006, CLI-010, REG-005
 #[tokio::test]
 async fn successful_session_add() {
     let (port, state, server_handle) = spawn_test_server().await;
@@ -221,6 +225,7 @@ async fn successful_session_add() {
 // Run `session-add %42` with BOTSIGNAL_PORT pointing to a port with
 // nothing listening. Verify non-zero exit and error on stderr.
 // ---------------------------------------------------------------------------
+// @spec CLI-027
 #[tokio::test]
 async fn session_add_fails_when_daemon_not_running() {
     let port = find_unused_port();
@@ -249,6 +254,7 @@ async fn session_add_fails_when_daemon_not_running() {
 // Start a test server, pre-populate a session, then run the binary with
 // `session-remove` piping hook JSON to stdin. Verify session is removed.
 // ---------------------------------------------------------------------------
+// @spec CLI-012, REG-013
 #[tokio::test]
 async fn successful_session_remove() {
     let (port, state, server_handle) = spawn_test_server().await;
@@ -312,6 +318,7 @@ async fn successful_session_remove() {
 // running. Assert the CLI POSTs to /notify with the hook fields plus
 // tmux_pane='%42' and exits with code 0.
 // ---------------------------------------------------------------------------
+// @spec CLI-014
 #[tokio::test]
 async fn cli_notify_with_tmux_pane_forwards_to_daemon() {
     let (port, _state, server_handle) = spawn_test_server().await;
@@ -341,6 +348,7 @@ async fn cli_notify_with_tmux_pane_forwards_to_daemon() {
 // a test server running. Assert the CLI POSTs to /notify without a tmux_pane
 // field and exits with code 0.
 // ---------------------------------------------------------------------------
+// @spec CLI-014
 #[tokio::test]
 async fn cli_notify_without_tmux_pane_forwards_to_daemon() {
     let (port, _state, server_handle) = spawn_test_server().await;
@@ -369,6 +377,7 @@ async fn cli_notify_without_tmux_pane_forwards_to_daemon() {
 // Run `notify` with BOTSIGNAL_PORT pointing to a port with nothing
 // listening. Assert non-zero exit code and error on stderr.
 // ---------------------------------------------------------------------------
+// @spec CLI-027
 #[tokio::test]
 async fn cli_notify_fails_when_daemon_not_running() {
     let port = find_unused_port();
@@ -405,6 +414,7 @@ async fn cli_notify_fails_when_daemon_not_running() {
 // and run `notify`. Assert the CLI POSTs to the correct port. If the CLI
 // ignores the env var and uses the default (3456), the request will fail.
 // ---------------------------------------------------------------------------
+// @spec CLI-024
 #[tokio::test]
 async fn cli_notify_respects_botsignal_port() {
     let (port, _state, server_handle) = spawn_test_server().await;
@@ -435,6 +445,7 @@ async fn cli_notify_respects_botsignal_port() {
 // The CLI must use the env var to find the server. If it ignores the var
 // and falls back to the default (3456), the request will fail.
 // ---------------------------------------------------------------------------
+// @spec CLI-024
 #[tokio::test]
 async fn custom_port_via_env_var() {
     let (port, state, server_handle) = spawn_test_server().await;

@@ -30,6 +30,7 @@ async fn spawn_server(state: AppState) -> (String, tokio::task::JoinHandle<()>) 
 // WHEN user runs botsignal start without specifying a port
 // THEN the daemon starts listening on 127.0.0.1:3456
 // ---------------------------------------------------------------------------
+// @spec DAEMON-008, REG-017
 #[tokio::test]
 async fn default_startup_serves_and_responds() {
     // Verify the default port constant matches the spec.
@@ -108,6 +109,7 @@ async fn port_already_in_use_fails_to_bind() {
 // WHEN the daemon receives SIGINT
 // THEN it stops accepting new connections and exits cleanly
 // ---------------------------------------------------------------------------
+// @spec DAEMON-013
 #[tokio::test]
 async fn graceful_shutdown_on_sigint() {
     let state = empty_state();

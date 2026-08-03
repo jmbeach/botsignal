@@ -8,6 +8,7 @@ use std::time::{Duration, SystemTime};
 // Encoded-path fallback tests
 // ---------------------------------------------------------------------------
 
+// @spec DISC-007
 #[test]
 fn encode_path_replaces_slashes_and_underscores_with_dashes() {
     // /Users/jared/my_project  →  -Users-jared-my-project
@@ -15,18 +16,21 @@ fn encode_path_replaces_slashes_and_underscores_with_dashes() {
     assert_eq!(encoded, "-Users-jared-my-project");
 }
 
+// @spec DISC-007
 #[test]
 fn encode_path_handles_no_special_characters() {
     let encoded = encode_path("simple");
     assert_eq!(encoded, "simple");
 }
 
+// @spec DISC-007
 #[test]
 fn encode_path_handles_consecutive_slashes() {
     let encoded = encode_path("/a//b");
     assert_eq!(encoded, "-a--b");
 }
 
+// @spec DISC-007
 #[test]
 fn match_encoded_path_returns_true_for_matching_dir() {
     // Simulate: CWD = /Users/jared/my_project, dir name = -Users-jared-my-project
@@ -36,6 +40,7 @@ fn match_encoded_path_returns_true_for_matching_dir() {
     ));
 }
 
+// @spec DISC-007
 #[test]
 fn match_encoded_path_returns_false_for_non_matching_dir() {
     assert!(!match_encoded_path(
@@ -44,6 +49,7 @@ fn match_encoded_path_returns_false_for_non_matching_dir() {
     ));
 }
 
+// @spec DISC-007
 #[test]
 fn match_encoded_path_handles_trailing_slash() {
     // Trailing slash on CWD should still match the encoded directory name
@@ -57,6 +63,7 @@ fn match_encoded_path_handles_trailing_slash() {
 // Temporal filtering tests
 // ---------------------------------------------------------------------------
 
+// @spec DISC-008
 #[test]
 fn filter_sessions_by_time_includes_recent_sessions() {
     let now = SystemTime::now();
@@ -74,6 +81,7 @@ fn filter_sessions_by_time_includes_recent_sessions() {
     assert_eq!(filtered[0].session_id, "recent-sess");
 }
 
+// @spec DISC-008
 #[test]
 fn filter_sessions_by_time_excludes_stale_sessions() {
     let now = SystemTime::now();
@@ -90,6 +98,7 @@ fn filter_sessions_by_time_excludes_stale_sessions() {
     assert!(filtered.is_empty(), "stale session should be excluded");
 }
 
+// @spec DISC-008
 #[test]
 fn filter_sessions_by_time_boundary_exactly_at_cutoff_is_excluded() {
     let now = SystemTime::now();
@@ -111,6 +120,7 @@ fn filter_sessions_by_time_boundary_exactly_at_cutoff_is_excluded() {
     );
 }
 
+// @spec DISC-008
 #[test]
 fn filter_sessions_by_time_mixed_recent_and_stale() {
     let now = SystemTime::now();
@@ -145,6 +155,7 @@ fn filter_sessions_by_time_mixed_recent_and_stale() {
 // Deduplication tests
 // ---------------------------------------------------------------------------
 
+// @spec DISC-009
 #[test]
 fn deduplicate_newer_process_claims_shared_session() {
     let now = SystemTime::now();
@@ -195,6 +206,7 @@ fn deduplicate_newer_process_claims_shared_session() {
     );
 }
 
+// @spec DISC-009
 #[test]
 fn deduplicate_distinct_sessions_one_to_one() {
     let now = SystemTime::now();
@@ -232,6 +244,7 @@ fn deduplicate_distinct_sessions_one_to_one() {
     assert_eq!(match_b.session_id.as_deref(), Some("sess-b"));
 }
 
+// @spec DISC-010
 #[test]
 fn deduplicate_no_sessions_yields_no_matches() {
     let now = SystemTime::now();
@@ -252,6 +265,7 @@ fn deduplicate_no_sessions_yields_no_matches() {
     );
 }
 
+// @spec DISC-009,DISC-010
 #[test]
 fn deduplicate_session_not_reused_across_processes() {
     let now = SystemTime::now();

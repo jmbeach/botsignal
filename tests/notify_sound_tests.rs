@@ -114,6 +114,7 @@ async fn start_server(platform: MockPlatform) -> (String, Arc<Mutex<Vec<Recorded
 //         sound = Some("TestSound") to platform.send_notification()
 // ---------------------------------------------------------------------------
 
+// @spec NOTIF-010, CFG-019
 #[tokio::test]
 async fn notify_route_passes_configured_sound_to_platform() {
     let _lock = ENV_MUTEX.lock().unwrap();
@@ -173,6 +174,7 @@ async fn notify_route_passes_configured_sound_to_platform() {
 //         to platform.send_notification()
 // ---------------------------------------------------------------------------
 
+// @spec NOTIF-011, CFG-020
 #[tokio::test]
 async fn notify_route_passes_none_sound_when_not_configured() {
     let _lock = ENV_MUTEX.lock().unwrap();
@@ -229,6 +231,7 @@ async fn notify_route_passes_none_sound_when_not_configured() {
 // Test 3: BOTSIGNAL_SOUND env var is used when no per-type override exists
 // ---------------------------------------------------------------------------
 
+// @spec NOTIF-010, CFG-018
 #[tokio::test]
 async fn notify_route_uses_botsignal_sound_env_var() {
     let _lock = ENV_MUTEX.lock().unwrap();
@@ -287,6 +290,7 @@ async fn notify_route_uses_botsignal_sound_env_var() {
 // Test 4: sound_overrides per-type takes precedence over default sound
 // ---------------------------------------------------------------------------
 
+// @spec NOTIF-010, CFG-017
 #[tokio::test]
 async fn notify_route_uses_sound_override_for_notification_type() {
     let _lock = ENV_MUTEX.lock().unwrap();

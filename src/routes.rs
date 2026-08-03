@@ -32,6 +32,7 @@ fn lock_state(state: &AppState) -> std::sync::MutexGuard<'_, crate::models::Stat
     })
 }
 
+// @spec REG-005, REG-006, REG-007, REG-008, REG-009, REG-010, REG-011, REG-012, REG-024, SESS-003, WS-003
 pub async fn session_add(
     State(state): State<AppState>,
     Json(req): Json<SessionAddRequest>,
@@ -82,6 +83,7 @@ pub async fn session_add(
     StatusCode::OK
 }
 
+// @spec REG-013, REG-014, WS-004
 pub async fn session_remove(
     State(state): State<AppState>,
     Json(req): Json<SessionRemoveRequest>,
@@ -95,6 +97,7 @@ pub async fn session_remove(
     StatusCode::OK
 }
 
+// @spec REG-016, REG-017, REG-018, REG-019, REG-020
 pub async fn status(State(state): State<AppState>) -> Json<StatusResponse> {
     info!("GET /status");
     let s = lock_state(&state);
@@ -111,6 +114,7 @@ pub struct NotifyResponse {
     pub subtitle: Option<String>,
 }
 
+// @spec NOTIF-002, NOTIF-003, NOTIF-004, NOTIF-005, NOTIF-006, NOTIF-007, NOTIF-008, NOTIF-009, NOTIF-010, NOTIF-011, NOTIF-014, NOTIF-018, NOTIF-019, NOTIF-022, SESS-001, SESS-005, SESS-006, SESS-007, SESS-010, REG-024, WS-007
 pub async fn notify(
     State(state): State<AppState>,
     Json(req): Json<NotifyRequest>,
@@ -246,6 +250,7 @@ pub struct NavigateRequest {
     pub session_id: String,
 }
 
+// @spec REG-029, REG-030, REG-031
 pub async fn navigate(
     State(state): State<AppState>,
     Json(req): Json<NavigateRequest>,
@@ -280,6 +285,7 @@ pub async fn navigate(
 
 const VALID_STATES: &[&str] = &["active", "idle", "waiting_for_user", "waiting_for_permission"];
 
+// @spec SESS-001, SESS-008, SESS-009, SESS-010, REG-024, WS-006
 pub async fn state_update(
     State(state): State<AppState>,
     Json(req): Json<StateUpdateRequest>,
@@ -353,6 +359,7 @@ pub async fn state_update(
     }
 }
 
+// @spec REG-021, REG-022, REG-023, REG-027, WS-008
 pub async fn pin(
     State(state): State<AppState>,
     Json(req): Json<PinRequest>,
@@ -387,6 +394,7 @@ pub struct MessagesSinceStateChangeResponse {
     pub messages: Vec<serde_json::Value>,
 }
 
+// @spec MSGS-001, MSGS-002, MSGS-003
 pub async fn messages_since_state_change(
     State(state): State<AppState>,
     Path(session_id): Path<String>,
@@ -488,6 +496,7 @@ fn read_jsonl_entries(path: &str) -> Option<Vec<serde_json::Value>> {
     Some(out)
 }
 
+// @spec WS-010, WS-011, WS-012, WS-013, WS-015, WS-016, WS-017, WS-018, WS-019, WS-020, WS-021, WS-022, WS-023, WS-024, WS-025, WS-026
 pub async fn ws_handler(
     State(state): State<AppState>,
     Extension(api_key): Extension<Arc<String>>,

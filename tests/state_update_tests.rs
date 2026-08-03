@@ -53,6 +53,7 @@ async fn start_server_with_session(session_id: &str) -> String {
 // Test that state-update endpoint updates state and returns 200
 // ---------------------------------------------------------------------------
 
+// @spec SESS-008
 #[tokio::test]
 async fn state_update_sets_session_state_and_returns_200() {
     let base = start_server().await;
@@ -124,6 +125,7 @@ async fn state_update_sets_session_state_and_returns_200() {
 // Test that state-update for unknown session returns 404
 // ---------------------------------------------------------------------------
 
+// @spec SESS-008
 #[tokio::test]
 async fn state_update_for_unknown_session_returns_404() {
     let base = start_server().await;
@@ -151,6 +153,7 @@ async fn state_update_for_unknown_session_returns_404() {
 // Test that non-stop notification sets state to waiting_for_user
 // ---------------------------------------------------------------------------
 
+// @spec SESS-007
 #[tokio::test]
 async fn notify_non_stop_sets_state_to_waiting_for_user() {
     let base = start_server_with_session("notify-state-sess").await;
@@ -197,6 +200,7 @@ async fn notify_non_stop_sets_state_to_waiting_for_user() {
 // Test that state-active (POST /state-update with state=active) works from idle
 // ---------------------------------------------------------------------------
 
+// @spec SESS-008
 #[tokio::test]
 async fn state_update_active_from_idle_returns_200() {
     let base = start_server().await;
@@ -261,6 +265,7 @@ async fn state_update_active_from_idle_returns_200() {
 // Test that setting active on already-active session is idempotent
 // ---------------------------------------------------------------------------
 
+// @spec SESS-008,SESS-010
 #[tokio::test]
 async fn state_update_active_is_idempotent() {
     let base = start_server().await;

@@ -9,6 +9,7 @@ use std::fs;
 // processes are running
 // ---------------------------------------------------------------------------
 
+// @spec DISC-012
 #[test]
 fn discover_sessions_returns_empty_when_no_claude_processes() {
     // When no Claude processes are found, discover_sessions should return
@@ -26,6 +27,7 @@ fn discover_sessions_returns_empty_when_no_claude_processes() {
 // sessions-index.json and lists JSONL files
 // ---------------------------------------------------------------------------
 
+// @spec DISC-004
 #[test]
 fn enumerate_session_files_reads_index_and_lists_jsonl() {
     // Build a temp directory mimicking ~/.claude/projects/<project>/
@@ -60,6 +62,7 @@ fn enumerate_session_files_reads_index_and_lists_jsonl() {
     let _ = fs::remove_dir_all(&tmp);
 }
 
+// @spec DISC-005
 #[test]
 fn enumerate_session_files_returns_project_path_from_index() {
     let tmp =
@@ -92,6 +95,7 @@ fn enumerate_session_files_returns_project_path_from_index() {
 // direct path matching works for exact and prefix matches
 // ---------------------------------------------------------------------------
 
+// @spec DISC-006
 #[test]
 fn match_process_exact_cwd_match() {
     // When the process CWD exactly equals a project_path, it should match.
@@ -107,6 +111,7 @@ fn match_process_exact_cwd_match() {
     );
 }
 
+// @spec DISC-006
 #[test]
 fn match_process_prefix_cwd_match() {
     // When the process CWD is a subdirectory of a project_path, it should match.
@@ -122,6 +127,7 @@ fn match_process_prefix_cwd_match() {
     );
 }
 
+// @spec DISC-006
 #[test]
 fn match_process_no_match_when_cwd_differs() {
     // When the process CWD doesn't match any project_path, no match.
@@ -137,6 +143,7 @@ fn match_process_no_match_when_cwd_differs() {
     );
 }
 
+// @spec DISC-006
 #[test]
 fn match_process_does_not_match_partial_directory_name() {
     // "/home/user/my-project-extra" should NOT match "/home/user/my-project"
@@ -157,6 +164,7 @@ fn match_process_does_not_match_partial_directory_name() {
 // discover_sessions populates permission_mode from transcript
 // ---------------------------------------------------------------------------
 
+// @spec DISC-017,DISC-013
 #[test]
 fn discover_sessions_populates_permission_mode_from_transcript() {
     use botsignal::process_discovery::ProcessInfo;

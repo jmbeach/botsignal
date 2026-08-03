@@ -8,6 +8,7 @@ use botsignal::settings::check_config_permissions;
 // Test Settings struct deserializes api_key and bind fields from TOML
 // ---------------------------------------------------------------------------
 
+// @spec CFG-005
 #[test]
 fn settings_deserializes_api_key_and_bind_from_toml() {
     let path = std::env::temp_dir().join("botsignal_test_auth_settings_deser.toml");
@@ -31,6 +32,7 @@ fn settings_deserializes_api_key_and_bind_from_toml() {
     let _ = std::fs::remove_file(&path);
 }
 
+// @spec CFG-005
 #[test]
 fn settings_defaults_api_key_and_bind_to_none_when_absent() {
     let path = std::env::temp_dir().join("botsignal_test_auth_settings_defaults.toml");
@@ -56,6 +58,7 @@ fn settings_defaults_api_key_and_bind_to_none_when_absent() {
 // Test ensure_api_key() generates key when missing from config
 // ---------------------------------------------------------------------------
 
+// @spec AUTH-004, AUTH-001
 #[test]
 fn ensure_api_key_generates_key_when_missing() {
     let path = std::env::temp_dir().join("botsignal_test_ensure_key_missing.toml");
@@ -83,6 +86,7 @@ fn ensure_api_key_generates_key_when_missing() {
     let _ = std::fs::remove_file(&path);
 }
 
+// @spec AUTH-005
 #[test]
 fn ensure_api_key_creates_file_when_missing() {
     let path = std::env::temp_dir().join("botsignal_test_ensure_key_no_file.toml");
@@ -104,6 +108,7 @@ fn ensure_api_key_creates_file_when_missing() {
 // Test ensure_api_key() returns existing key from config
 // ---------------------------------------------------------------------------
 
+// @spec AUTH-003
 #[test]
 fn ensure_api_key_returns_existing_key() {
     let path = std::env::temp_dir().join("botsignal_test_ensure_key_existing.toml");
@@ -125,6 +130,7 @@ fn ensure_api_key_returns_existing_key() {
 // Test get_bind_address() follows precedence (env > config > default)
 // ---------------------------------------------------------------------------
 
+// @spec CFG-012
 #[test]
 fn get_bind_address_returns_default_when_no_config_and_no_env() {
     let path = std::env::temp_dir().join("botsignal_test_bind_default.toml");
@@ -137,6 +143,7 @@ fn get_bind_address_returns_default_when_no_config_and_no_env() {
     );
 }
 
+// @spec CFG-012
 #[test]
 fn get_bind_address_reads_from_config_file() {
     let path = std::env::temp_dir().join("botsignal_test_bind_config.toml");
@@ -154,6 +161,7 @@ fn get_bind_address_reads_from_config_file() {
     let _ = std::fs::remove_file(&path);
 }
 
+// @spec CFG-012
 #[test]
 fn get_bind_address_env_override_takes_precedence() {
     let path = std::env::temp_dir().join("botsignal_test_bind_env_override.toml");
@@ -175,6 +183,7 @@ fn get_bind_address_env_override_takes_precedence() {
 // Permission check tests (Unix only)
 // ---------------------------------------------------------------------------
 
+// @spec AUTH-010
 #[cfg(unix)]
 #[test]
 fn check_config_permissions_rejects_group_readable() {
@@ -197,6 +206,7 @@ fn check_config_permissions_rejects_group_readable() {
     let _ = std::fs::remove_file(&path);
 }
 
+// @spec AUTH-010
 #[cfg(unix)]
 #[test]
 fn check_config_permissions_accepts_owner_only() {

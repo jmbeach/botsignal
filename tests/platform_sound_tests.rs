@@ -75,6 +75,7 @@ fn platform_impl_with_no_sound_parameter_compiles() {
 // Test: NoopPlatform compiles with the new sound parameter signature
 // ---------------------------------------------------------------------------
 
+// @spec PLAT-005
 #[test]
 fn noop_platform_send_notification_accepts_sound_some() {
     let platform = NoopPlatform;
@@ -90,6 +91,7 @@ fn noop_platform_send_notification_accepts_sound_some() {
     );
 }
 
+// @spec PLAT-005
 #[test]
 fn noop_platform_send_notification_accepts_sound_none() {
     let platform = NoopPlatform;
@@ -105,6 +107,7 @@ fn noop_platform_send_notification_accepts_sound_none() {
     );
 }
 
+// @spec PLAT-005
 #[test]
 fn noop_platform_send_notification_accepts_sound_none_value() {
     let platform = NoopPlatform;
@@ -124,6 +127,7 @@ fn noop_platform_send_notification_accepts_sound_none_value() {
 // Test: Platform trait is object-safe with the new sound parameter
 // ---------------------------------------------------------------------------
 
+// @spec PLAT-002
 #[test]
 fn platform_trait_with_sound_is_object_safe() {
     let platform: Arc<dyn Platform> = Arc::new(NoopPlatform);

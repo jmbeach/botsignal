@@ -32,6 +32,7 @@ async fn spawn_authenticated_server(
 // WHEN a client sends a request to GET /ws without a token query parameter
 // THEN the server responds with HTTP 401 Unauthorized
 // ---------------------------------------------------------------------------
+// @spec WS-012
 #[tokio::test]
 async fn ws_upgrade_rejected_without_token() {
     let state = empty_state();
@@ -58,6 +59,7 @@ async fn ws_upgrade_rejected_without_token() {
 // WHEN a client sends a request to GET /ws?token=<invalid>
 // THEN the server responds with HTTP 401 Unauthorized
 // ---------------------------------------------------------------------------
+// @spec WS-012
 #[tokio::test]
 async fn ws_upgrade_rejected_with_invalid_token() {
     let state = empty_state();
@@ -86,6 +88,7 @@ async fn ws_upgrade_rejected_with_invalid_token() {
 // THEN the connection is upgraded
 // AND the first message received is a JSON snapshot event
 // ---------------------------------------------------------------------------
+// @spec WS-010,WS-013,WS-015
 #[tokio::test]
 async fn ws_upgrade_succeeds_with_valid_token_on_loopback() {
     let state = empty_state();

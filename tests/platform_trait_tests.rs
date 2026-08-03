@@ -14,6 +14,7 @@ use std::sync::Arc;
 // from NoopPlatform.
 // ---------------------------------------------------------------------------
 
+// @spec PLAT-002
 #[test]
 fn platform_trait_is_object_safe_and_noop_platform_can_be_used_as_dyn_platform() {
     // This will fail to compile until `botsignal::platform` exists and
@@ -27,6 +28,7 @@ fn platform_trait_is_object_safe_and_noop_platform_can_be_used_as_dyn_platform()
 // check_prerequisites: NoopPlatform must implement it as a no-op (no panic).
 // ---------------------------------------------------------------------------
 
+// @spec PLAT-005
 #[test]
 fn noop_platform_check_prerequisites_does_not_panic() {
     let platform = NoopPlatform;
@@ -38,6 +40,7 @@ fn noop_platform_check_prerequisites_does_not_panic() {
 // send_notification: NoopPlatform must accept all arguments and do nothing.
 // ---------------------------------------------------------------------------
 
+// @spec PLAT-005
 #[test]
 fn noop_platform_send_notification_does_not_panic() {
     let platform = NoopPlatform;
@@ -52,6 +55,7 @@ fn noop_platform_send_notification_does_not_panic() {
     );
 }
 
+// @spec PLAT-005
 #[test]
 fn noop_platform_send_notification_with_no_subtitle_does_not_panic() {
     let platform = NoopPlatform;
@@ -70,6 +74,7 @@ fn noop_platform_send_notification_with_no_subtitle_does_not_panic() {
 // run_poll_loop: NoopPlatform must return immediately (not block).
 // ---------------------------------------------------------------------------
 
+// @spec PLAT-005
 #[test]
 fn noop_platform_run_poll_loop_returns_immediately() {
     let platform = NoopPlatform;
@@ -82,6 +87,7 @@ fn noop_platform_run_poll_loop_returns_immediately() {
 // navigate_to_pane: NoopPlatform must return Ok(()).
 // ---------------------------------------------------------------------------
 
+// @spec PLAT-005
 #[test]
 fn noop_platform_navigate_to_pane_returns_ok() {
     let platform = NoopPlatform;
@@ -97,6 +103,7 @@ fn noop_platform_navigate_to_pane_returns_ok() {
 // should_suppress_notification: NoopPlatform must return false (never suppress).
 // ---------------------------------------------------------------------------
 
+// @spec PLAT-005
 #[test]
 fn noop_platform_should_suppress_notification_returns_false_with_tmux_pane() {
     let platform = NoopPlatform;
@@ -107,6 +114,7 @@ fn noop_platform_should_suppress_notification_returns_false_with_tmux_pane() {
     );
 }
 
+// @spec PLAT-005
 #[test]
 fn noop_platform_should_suppress_notification_returns_false_without_tmux_pane() {
     let platform = NoopPlatform;
@@ -124,6 +132,7 @@ fn noop_platform_should_suppress_notification_returns_false_without_tmux_pane() 
 
 fn assert_platform_send_sync_static<T: Platform + Send + Sync + 'static>(_: &T) {}
 
+// @spec PLAT-002
 #[test]
 fn noop_platform_satisfies_send_sync_static_bounds() {
     let platform = NoopPlatform;

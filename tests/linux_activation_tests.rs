@@ -81,6 +81,7 @@ mod linux_activation_tests {
     //   3. tmux commands to focus pane %42 (via focus_tmux_pane)
     // -----------------------------------------------------------------------
 
+    // @spec PLAT-LINUX-011, PLAT-LINUX-016
     #[test]
     fn navigate_to_pane_ghostty_issues_correct_xdotool_commands_on_success() {
         // xdotool search returns a single window ID; windowactivate has no output.
@@ -127,6 +128,7 @@ mod linux_activation_tests {
     // activation (the focus_tmux_pane path).
     // -----------------------------------------------------------------------
 
+    // @spec PLAT-LINUX-016
     #[test]
     fn navigate_to_pane_issues_tmux_focus_after_window_activation() {
         let runner = ScriptedCommandRunner::new(vec![
@@ -164,6 +166,7 @@ mod linux_activation_tests {
     // should return an error.
     // -----------------------------------------------------------------------
 
+    // @spec PLAT-LINUX-012
     #[test]
     fn navigate_to_pane_returns_error_when_xdotool_finds_no_window() {
         // xdotool search returns empty output — no window found.
@@ -187,6 +190,7 @@ mod linux_activation_tests {
     // the xdotool search command.
     // -----------------------------------------------------------------------
 
+    // @spec PLAT-LINUX-013
     #[test]
     fn navigate_to_pane_wezterm_uses_reverse_dns_wm_class() {
         let runner = ScriptedCommandRunner::new(vec![

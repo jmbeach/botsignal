@@ -9,6 +9,7 @@ use botsignal::settings::{get_terminal_app, load_settings};
 // Test settings loading - missing file returns default terminal
 // ---------------------------------------------------------------------------
 
+// @spec CFG-008,CFG-006
 #[test]
 fn load_settings_missing_file_returns_default() {
     let path = std::env::temp_dir().join("botsignal_test_nonexistent_settings.toml");
@@ -21,6 +22,7 @@ fn load_settings_missing_file_returns_default() {
     );
 }
 
+// @spec CFG-014
 #[test]
 fn get_terminal_app_returns_default_when_no_config_and_no_env() {
     let path = std::env::temp_dir().join("botsignal_test_no_config_no_env.toml");
@@ -37,6 +39,7 @@ fn get_terminal_app_returns_default_when_no_config_and_no_env() {
 // Test settings loading - valid config file returns configured terminal
 // ---------------------------------------------------------------------------
 
+// @spec CFG-005
 #[test]
 fn load_settings_valid_config_returns_configured_terminal() {
     let path = std::env::temp_dir().join("botsignal_test_valid_settings.toml");
@@ -54,6 +57,7 @@ fn load_settings_valid_config_returns_configured_terminal() {
     let _ = std::fs::remove_file(&path);
 }
 
+// @spec CFG-014
 #[test]
 fn get_terminal_app_reads_from_config_file() {
     let path = std::env::temp_dir().join("botsignal_test_get_terminal_from_config.toml");
@@ -75,6 +79,7 @@ fn get_terminal_app_reads_from_config_file() {
 // Test settings loading - env var overrides config file
 // ---------------------------------------------------------------------------
 
+// @spec CFG-014,CFG-015
 #[test]
 fn get_terminal_app_env_var_overrides_config_file() {
     let path = std::env::temp_dir().join("botsignal_test_env_override.toml");
@@ -98,6 +103,7 @@ fn get_terminal_app_env_var_overrides_config_file() {
 //           returns default
 // ---------------------------------------------------------------------------
 
+// @spec CFG-010
 #[test]
 fn load_settings_malformed_config_returns_default() {
     let path = std::env::temp_dir().join("botsignal_test_malformed_settings.toml");
@@ -115,6 +121,7 @@ fn load_settings_malformed_config_returns_default() {
     let _ = std::fs::remove_file(&path);
 }
 
+// @spec CFG-010,CFG-014
 #[test]
 fn get_terminal_app_malformed_config_returns_default() {
     let path = std::env::temp_dir().join("botsignal_test_malformed_get_terminal.toml");
@@ -223,6 +230,7 @@ async fn start_recording_server() -> (String, Arc<Mutex<Vec<RecordedCall>>>) {
     (format!("http://{addr}"), calls)
 }
 
+// @spec NOTIF-014
 #[tokio::test]
 async fn notify_passes_pane_id_and_terminal_app_to_platform() {
     let (base, calls) = start_recording_server().await;
@@ -262,6 +270,7 @@ async fn notify_passes_pane_id_and_terminal_app_to_platform() {
     );
 }
 
+// @spec NOTIF-009,CFG-006
 #[tokio::test]
 async fn notify_without_pane_passes_none_pane_id_to_platform() {
     let (base, calls) = start_recording_server().await;

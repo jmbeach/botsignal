@@ -2,6 +2,7 @@
 
 use botsignal::models::Session;
 
+// @spec REG-001
 #[test]
 fn session_with_all_context_fields_serializes_to_json() {
     let session = Session {
@@ -42,6 +43,7 @@ fn session_with_all_context_fields_serializes_to_json() {
     );
 }
 
+// @spec REG-003
 #[test]
 fn session_with_context_fields_none_omits_from_json() {
     let session = Session {
@@ -99,6 +101,7 @@ fn deserializing_json_without_context_fields_defaults_to_none() {
     );
 }
 
+// @spec REG-001,REG-003
 #[test]
 fn round_trip_preserves_context_field_values() {
     let session = Session {

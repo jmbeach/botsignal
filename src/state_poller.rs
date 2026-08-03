@@ -43,6 +43,7 @@ fn collect_sessions_to_check(state: &AppState) -> Vec<SessionPollInfo> {
 /// Phase 2: File I/O without holding any lock.
 /// For each session, stat the transcript file. If mtime is newer than
 /// `last_updated`, re-infer the state. If it differs, produce a StateUpdate.
+// @spec SESS-019
 fn check_transcripts(sessions: Vec<SessionPollInfo>) -> Vec<StateUpdate> {
     let mut updates = Vec::new();
 
@@ -92,6 +93,7 @@ fn check_transcripts(sessions: Vec<SessionPollInfo>) -> Vec<StateUpdate> {
 }
 
 /// Phase 3: Lock state, apply updates, broadcast changes.
+// @spec SESS-001
 fn apply_state_updates(state: &AppState, updates: &[StateUpdate]) {
     if updates.is_empty() {
         return;
@@ -142,6 +144,7 @@ pub fn poll_state_shared(state: &AppState) {
 }
 
 /// Spawn a background task that polls transcript files every 5 seconds.
+// @spec SESS-018
 pub fn spawn_state_poller(state: AppState) {
     tokio::spawn(async move {
         loop {

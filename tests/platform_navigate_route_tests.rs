@@ -157,6 +157,7 @@ async fn start_server(state: AppState) -> String {
 // Test 1: Successful navigation — navigate_to_pane called with correct args
 // ---------------------------------------------------------------------------
 
+// @spec REG-029,PLAT-001
 #[tokio::test]
 async fn navigate_route_calls_platform_navigate_to_pane_with_correct_args() {
     let (platform, log) = MockPlatform::new_succeeding();
@@ -201,6 +202,7 @@ async fn navigate_route_calls_platform_navigate_to_pane_with_correct_args() {
 // Test 2: Session not found — returns 404, navigate_to_pane NOT called
 // ---------------------------------------------------------------------------
 
+// @spec REG-030
 #[tokio::test]
 async fn navigate_route_returns_404_for_unknown_session_and_does_not_call_platform() {
     let (platform, log) = MockPlatform::new_succeeding();
@@ -237,6 +239,7 @@ async fn navigate_route_returns_404_for_unknown_session_and_does_not_call_platfo
 // Test 3: Session without tmux pane — returns 422, navigate_to_pane NOT called
 // ---------------------------------------------------------------------------
 
+// @spec REG-031
 #[tokio::test]
 async fn navigate_route_returns_422_for_session_without_tmux_pane_and_does_not_call_platform() {
     let (platform, log) = MockPlatform::new_succeeding();
@@ -272,6 +275,7 @@ async fn navigate_route_returns_422_for_session_without_tmux_pane_and_does_not_c
 //         when session.terminal_app is None (fallback to global default)
 // ---------------------------------------------------------------------------
 
+// @spec REG-029
 #[tokio::test]
 async fn navigate_route_falls_back_to_state_terminal_app_when_session_has_none() {
     let (platform, log) = MockPlatform::new_succeeding();

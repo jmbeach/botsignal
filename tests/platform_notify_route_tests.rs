@@ -142,6 +142,7 @@ async fn start_server_with_platform(platform: MockPlatform) -> (String, Arc<Mute
 // Test 1: Normal notification — should_suppress returns false, send_notification is called
 // ---------------------------------------------------------------------------
 
+// @spec PLAT-001,NOTIF-014
 #[tokio::test]
 async fn notify_route_calls_send_notification_when_not_suppressed() {
     let (platform, log) = MockPlatform::new(/*suppress_result=*/ false);
@@ -199,6 +200,7 @@ async fn notify_route_calls_send_notification_when_not_suppressed() {
 // Test 2: Suppressed notification — should_suppress returns true, send_notification is NOT called
 // ---------------------------------------------------------------------------
 
+// @spec NOTIF-019,PLAT-001
 #[tokio::test]
 async fn notify_route_does_not_call_send_notification_when_suppressed() {
     let (platform, log) = MockPlatform::new(/*suppress_result=*/ true);
@@ -245,6 +247,7 @@ async fn notify_route_does_not_call_send_notification_when_suppressed() {
 
 /// This test verifies that `State` no longer has a `pending_list` field.
 /// It will fail to compile if State still exposes `pending_list`.
+// @spec PLAT-004,NOTIF-014
 #[tokio::test]
 async fn state_does_not_expose_pending_list() {
     let (platform, _log) = MockPlatform::new(false);
@@ -265,6 +268,7 @@ async fn state_does_not_expose_pending_list() {
 /// Confirm that `State` no longer carries the old `notifier` field after the
 /// Platform refactor.  The old field was `pub notifier: Arc<dyn Notifier>`.
 /// After refactor it must be gone; only `platform: Arc<dyn Platform>` should exist.
+// @spec PLAT-004
 #[tokio::test]
 async fn state_uses_platform_not_notifier() {
     let (platform, _log) = MockPlatform::new(false);

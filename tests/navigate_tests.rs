@@ -31,6 +31,7 @@ async fn start_authenticated_server_with_state(state: AppState, api_key: String)
 // cla-17pk: POST /navigate returns 200 and focuses tmux pane for valid session
 // ---------------------------------------------------------------------------
 
+// @spec REG-029
 #[tokio::test]
 async fn navigate_returns_200_for_valid_session_with_tmux_pane() {
     let mut state_inner = State::with_platform(botsignal::platform::NoopPlatform);
@@ -76,6 +77,7 @@ async fn navigate_returns_200_for_valid_session_with_tmux_pane() {
 // cla-ub2q: POST /navigate returns 404 for unknown session
 // ---------------------------------------------------------------------------
 
+// @spec REG-030
 #[tokio::test]
 async fn navigate_returns_404_for_unknown_session() {
     let state: AppState = Arc::new(Mutex::new(State::with_platform(botsignal::platform::NoopPlatform)));
@@ -100,6 +102,7 @@ async fn navigate_returns_404_for_unknown_session() {
 // cla-vjct: POST /navigate returns 422 for session without tmux pane
 // ---------------------------------------------------------------------------
 
+// @spec REG-031
 #[tokio::test]
 async fn navigate_returns_422_for_session_without_tmux_pane() {
     let mut state_inner = State::with_platform(botsignal::platform::NoopPlatform);
@@ -145,6 +148,7 @@ async fn navigate_returns_422_for_session_without_tmux_pane() {
 // cla-7ehs: POST /navigate returns 401 without auth
 // ---------------------------------------------------------------------------
 
+// @spec AUTH-012, AUTH-014
 #[tokio::test]
 async fn navigate_returns_401_without_auth_token() {
     let state: AppState = Arc::new(Mutex::new(State::with_platform(botsignal::platform::NoopPlatform)));

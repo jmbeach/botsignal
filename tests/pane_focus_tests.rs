@@ -72,6 +72,7 @@ impl CommandRunner for OutputCapturingCommandRunner {
 // is_pane_focused returns true when all three flags are 1
 // ---------------------------------------------------------------------------
 
+// @spec PLAT-TMUX-004
 #[test]
 fn is_pane_focused_returns_true_when_all_flags_are_1() {
     let runner = OutputCapturingCommandRunner::with_stdout("1 1 1\n");
@@ -86,6 +87,7 @@ fn is_pane_focused_returns_true_when_all_flags_are_1() {
 // is_pane_focused returns false when window is not active
 // ---------------------------------------------------------------------------
 
+// @spec PLAT-TMUX-004
 #[test]
 fn is_pane_focused_returns_false_when_window_is_not_active() {
     let runner = OutputCapturingCommandRunner::with_stdout("1 0 1\n");
@@ -100,6 +102,7 @@ fn is_pane_focused_returns_false_when_window_is_not_active() {
 // is_pane_focused returns false when session is detached
 // ---------------------------------------------------------------------------
 
+// @spec PLAT-TMUX-004
 #[test]
 fn is_pane_focused_returns_false_when_session_is_detached() {
     let runner = OutputCapturingCommandRunner::with_stdout("0 1 1\n");
@@ -114,6 +117,7 @@ fn is_pane_focused_returns_false_when_session_is_detached() {
 // is_pane_focused returns false when tmux command fails
 // ---------------------------------------------------------------------------
 
+// @spec PLAT-TMUX-005
 #[test]
 fn is_pane_focused_returns_false_when_tmux_command_fails() {
     let runner = OutputCapturingCommandRunner::failing();

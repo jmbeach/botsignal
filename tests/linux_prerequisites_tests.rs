@@ -99,6 +99,7 @@ mod linux_prerequisites_tests {
     // must return normally (no panic, no process exit).
     // -----------------------------------------------------------------------
 
+    // @spec PLAT-LINUX-020
     #[test]
     fn check_prerequisites_does_not_panic_when_xdotool_is_missing() {
         let runner = WhichMockCommandRunner::xdotool_missing();
@@ -115,6 +116,7 @@ mod linux_prerequisites_tests {
     // check_prerequisites so tests can assert on the warning message.
     // -----------------------------------------------------------------------
 
+    // @spec PLAT-LINUX-020, PLAT-LINUX-022
     #[test]
     fn check_prerequisites_records_warning_when_xdotool_is_missing() {
         let runner = WhichMockCommandRunner::xdotool_missing();
@@ -142,6 +144,7 @@ mod linux_prerequisites_tests {
     // cla-140x: check_prerequisites does NOT warn when xdotool is present
     // -----------------------------------------------------------------------
 
+    // @spec PLAT-LINUX-020, PLAT-LINUX-022
     #[test]
     fn check_prerequisites_records_no_warnings_when_xdotool_is_in_path() {
         let runner = WhichMockCommandRunner::xdotool_present();
@@ -164,6 +167,7 @@ mod linux_prerequisites_tests {
     // (not some other tool) via the CommandRunner.
     // -----------------------------------------------------------------------
 
+    // @spec PLAT-LINUX-020
     #[test]
     fn check_prerequisites_queries_for_xdotool_in_path() {
         let runner = WhichMockCommandRunner::xdotool_present();

@@ -1,0 +1,121 @@
+# High-Level Design: botsignal
+
+## Problem
+
+Developers who run multiple Claude Code sessions at once — typically across tmux panes — have no single place to see what each session is doing. Each session signals only through its own terminal: you don't know a session finished, is waiting on a question, or died until you switch to its pane. The cost grows with session count; running a fleet of agents means constantly cycling panes to check for ones that need attention.
+
+## Approach
+
+A local daemon aggregates all Claude Code sessions on the machine and exposes their state through one REST/WebSocket API, plus native desktop notifications that jump you to the right pane when clicked.
+
+Three mechanisms feed the daemon, layered from most to least authoritative:
+
+1. **Hook events (fast path).** Claude Code hooks (`SessionStart`, `SessionEnd`, `Notification`, `Stop`, `UserPromptSubmit`, `PreToolUse`/`PostToolUse` for `AskUserQuestion`) pipe their JSON to thin `botsignal` CLI subcommands, which forward to the daemon over HTTP. Hooks give instant, event-driven state changes and notifications.
+2. **Transcript inference (safety net).** A state poller tails each session's transcript JSONL and infers state (active, idle, waiting, interrupted) so state stays correct even when a hook never fired or a session was already running before the daemon started.
+3. **Process/pane discovery (recovery).** On startup and via a reaper sweep, the daemon scans running Claude processes, tmux panes, and `~/.claude` session files to discover live sessions and remove dead ones. In-memory state is rebuilt from the machine's actual state, not persisted.
+
+Notifications are native per platform (Notification Center on macOS, `notify-rust`/`xdotool` on Linux); clicking one activates the terminal app and focuses the session's tmux pane.
+
+## Target Users
+
+- **The multi-session operator**: a developer driving several Claude Code agents in parallel who needs to know, without pane-cycling, which sessions are idle, finished, or waiting on input.
+- **Fleet tooling authors**: scripts and dashboards (e.g. orchestrators built on top of the API) that need programmatic session status, transcript windows, and state-change streams for the local machine.
+
+## Goals
+
+- Every Claude Code session running on the machine appears in `GET /status` with an accurate state, whether or not it was started with hooks wired up.
+- A session finishing or asking a question produces a desktop notification within seconds, and clicking it lands the user in that session's pane.
+- Consumers can follow state in real time (WebSocket) and retrieve the transcript window since the previous state change without parsing whole transcripts themselves.
+- Zero external infrastructure: no database, no cloud service; a single binary and a config file.
+
+## Non-Goals
+
+- **Not a multi-machine or remote monitor.** The daemon serves the local machine over loopback; making it network-accessible is out of scope.
+- **Not a Claude Code controller.** The daemon observes and navigates to sessions; it does not send input to them or manage their lifecycle.
+- **Not a persistence layer.** Session history beyond what transcripts already hold is not stored; daemon restarts rebuild state from discovery.
+- **Not a Wayland desktop integration.** Linux support assumes X11 (`xdotool`).
+
+## Tenets
+
+- **Rebuild, don't persist.** When daemon state and machine reality can disagree, re-derive state from the machine (processes, panes, transcripts) rather than trusting stored state. A restart that rediscovers everything beats a database that can go stale.
+- **Hooks are the fast path, never the only path.** Any state a hook reports must also be inferable by polling; a user with unwired or partially wired hooks still gets correct (if slower) state.
+- **Local-only by default, and enforce it.** Prefer designs that assume loopback (plaintext key on disk with 0600 enforcement, loopback-gated WebSocket) over designs that try to be safely remote.
+
+## System Design
+
+```mermaid
+graph LR
+    subgraph "Claude Code sessions"
+        H[Hook events<br/>stdin JSON]
+        T[Transcript JSONL<br/>~/.claude/projects]
+        P[claude processes<br/>+ tmux panes]
+    end
+
+    subgraph "botsignal CLI"
+        C[session-add / session-remove<br/>notify / state-active / navigate]
+    end
+
+    subgraph "botsignal daemon (axum)"
+        A[Auth middleware<br/>Bearer token]
+        R[Routes<br/>REST + /ws]
+        S[(In-memory State<br/>Arc&lt;Mutex&gt; sessions +<br/>broadcast StateEvent)]
+        SP[State poller]
+        RP[Reaper]
+        PD[Process discovery]
+    end
+
+    subgraph Platform
+        N[macOS Notification Center /<br/>Linux notify + xdotool]
+        TM[tmux focus]
+    end
+
+    H --> C -->|HTTP + API key| A --> R --> S
+    T --> SP --> S
+    P --> PD --> S
+    P --> RP --> S
+    R --> N
+    N -->|click| TM
+    Client[API / WS clients] -->|Bearer / token| A
+```
+
+The design tree (`docs/intent/`) is flat: thirteen leaf segments under this HLD, each owning its EARS specs. Segment → source mapping:
+
+| Segment (prefix) | Owns | Primary source |
+|---|---|---|
+| `daemon` (DAEMON) | `botsignal start` startup sequence, bind/port, shutdown | `main.rs` |
+| `cli` (CLI) | subcommand surface, stdin hook parsing, payload normalization, client config | `main.rs`, `lib.rs` |
+| `auth` (AUTH) | API key lifecycle, Bearer middleware, 0600 gate | `settings.rs`, `lib.rs` |
+| `settings` (CFG) | settings.toml schema, config-path resolution, precedence resolvers | `settings.rs` |
+| `session-registry` (REG) | Session model + serde, add/remove/status/pin, `last_updated`, context enrichment | `models.rs`, `routes.rs` |
+| `session-state` (SESS) | state values, transitions, transcript inference rules, poller, state-change anchors | `routes.rs`, `state_poller.rs`, `process_discovery.rs` |
+| `activity-window` (MSGS) | messages-since-state-change endpoint | `routes.rs` |
+| `transcripts` (TRANS) | JSONL reading utilities (tail, last-uuid, permission-mode) | `process_discovery.rs` |
+| `discovery` (DISC) | process/session-file discovery, matching, dedup, terminal detection | `process_discovery.rs`, `tmux.rs` |
+| `reaper` (REAP) | liveness sweeps, grace period | `reaper.rs` |
+| `notifications` (NOTIF) | /notify contract, dedup policy, sound resolution, suppression policy | `routes.rs` |
+| `platform` (PLAT) | Platform trait, macOS/Linux/Noop implementations, click-to-focus, tmux utilities | `platform/`, `tmux.rs`, `icon.rs` |
+| `websocket` (WS) | broadcast events, /ws endpoint, snapshot, streaming, lag recovery | `routes.rs`, `models.rs` |
+
+Configuration lives in a `settings.toml` (port, terminal, sound, `api_key`) with per-setting precedence chains and a 0600 permission gate that blocks startup; the file's location is resolved at runtime (`BOTSIGNAL_CONFIG` > an existing `~/.config/botsignal/settings.toml` > the platform config dir) — see the settings segment for the exact rules.
+
+## Key Design Decisions
+
+| Decision | Alternatives | Rationale |
+|---|---|---|
+| In-memory state, rebuilt by discovery on startup | SQLite or file persistence | Sessions are ephemeral OS processes; persisted rows outlive reality and lie. Discovery from tmux/processes/session-files makes restarts self-healing with no migration burden. |
+| Hooks call a thin CLI that POSTs to the daemon | Hooks curl the API directly; daemon watches hooks itself | The CLI centralizes stdin parsing, pane-ID capture, and API-key handling, so hook config stays one short command per event and payload-format changes live in one binary. |
+| Transcript polling infers state alongside hook-driven updates | Trust hooks exclusively | Hooks can be unwired, partially wired, or missed (pre-existing sessions); the poller converges state from the transcript ground truth. |
+| Bearer key in `settings.toml`, 0600 enforced, generated by `keygen` | No auth (loopback-only trust); OS keychain | Loopback alone doesn't protect against other local users/processes; a plaintext key with enforced owner-only perms is the simplest guard that works headless on both platforms. |
+| WebSocket only on loopback binds, token as query param | Allow any bind; header auth | Browser WS clients cannot set headers, so the token rides the URL; restricting to loopback keeps that token off the network. |
+| Per-platform native notification backends behind one `platform` interface | Cross-platform notification crate only | Click-to-focus (activate terminal, focus pane) needs platform APIs (AppKit/accessibility on macOS, xdotool on X11) beyond what portable crates offer. |
+
+## Success Metrics
+
+- Fleet operators stop pane-cycling: session attention is driven by notifications and `/status`, not manual checking.
+- **Falsification signals:** `GET /status` shows a session as `active` that has been idle (or dead) for minutes; a `Stop` event produces no notification; a notification click lands in the wrong pane; the daemon requires manual cleanup after a restart.
+
+## References
+
+- `docs/intent/` — the design tree: one folder per segment, each holding `<segment>-design.md` and `<segment>-specs.md`. Endpoint schemas live in the owning segment's design doc (registry, notifications, activity-window, websocket).
+- `AGENTS.md` — LID workflow directives and the navigation table.
+- `README.md` — installation, quick start, hook wiring, configuration.

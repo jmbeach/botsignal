@@ -19,6 +19,7 @@ async fn start_server(state: AppState) -> String {
 // WHEN a session has a transcript file with several JSON lines
 // THEN GET /status SHALL include last_lines with up to 5 parsed JSON values
 // ---------------------------------------------------------------------------
+// @spec REG-018,TRANS-001
 #[tokio::test]
 async fn status_includes_last_lines_from_transcript_file() {
     // Create a temp transcript file with 7 JSON lines
@@ -79,6 +80,7 @@ async fn status_includes_last_lines_from_transcript_file() {
 // WHEN a session's transcript_path points to a non-existent file
 // THEN GET /status SHALL return last_lines as null for that session
 // ---------------------------------------------------------------------------
+// @spec REG-019,TRANS-005
 #[tokio::test]
 async fn status_returns_null_last_lines_for_missing_transcript() {
     // Create state with a session whose transcript_path does not exist
