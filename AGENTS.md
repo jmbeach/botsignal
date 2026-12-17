@@ -1,6 +1,6 @@
 # Agent Instructions
 
-This project uses a CLI ticket system for task management. Run `tk help` when you need to use it.
+This project's backlog is managed by `vat` (Versioned Addressable Tasks) — plain-markdown tasks in `backlog/`. Run `vat help` when you need to use it.
 
 ## LID
 - Mode: Full

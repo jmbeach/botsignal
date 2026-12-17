@@ -6,3 +6,5 @@ watch-tests.log
 .DS_Store
 .agent_review.diff
 .claude-cache/
+# vat backlog: its own git repo, shared across worktrees via symlink
+/backlog
