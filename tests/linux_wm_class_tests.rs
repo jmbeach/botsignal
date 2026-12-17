@@ -8,6 +8,7 @@ use botsignal::platform::linux::wm_class_for;
 // cla-bstt: Ghostty maps to "ghostty"
 // ---------------------------------------------------------------------------
 
+// @spec PLAT-LINUX-013
 #[test]
 fn wm_class_for_ghostty_returns_ghostty_lowercase() {
     assert_eq!(
@@ -21,6 +22,7 @@ fn wm_class_for_ghostty_returns_ghostty_lowercase() {
 // cla-bstt: Alacritty maps to "Alacritty"
 // ---------------------------------------------------------------------------
 
+// @spec PLAT-LINUX-013
 #[test]
 fn wm_class_for_alacritty_returns_alacritty_mixed_case() {
     assert_eq!(
@@ -34,6 +36,7 @@ fn wm_class_for_alacritty_returns_alacritty_mixed_case() {
 // cla-bstt: kitty maps to "kitty"
 // ---------------------------------------------------------------------------
 
+// @spec PLAT-LINUX-013
 #[test]
 fn wm_class_for_kitty_returns_kitty_lowercase() {
     assert_eq!(
@@ -47,6 +50,7 @@ fn wm_class_for_kitty_returns_kitty_lowercase() {
 // cla-bstt: WezTerm maps to "org.wezfurlong.wezterm"
 // ---------------------------------------------------------------------------
 
+// @spec PLAT-LINUX-013
 #[test]
 fn wm_class_for_wezterm_returns_reverse_dns_class() {
     assert_eq!(
@@ -60,6 +64,7 @@ fn wm_class_for_wezterm_returns_reverse_dns_class() {
 // cla-bstt: iTerm2 maps to "iTerm2"
 // ---------------------------------------------------------------------------
 
+// @spec PLAT-LINUX-013
 #[test]
 fn wm_class_for_iterm2_returns_iterm2() {
     assert_eq!(
@@ -73,6 +78,7 @@ fn wm_class_for_iterm2_returns_iterm2() {
 // cla-bstt: Unknown terminal falls back to the raw app name unchanged
 // ---------------------------------------------------------------------------
 
+// @spec PLAT-LINUX-013
 #[test]
 fn wm_class_for_unknown_terminal_falls_back_to_raw_app_name() {
     assert_eq!(

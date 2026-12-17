@@ -1,0 +1,132 @@
+---
+parent: high-level-design
+prefix: CLI
+---
+
+# CLI
+
+## Context and Current State
+
+`botsignal` ships as a single binary that is two things at once: the daemon (`botsignal start`) and the family of thin HTTP clients that Claude Code hooks shell out to. This segment owns the second half — the subcommand surface, how each hook subcommand turns the JSON Claude Code pipes to its stdin into a daemon request, and how a one-shot client process finds the daemon and authenticates to it.
+
+The design follows from the HLD decision that hooks call a thin CLI rather than curling the API directly: stdin parsing, tmux-pane capture, payload normalization, and API-key handling all live in one binary, so a user's `settings.json` needs only one short command per hook event and payload-format changes never require users to re-edit hook config.
+
+Implementation lives in `src/main.rs` (clap definitions, the client subcommand bodies, `load_client_config`) and `src/lib.rs` (`build_notify_request`, `truncate_message`, `get_port`). Every client subcommand is a one-shot process: resolve config, read stdin to EOF, build a request struct, POST it, exit.
+
+## Subcommand surface
+
+| Subcommand | Argument | Hook event it serves | What it sends |
+|---|---|---|---|
+| `start` | — | — | Nothing; runs the daemon in-process |
+| `session-add` | `[tmux_pane]` | `SessionStart` | `SessionAddRequest` → `POST /session-add` |
+| `session-remove` | `[tmux_pane]` (ignored) | `SessionEnd` | `SessionRemoveRequest` → `POST /session-remove` |
+| `notify` | `[tmux_pane]` | `Notification`, `Stop`, `PreToolUse` (AskUserQuestion) | `NotifyRequest` → `POST /notify` |
+| `state-active` | `[tmux_pane]` (ignored) | `UserPromptSubmit`, `PostToolUse` (AskUserQuestion) | `StateUpdateRequest { state: "active" }` → `POST /state-update` |
+| `navigate` | `--session-id <id>` | — (operator/tooling) | `{"session_id": …}` → `POST /navigate` |
+| `keygen` | — | — | Nothing; rotates the key in `settings.toml` |
+| `debug get-claude-processes` | — | — | Nothing; prints a process dump |
+
+The pane argument is positional and optional because hook commands are written as `botsignal notify $TMUX_PANE`: inside tmux the shell expands it to `%42`, and outside tmux it expands to nothing. One command string therefore works in both environments.
+
+### The intended hook wiring
+
+Three subcommands cover seven hook events, because several events collapse onto the same daemon effect. `notify` is deliberately the busiest: it absorbs `Notification` (permission prompts and idle prompts), `Stop` (Claude finished a response), and `PreToolUse` filtered to `AskUserQuestion` (Claude is about to ask something) — three payload shapes that all become "tell the user, and move the session's state accordingly". `state-active` covers both ends of the return-to-work path: `UserPromptSubmit` when the user types, and `PostToolUse`/`AskUserQuestion` when the user answers a question. `PreToolUse` and `PostToolUse` must carry `"matcher": "AskUserQuestion"` in hook config; without it every tool call in the session would produce a notification.
+
+The daemon must already be running when a hook fires — a hook subcommand that cannot reach it prints an error and exits non-zero, which Claude Code surfaces as a failed hook.
+
+## Hook payload normalization
+
+`session-add`, `session-remove`, and `state-active` deserialize stdin straight into `HookPayload` (`session_id` required; `transcript_path`, `cwd`, `permission_mode` optional) and copy the fields they need. `notify` cannot do that, because the three hook events it serves have three different shapes and none of them is a `NotifyRequest`. `build_notify_request` maps a raw `serde_json::Value` to `Option<NotifyRequest>` by branching on `hook_event_name`:
+
+| `hook_event_name` | Title | Message | `notification_type` |
+|---|---|---|---|
+| `Stop` | `"Claude finished"` | `last_assistant_message` truncated to 200 chars, or `"Task completed"` | `Some("stop")` |
+| `PreToolUse`, `tool_name == "AskUserQuestion"` | `"Q: {question}"` truncated to 80 chars, or `"Claude has a question"` | question truncated to 200 chars, or `"Claude has a question"` | `None` |
+| `PreToolUse`, any other tool | — | — | returns `None`; nothing is sent |
+| anything else (including `Notification`) | taken from the payload verbatim | taken from the payload verbatim | taken from the payload verbatim |
+
+The fallthrough arm is a plain `serde_json::from_value::<NotifyRequest>` — the `Notification` hook payload already carries `session_id`, `title`, `message`, and `notification_type`, so no reshaping is needed and unknown `notification_type` values pass through untouched for the daemon to interpret.
+
+The two truncation limits are different on purpose: 80 characters is a notification *title* budget (both platforms elide beyond roughly that), 200 is a body budget. `truncate_message` counts characters rather than bytes so a multibyte question is never cut mid-codepoint, and replaces the tail with `...` so the result never exceeds the limit.
+
+Only after `build_notify_request` returns does the CLI attach the pane: `req.tmux_pane = tmux_pane`. The pane is a property of where the hook ran, not of the payload, so it is never read out of stdin.
+
+## Reaching the daemon
+
+Every client subcommand starts with `load_client_config()`, which returns `(api_key, bind_addr)`, and then calls `get_port()`. The three values compose into `http://{bind}:{port}{path}` with an `Authorization: Bearer {api_key}` header.
+
+- **Port** — `BOTSIGNAL_PORT` if set, else `port` in `settings.toml`, else `3456`. An unparseable env value warns to stderr and yields the default; it does *not* fall through to the config file.
+- **Bind** — `BOTSIGNAL_BIND` if set and non-empty, else `bind` in `settings.toml`, else `127.0.0.1`.
+- **API key** — `BOTSIGNAL_API_KEY` if set and non-empty, else `ensure_api_key(config_path)`, which returns the stored key or generates and persists one.
+
+Because the client and the daemon read the same three resolvers from the same environment and file, a hook subcommand lands on the running daemon without any per-hook configuration. The cost is that `ensure_api_key` is a *writing* resolver: a hook subcommand run before the daemon has ever started will create `~/.config/botsignal/settings.toml` and a key as a side effect (see Behavioral Quirks).
+
+`session-add` additionally resolves the terminal app to record alongside the session. When a pane argument is present it sends the literal `"tmux"` — a sentinel meaning "this session lives in a tmux pane, ask the daemon's own terminal default when you need a real app name". When there is no pane, it auto-detects the terminal from the environment and lets the config override it, because outside tmux the terminal app is the only handle a notification click has.
+
+## Exit codes and error reporting
+
+All errors are written to stderr with an `Error: ` prefix; nothing diagnostic goes to stdout, which is reserved for `keygen`'s key and the debug dump. A client subcommand exits 1 when stdin cannot be read, when stdin is not valid JSON, or when the HTTP request fails at the transport layer (daemon not running). It exits 0 otherwise.
+
+"Otherwise" is broader than it looks. Only `navigate` inspects the HTTP response status; the four hook subcommands match `Ok(_)` and discard the response, so a `401` from a stale key or a `404` for an unknown session is indistinguishable from success. `navigate` prints `Navigated to session {id}` on 2xx and exits 1 with the status code otherwise. Surfacing daemon-side failures from the hook subcommands is specified as a gap (`CLI-028`).
+
+## Segment boundaries
+
+- **daemon** (`DAEMON-*`) owns everything `start` does once invoked: discovery seeding, background task spawn, permission checks, bind, graceful shutdown. This segment owns only that `start` exists and is the daemon's entry point.
+- **auth** (`AUTH-*`) owns key generation, format, storage, and the server-side Bearer middleware. This segment owns which key the client sends and where it looks for it; `keygen`'s subcommand surface is specified here, its key semantics there.
+- **settings** (`CFG-*`) owns `settings.toml`'s schema, the config path, and the precedence rules inside `get_port`/`get_bind_address`/`get_terminal_app`. This segment specifies that the client resolves its target through them.
+- **notifications** (`NOTIF-*`) owns the `/notify` server contract — dedup, sound resolution, suppression, subtitle composition. This segment owns only the request the client constructs.
+- **session-registry** (`REG-*`) owns what `/session-add` and `/session-remove` do with a request, including how the `"tmux"` sentinel is later filtered.
+- **session-state** (`SESS-*`) owns the state each request produces; `state-active` is one of its named triggers.
+- **platform** (`PLAT-*`) owns pane focus and terminal activation, and the `/navigate` route belongs to it; this segment owns the `navigate --session-id` client only.
+- **discovery** (`DISC-*`) owns `detect_terminal_app` and `enumerate_claude_processes`; this segment calls them from `session-add` and `debug get-claude-processes`.
+
+## Decisions & Alternatives
+
+| Decision | Chosen | Alternatives Considered | Rationale |
+|----------|--------|------------------------|-----------|
+| Hook adapter shape | One binary with per-event subcommands, hook JSON on stdin | Hooks `curl` the API; a wrapper shell script per event | Stdin parsing, pane capture, and key handling stay in one place; hook config is one line per event and survives payload-format changes. |
+| Pane as CLI argument, not payload field | Positional optional arg, `$TMUX_PANE` expanded by the shell | Read `TMUX_PANE` from the CLI's own environment | [inferred] The hook command runs in the session's pane, so the shell already has the value; an explicit argument makes the association visible in hook config and testable without a live tmux. |
+| One `notify` subcommand for three hook events | Branch on `hook_event_name` inside `build_notify_request` | `notify`, `notify-stop`, `notify-question` subcommands | All three produce the same daemon call; branching in code keeps hook config uniform and lets a new hook event be absorbed without users re-editing `settings.json`. |
+| Ignored `PreToolUse` events | Return `None` and exit 0 silently | Exit non-zero; send nothing but log | A `PreToolUse` hook without a matcher fires on every tool call; a loud failure per tool call would be worse than silence. Exit 0 keeps Claude Code from reporting a hook error. |
+| Truncation limits 80 / 200 | Title 80, body 200, char-aware with `...` | No truncation; single shared limit | [inferred] Notification titles are elided by the OS well before 200 chars, so a separate, tighter title budget keeps the question readable; the body limit bounds an arbitrarily long assistant message. |
+| `"tmux"` as `terminal_app` when a pane is given | Sentinel string resolved daemon-side | Detect the real terminal even inside tmux; send `None` | [inferred] Inside tmux the client cannot know which terminal emulator is drawing the pane, and the daemon already holds a configured default; the sentinel defers the decision to where the answer exists. |
+| Key resolution generates on demand | `BOTSIGNAL_API_KEY` else `ensure_api_key` | Fail with "run `botsignal keygen`" when no key exists | [inferred] A hook that fails because the key file does not exist yet is a confusing first-run experience; generating matches what the daemon does on startup. The cost is a hook writing config (see Quirks). |
+| Notify pane attached after normalization | Set `req.tmux_pane` on the built request | Pass the pane into `build_notify_request` | Keeps the normalizer a pure function of the hook payload, so payload mapping is testable without CLI arguments. |
+| Fallthrough deserialization for unknown events | `serde_json::from_value::<NotifyRequest>` | Explicit arm per known `hook_event_name` | The `Notification` payload is already `NotifyRequest`-shaped; a permissive fallthrough means a new notification-shaped hook event works with no code change, and unknown `notification_type` values reach the daemon intact. |
+
+## Open Questions & Future Decisions
+
+1. **Should hook subcommands fail on daemon-side errors?** (`CLI-028`) Exiting non-zero on `401`/`404` would surface a stale key or an unregistered session, but it also makes every hook a potential source of visible errors during normal churn (e.g. `state-active` for a session the daemon already reaped). The threshold — which statuses are worth failing on — is undecided.
+2. **Should the ignored pane argument be removed from `session-remove` and `state-active`?** Removing it would break every existing hook config that passes `$TMUX_PANE` uniformly; keeping it is free but misleading.
+3. **Should `navigate` grow the inverse of the hook subcommands** — a `status` or `list` subcommand — so operators can use the CLI without curl? Nothing today reads from the daemon via the CLI.
+
+## Technical Debt & Inconsistencies
+
+- The five client subcommand bodies are near-verbatim copies of each other (~30 lines each: read stdin, parse, build URL, POST, match). Any change to error handling, headers, or timeouts must be made five times, and `navigate`'s status check exists in only one of them.
+- `session-remove` and `state-active` declare a `tmux_pane` positional argument and bind it to `_`. It is parsed and discarded.
+- Four of the five client subcommands discard the HTTP response entirely, so authentication failures and unknown-session responses are invisible. Exit code 1 signals only transport failure.
+- `build_notify_request` folds two unrelated outcomes into `None`: "this `PreToolUse` was intentionally ignored" and "this payload failed to deserialize". The caller treats both as silent success, so a malformed non-hook payload produces a stderr line and exit 0.
+- The `Stop` and `PreToolUse` arms index `raw["session_id"]`, which panics if `raw` is not a JSON object, while every other field access uses the safe `.get()` form.
+- `truncate_message` computes `max - 3`; a caller passing `max < 3` with a longer string panics in debug builds and silently returns the whole string plus `...` in release. Nothing enforces a floor.
+- `tracing_subscriber` is initialized for every subcommand including the one-shot clients, which then report exclusively through `eprintln!` and never emit a tracing event.
+- `debug get-claude-processes` builds its own `System` *and* calls `enumerate_claude_processes`, which builds another one internally. The process table is sampled twice, so a process that exits between samples is counted but not printed.
+- `navigate` hand-rolls its body as `serde_json::json!({"session_id": …})` instead of using a request struct, so the client and the route's `NavigateRequest` can drift without a compile error.
+- CLI coverage in `tests/cli_tests.rs` spawns the real binary but four of eleven tests assert only the exit code; the notify-forwarding tests bind the daemon's state and never inspect it, so the `tmux_pane` plumbing they are named for is not actually asserted. Malformed stdin is untested for every subcommand, and `build_notify_request`'s `Stop`, ignored-`PreToolUse`, and fallthrough arms are untested (`tests/question_preview_tests.rs` covers only the AskUserQuestion title).
+
+## Behavioral Quirks
+
+- **A hook can create your config.** Any hook subcommand run before the daemon has ever started calls `ensure_api_key`, which creates `~/.config/botsignal/settings.toml` with a freshly generated key. The daemon started later adopts that key, so it works — but the file's author is a hook, not `keygen` or `start`.
+- **An empty `BOTSIGNAL_API_KEY` is not a key.** The env var is honored only when non-empty; setting it to `""` falls through to the config file rather than sending an empty bearer token. `BOTSIGNAL_BIND` behaves the same way.
+- **Exit 0 does not mean the daemon accepted it.** Only `navigate` reports daemon-side failure. A session-add against a daemon with a rotated key exits 0 and registers nothing.
+- **`notify` exits 0 when it sends nothing.** A non-`AskUserQuestion` `PreToolUse` — the common case if the hook's `matcher` is missing — returns before any HTTP call. This is indistinguishable from a successful notification by exit code alone.
+- **`terminal_app` is `"tmux"`, which is not a terminal app.** `session-add` sends the literal string as a sentinel; the daemon filters it out when it needs a real application name.
+- **The pane argument is meaningful for exactly two subcommands.** Hook configs pass `$TMUX_PANE` to all four hook subcommands for uniformity, but only `session-add` and `notify` do anything with it.
+
+## References
+
+- `cli-specs.md` — this segment's EARS specs (`CLI-*`).
+- `docs/intent/daemon/` — what `start` does after launch (`DAEMON-*`).
+- `docs/intent/notifications/` — the `/notify` server contract this segment's `notify` feeds (`NOTIF-*`).
+- `docs/high-level-design.md` — tenets; the hook fast path this segment implements the client half of.
+- `src/main.rs` (clap surface, client subcommands, `load_client_config`), `src/lib.rs` (`build_notify_request`, `truncate_message`, `get_port`).
+- `tests/cli_tests.rs`, `tests/question_preview_tests.rs`.

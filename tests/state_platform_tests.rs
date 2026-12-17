@@ -16,6 +16,7 @@ use std::sync::{Arc, Mutex};
 // State::with_platform constructor exists and accepts a NoopPlatform.
 // ---------------------------------------------------------------------------
 
+// @spec PLAT-004,PLAT-005
 #[test]
 fn state_with_platform_constructs_with_noop_platform() {
     // This will fail to compile until State::with_platform exists.
@@ -28,6 +29,7 @@ fn state_with_platform_constructs_with_noop_platform() {
 // State::with_platform: the resulting State has a `platform` field accessible.
 // ---------------------------------------------------------------------------
 
+// @spec PLAT-004
 #[test]
 fn state_with_platform_has_platform_field() {
     let state = State::with_platform(NoopPlatform);
@@ -40,6 +42,7 @@ fn state_with_platform_has_platform_field() {
 // State::with_platform: sessions map is empty on construction.
 // ---------------------------------------------------------------------------
 
+// @spec PLAT-004
 #[test]
 fn state_with_platform_sessions_is_empty_on_construction() {
     let state = State::with_platform(NoopPlatform);
@@ -53,6 +56,7 @@ fn state_with_platform_sessions_is_empty_on_construction() {
 // State::with_platform: stale_candidates is empty on construction.
 // ---------------------------------------------------------------------------
 
+// @spec PLAT-004
 #[test]
 fn state_with_platform_stale_candidates_is_empty_on_construction() {
     let state = State::with_platform(NoopPlatform);
@@ -66,6 +70,7 @@ fn state_with_platform_stale_candidates_is_empty_on_construction() {
 // State::default() constructs without panic.
 // ---------------------------------------------------------------------------
 
+// @spec PLAT-003
 #[test]
 fn state_default_constructs_successfully() {
     // State::default() must construct with the new platform-based shape.
@@ -82,6 +87,7 @@ fn state_default_constructs_successfully() {
 // path was not removed.
 // ---------------------------------------------------------------------------
 
+// @spec PLAT-002,PLAT-004
 #[test]
 fn state_with_platform_can_be_used_as_app_state() {
     let state = State::with_platform(NoopPlatform);
@@ -96,6 +102,7 @@ fn state_with_platform_can_be_used_as_app_state() {
 // the dyn Platform reference held by State.
 // ---------------------------------------------------------------------------
 
+// @spec PLAT-005
 #[test]
 fn state_platform_field_can_call_should_suppress_notification() {
     let state = State::with_platform(NoopPlatform);
@@ -107,6 +114,7 @@ fn state_platform_field_can_call_should_suppress_notification() {
     );
 }
 
+// @spec PLAT-005
 #[test]
 fn state_platform_field_can_call_navigate_to_pane() {
     let state = State::with_platform(NoopPlatform);
@@ -128,6 +136,7 @@ fn state_platform_field_can_call_navigate_to_pane() {
 // would not satisfy the new interface.
 // ---------------------------------------------------------------------------
 
+// @spec PLAT-004
 #[test]
 fn state_with_platform_does_not_require_pending_list_argument() {
     // State::with_platform takes only the platform argument. If `pending_list`

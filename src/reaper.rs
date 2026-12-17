@@ -4,6 +4,7 @@ use std::collections::{HashMap, HashSet};
 
 /// Returns session IDs whose CWD doesn't match any running process CWD.
 /// Sessions with `None` cwd are considered stale.
+// @spec REAP-004, REAP-005, REAP-006, REAP-014, REAP-016
 pub fn check_session_liveness(
     sessions: &HashMap<String, Session>,
     processes: &[ProcessInfo],
@@ -49,6 +50,7 @@ pub fn check_session_liveness(
 /// - Sessions in `stale_candidates` that are still stale: removed from sessions and candidates.
 /// - Newly stale sessions: added to `stale_candidates` (grace period).
 /// - Previously stale sessions that are now alive: removed from `stale_candidates`.
+// @spec REAP-008, REAP-009, REAP-010, REAP-011, REAP-012, REAP-013, REAP-017
 pub fn run_sweep(state: &mut State, processes: &[ProcessInfo]) {
     let stale_ids = check_session_liveness(&state.sessions, processes);
 
@@ -106,6 +108,7 @@ pub fn run_sweep_shared(state: &AppState, processes: &[ProcessInfo]) {
 }
 
 /// Spawn a background task that periodically reaps stale sessions.
+// @spec REAP-001, REAP-002, REAP-003
 pub fn spawn_reaper(state: AppState) {
     tokio::spawn(async move {
         loop {

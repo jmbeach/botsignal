@@ -9,6 +9,7 @@ use sysinfo::{ProcessRefreshKind, RefreshKind, System, UpdateKind};
 
 /// Resolve the current git branch for a given working directory.
 /// Returns `None` if the directory is not a git repo or git is unavailable.
+// @spec DISC-019, DISC-020
 pub fn resolve_git_branch(cwd: &str) -> Option<String> {
     let output = Command::new("git")
         .args(["rev-parse", "--abbrev-ref", "HEAD"])
@@ -57,6 +58,7 @@ pub struct SessionFileEntry {
 /// Detect the terminal emulator from environment variables.
 /// Checks terminal-specific env vars first, then TERM_PROGRAM.
 /// Returns the canonical app name if found, or None.
+// @spec DISC-021, DISC-022, DISC-023
 pub fn detect_terminal_from_env() -> Option<String> {
     // Terminal-specific env vars (highest priority)
     if std::env::var("GHOSTTY_RESOURCES_DIR").is_ok() {
@@ -91,6 +93,7 @@ pub fn detect_terminal_from_env() -> Option<String> {
 /// Walk the current process's ancestor chain to find a known terminal emulator.
 /// Returns the canonical app name (for `open -a`) if found, or None.
 /// Checks environment variables first, then falls back to process-tree walking.
+// @spec DISC-024, DISC-025
 pub fn detect_terminal_app() -> Option<String> {
     detect_terminal_from_env().or_else(|| {
         const KNOWN_TERMINALS: &[(&str, &str)] = &[
@@ -142,6 +145,7 @@ fn is_claude_process(p: &sysinfo::Process) -> bool {
     p.name().to_string_lossy() == "claude"
 }
 
+// @spec DISC-001, DISC-002, DISC-003, REAP-015
 pub fn enumerate_claude_processes() -> Vec<ProcessInfo> {
     let sys = System::new_with_specifics(
         RefreshKind::nothing().with_processes(
@@ -192,12 +196,14 @@ pub fn enumerate_claude_processes() -> Vec<ProcessInfo> {
     processes
 }
 
+// @spec DISC-011
 pub fn discover_sessions() -> Vec<Session> {
     let claude_processes = enumerate_claude_processes();
     let pane_pid_map = crate::tmux::build_pane_pid_map();
     discover_sessions_with_processes(claude_processes, &pane_pid_map)
 }
 
+// @spec DISC-012, DISC-013, DISC-014, DISC-015, DISC-016, DISC-017, DISC-018, SESS-001, SESS-011
 pub fn discover_sessions_with_processes(
     claude_processes: Vec<ProcessInfo>,
     pane_pid_map: &HashMap<u32, String>,
@@ -365,6 +371,7 @@ pub fn discover_sessions_with_processes(
         .collect()
 }
 
+// @spec DISC-004, DISC-005
 pub fn enumerate_session_files(base_path: &Path) -> Vec<SessionFileEntry> {
     let mut results = Vec::new();
 
@@ -416,6 +423,7 @@ pub fn enumerate_session_files(base_path: &Path) -> Vec<SessionFileEntry> {
     results
 }
 
+// @spec DISC-006
 pub fn match_process_to_sessions(process_cwd: &str, projects: &[String]) -> Vec<String> {
     projects
         .iter()
@@ -438,10 +446,12 @@ pub fn encode_path(path: &str) -> String {
     path.replace(['/', '_'], "-")
 }
 
+// @spec DISC-007
 pub fn match_encoded_path(cwd: &str, dir_name: &str) -> bool {
     encode_path(cwd) == dir_name
 }
 
+// @spec DISC-008
 pub fn filter_sessions_by_time(
     sessions: &[CandidateSession],
     process_start: SystemTime,
@@ -455,6 +465,7 @@ pub fn filter_sessions_by_time(
         .collect()
 }
 
+// @spec DISC-009, DISC-010
 pub fn deduplicate_sessions(
     processes: &[ProcessInfo],
     candidate_sessions: &[Vec<CandidateSession>],
@@ -498,6 +509,7 @@ pub fn deduplicate_sessions(
 /// `uuid` field seen; the caller treats the result as the tail anchor.
 /// Returns `None` if the file cannot be opened or contains no entries with a
 /// `uuid` field.
+// @spec TRANS-006, TRANS-007, TRANS-008
 pub fn read_last_message_uuid(transcript_path: &str) -> Option<String> {
     let file = File::open(transcript_path).ok()?;
     let reader = std::io::BufReader::new(file);
@@ -524,6 +536,7 @@ pub fn read_last_message_uuid(transcript_path: &str) -> Option<String> {
 /// Returns None if the file doesn't exist or can't be opened.
 /// Returns Some(vec![]) for an empty file.
 /// Invalid JSON lines are skipped.
+// @spec TRANS-001, TRANS-002, TRANS-003, TRANS-004, TRANS-005, TRANS-014
 pub fn read_last_lines(path: &Path) -> Option<Vec<serde_json::Value>> {
     use std::collections::VecDeque;
 
@@ -550,6 +563,7 @@ pub fn read_last_lines(path: &Path) -> Option<Vec<serde_json::Value>> {
 /// Parse a JSONL transcript file and return the last `permissionMode` value
 /// found in a `user`-type entry, or `None` if the file is missing or contains
 /// no such entry.
+// @spec TRANS-009, TRANS-010, TRANS-011
 pub fn parse_permission_mode(transcript_path: &str) -> Option<String> {
     let file = File::open(transcript_path).ok()?;
     let reader = std::io::BufReader::new(file);
@@ -582,6 +596,7 @@ pub fn parse_permission_mode(transcript_path: &str) -> Option<String> {
 ///
 /// Reads only the tail of the file (up to 16KB) to avoid loading large
 /// transcripts entirely into memory.
+// @spec SESS-004, SESS-012, SESS-013, SESS-014, SESS-015, SESS-016, SESS-017, TRANS-012
 pub fn infer_session_state(path: &str) -> String {
     use std::io::{Read, Seek, SeekFrom};
 

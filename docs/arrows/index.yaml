@@ -1,0 +1,147 @@
+schema_version: 1
+last_updated: 2026-08-02
+
+# Arrow overlay for botsignal. One arrow per leaf segment of the design tree
+# (docs/intent/<segment>/). Every segment is MAPPED: its code was read
+# line-by-line and its LLD + EARS specs were drafted from that reading, but the
+# structural spec-to-test verification that earns AUDITED has not been run.
+#
+# Status vocabulary:
+#   MAPPED  — LLD and EARS specs exist and describe the code as it is; spec/test
+#             correspondence not yet verified.
+#   AUDITED — specs verified against tests and code; coverage table trusted.
+
+arrows:
+  daemon:
+    status: MAPPED
+    sampled: 2026-08-02
+    audited: null
+    blocks:
+      - websocket
+    blockedBy: []
+    detail: daemon.md
+    next: "Implement DAEMON-012 — build the router with the address actually bound instead of the hardcoded 127.0.0.1 — which unblocks the websocket loopback gate (WS-011/WS-028). Then DAEMON-014 (SIGTERM) and DAEMON-015 (serve error exits rather than panics)."
+    drift: "main.rs binds the resolved address but constructs the router via build_authenticated_router, which hardcodes 127.0.0.1 as the advertised bind address. A non-loopback bind is served as if it were loopback."
+
+  cli:
+    status: MAPPED
+    sampled: 2026-08-02
+    audited: null
+    blocks: []
+    blockedBy: []
+    detail: cli.md
+    next: "Implement CLI-028 — the four hook subcommands must report a non-success daemon response instead of exiting 0 — then factor the five near-identical client bodies into one helper so error handling lives in a single place."
+    drift: null
+
+  auth:
+    status: MAPPED
+    sampled: 2026-08-02
+    audited: null
+    blocks: []
+    blockedBy: []
+    detail: auth.md
+    next: "Implement AUTH-007 (create/rewrite settings.toml as 0600 rather than inheriting the umask) so the writer cannot produce a file the startup gate rejects, and AUTH-018 (constant-time token comparison)."
+    drift: null
+
+  settings:
+    status: MAPPED
+    sampled: 2026-08-02
+    audited: null
+    blocks: []
+    blockedBy: []
+    detail: settings.md
+    next: "Implement CFG-004 — resolve a fresh install's config path to ~/.config/botsignal/settings.toml, the location README and the HLD both document — or change the documentation to match the platform config dir."
+    drift: "README, high-level-design.md and the auth LLD all name ~/.config/botsignal/settings.toml, but on a machine with no existing config file the effective path is dirs::config_dir()/botsignal/settings.toml."
+
+  session-registry:
+    status: MAPPED
+    sampled: 2026-08-02
+    audited: null
+    blocks: []
+    blockedBy: []
+    detail: session-registry.md
+    next: "No open gap specs. Revisit REG-028 (currently deferred): a duplicate POST /session-add resets pinned and both state-change anchors, which the LLD records as a real defect rather than an accepted behaviour. Then verify specs against tests to reach AUDITED."
+    drift: "REG-019 and the LLD disagree on the /status shape for a missing transcript: the spec says the last_lines key is omitted, the written contract elsewhere says null. The existing test cannot tell the two apart."
+
+  session-state:
+    status: MAPPED
+    sampled: 2026-08-02
+    audited: null
+    blocks: []
+    blockedBy: []
+    detail: session-state.md
+    next: "No open gap specs. Decide the deferred staleness trio (SESS-020 to SESS-022) — an active session whose transcript has gone quiet stays active forever today, which is a listed falsification signal in the HLD."
+    drift: null
+
+  activity-window:
+    status: MAPPED
+    sampled: 2026-08-02
+    audited: null
+    blocks: []
+    blockedBy: []
+    detail: activity-window.md
+    next: "No open gap specs. Bound the transcript read — this endpoint parses the entire transcript into memory per request, the only unbounded read in the HTTP path — and cover the malformed-line and absent-transcript_path branches before auditing."
+    drift: null
+
+  transcripts:
+    status: MAPPED
+    sampled: 2026-08-02
+    audited: null
+    blocks: []
+    blockedBy: []
+    detail: transcripts.md
+    next: "Implement TRANS-013 — read_last_message_uuid should read a bounded tail rather than scanning the whole file on every state transition — and give it direct tests, which it has none of today."
+    drift: "The doc comment on infer_session_state states a 16 KB tail; the code reads 128 KB."
+
+  discovery:
+    status: MAPPED
+    sampled: 2026-08-02
+    audited: null
+    blocks: []
+    blockedBy: []
+    detail: discovery.md
+    next: "No open gap specs. Close the coverage hole before auditing: enumerate_claude_processes, is_claude_process, child-process pruning, build_pane_pid_map and the pane/parent-pid join have no tests anywhere, so DISC-001 to DISC-003 and DISC-014 rest on unexercised code."
+    drift: null
+
+  reaper:
+    status: MAPPED
+    sampled: 2026-08-02
+    audited: null
+    blocks: []
+    blockedBy: []
+    detail: reaper.md
+    next: "Implement REAP-007 — treat a session whose tmux_pane has left tmux list-panes as stale — so that a closed pane is reaped even when a sibling process keeps its directory alive."
+    drift: null
+
+  notifications:
+    status: MAPPED
+    sampled: 2026-08-02
+    audited: null
+    blocks: []
+    blockedBy:
+      - platform
+    detail: notifications.md
+    next: "Implement NOTIF-020 — a suppressed notification must still dismiss the session's pending notification. The fix has to reach into the platform layer, where dedup lives inside send_notification, the call suppression skips."
+    drift: "notify_dedup_tests and notify_dedup_isolation_tests assert the opposite of their names: they pin that the route dispatches once per request and does not dedup. The dedup invariant itself is untested at any level."
+
+  platform:
+    status: MAPPED
+    sampled: 2026-08-02
+    audited: null
+    blocks:
+      - notifications
+    blockedBy: []
+    detail: platform.md
+    next: "Fix tests/linux_notification_content_tests.rs, which does not compile on Linux (four calls pass six arguments to the seven-argument trait method), then implement PLAT-LINUX-017 (reject an app name that is empty or starts with '-' before invoking xdotool), PLAT-MAC-011, PLAT-LINUX-010 and PLAT-010."
+    drift: "tests/linux_notification_content_tests.rs fails to compile on Linux and is hidden on macOS by cfg(target_os = \"linux\"), so PLAT-LINUX-001 to PLAT-LINUX-003 are unverified in practice."
+
+  websocket:
+    status: MAPPED
+    sampled: 2026-08-02
+    audited: null
+    blocks: []
+    blockedBy:
+      - daemon
+    detail: websocket.md
+    next: "Blocked on DAEMON-012. Once the router carries the real bind address, WS-028 and WS-011 become reachable; independently, implement WS-021 (session_updated frame, never observed over a real socket) and WS-023 (lag recovery via a fresh snapshot)."
+    drift: "The loopback gate never fires in the running daemon — ws_handler reads a bind address the router hardcodes to 127.0.0.1 — so WS-011, the entire token-exposure mitigation for query-parameter auth, is unreachable in production."

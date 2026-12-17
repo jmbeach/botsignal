@@ -6,6 +6,7 @@ use std::fs;
 // value from user-type entries in a JSONL transcript
 // ---------------------------------------------------------------------------
 
+// @spec TRANS-009
 #[test]
 fn parse_permission_mode_returns_last_value() {
     let tmp = std::env::temp_dir().join(format!(
@@ -43,6 +44,7 @@ fn parse_permission_mode_returns_last_value() {
 // entries exist in the transcript
 // ---------------------------------------------------------------------------
 
+// @spec TRANS-010
 #[test]
 fn parse_permission_mode_returns_none_for_no_user_entries() {
     let tmp = std::env::temp_dir().join(format!(
@@ -78,6 +80,7 @@ fn parse_permission_mode_returns_none_for_no_user_entries() {
 // parse_permission_mode returns None for a nonexistent file
 // ---------------------------------------------------------------------------
 
+// @spec TRANS-010
 #[test]
 fn parse_permission_mode_returns_none_for_missing_file() {
     let result = parse_permission_mode("/nonexistent/path.jsonl");
@@ -93,6 +96,7 @@ fn parse_permission_mode_returns_none_for_missing_file() {
 // extracts permissionMode from valid user entries
 // ---------------------------------------------------------------------------
 
+// @spec TRANS-011
 #[test]
 fn parse_permission_mode_skips_malformed_lines() {
     let tmp = std::env::temp_dir().join(format!(

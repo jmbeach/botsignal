@@ -31,6 +31,7 @@ async fn spawn_authenticated_server(
 // WHEN a request is made without an Authorization header
 // THEN the system responds with HTTP 401 and JSON {"error": "missing authorization header"}
 // ---------------------------------------------------------------------------
+// @spec AUTH-014
 #[tokio::test]
 async fn rejects_missing_authorization_header() {
     let state = empty_state();
@@ -55,6 +56,7 @@ async fn rejects_missing_authorization_header() {
 // WHEN a request includes Authorization: Bearer <wrong_key>
 // THEN the system responds with HTTP 401 and JSON {"error": "invalid api key"}
 // ---------------------------------------------------------------------------
+// @spec AUTH-016
 #[tokio::test]
 async fn rejects_invalid_bearer_token() {
     let state = empty_state();
@@ -80,6 +82,7 @@ async fn rejects_invalid_bearer_token() {
 // WHEN a request includes an Authorization header that does not start with "Bearer "
 // THEN the system responds with HTTP 401 and JSON {"error": "invalid authorization format"}
 // ---------------------------------------------------------------------------
+// @spec AUTH-015
 #[tokio::test]
 async fn rejects_malformed_authorization_header() {
     let state = empty_state();
@@ -105,6 +108,7 @@ async fn rejects_malformed_authorization_header() {
 // WHEN a request includes Authorization: Bearer <valid_key>
 // THEN the request proceeds to the route handler normally (200)
 // ---------------------------------------------------------------------------
+// @spec AUTH-013
 #[tokio::test]
 async fn accepts_valid_bearer_token() {
     let state = empty_state();

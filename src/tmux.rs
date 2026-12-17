@@ -3,6 +3,7 @@ use std::process::Command;
 
 /// Validate that a tmux pane ID matches the expected `%<digits>` pattern.
 /// Returns an error if the format is invalid.
+// @spec PLAT-TMUX-001
 pub fn validate_pane_id(pane_id: &str) -> Result<(), std::io::Error> {
     if pane_id.starts_with('%')
         && pane_id.len() > 1
@@ -22,6 +23,7 @@ pub fn validate_pane_id(pane_id: &str) -> Result<(), std::io::Error> {
 
 /// Validate that an app name is safe to pass to `open -a`.
 /// Rejects empty names and names starting with `-` (which could be interpreted as flags).
+// @spec PLAT-TMUX-002
 pub fn validate_app_name(app_name: &str) -> Result<(), std::io::Error> {
     if app_name.is_empty() {
         return Err(std::io::Error::new(
@@ -47,6 +49,7 @@ pub struct TmuxContext {
 
 /// Resolve the tmux session name and window name for a given pane ID.
 /// Returns `None` if tmux is unavailable, the command fails, or the pane ID is invalid.
+// @spec PLAT-TMUX-007
 pub fn resolve_tmux_context(pane_id: &str) -> Option<TmuxContext> {
     if validate_pane_id(pane_id).is_err() {
         return None;
@@ -83,6 +86,7 @@ pub fn resolve_tmux_context(pane_id: &str) -> Option<TmuxContext> {
 /// Build a map from pane shell PID to pane ID for all tmux panes.
 /// A Claude process whose parent PID matches a pane's shell PID is running in that pane.
 /// Returns an empty map if tmux is not available.
+// @spec PLAT-TMUX-008
 pub fn build_pane_pid_map() -> HashMap<u32, String> {
     let output = match Command::new("tmux")
         .args(["list-panes", "-a", "-F", "#{pane_id} #{pane_pid}"])
@@ -108,6 +112,7 @@ pub fn build_pane_pid_map() -> HashMap<u32, String> {
 }
 
 /// Trait for running shell commands, mockable in tests.
+// @spec PLAT-TMUX-006
 pub trait CommandRunner: Send + Sync {
     fn run(&self, program: &str, args: &[&str]) -> Result<(), std::io::Error>;
     fn run_with_output(&self, program: &str, args: &[&str]) -> Result<std::process::Output, std::io::Error>;
@@ -153,6 +158,7 @@ impl CommandRunner for NoopCommandRunner {
 /// Runs `tmux switch-client -t <pane_id>`, `tmux select-window -t <pane_id>`,
 /// and `tmux select-pane -t <pane_id>`.
 /// Returns an error if the pane ID format is invalid.
+// @spec PLAT-TMUX-003
 pub fn focus_tmux_pane(pane_id: &str, runner: &dyn CommandRunner) -> Result<(), std::io::Error> {
     validate_pane_id(pane_id)?;
     // switch-client changes the current client to the session containing the target pane
@@ -164,6 +170,7 @@ pub fn focus_tmux_pane(pane_id: &str, runner: &dyn CommandRunner) -> Result<(), 
 
 /// Check whether a tmux pane is fully focused: session attached, window active, pane active.
 /// Returns false on any error (fail-open).
+// @spec PLAT-TMUX-004, PLAT-TMUX-005
 pub fn is_pane_focused(pane_id: &str, runner: &dyn CommandRunner) -> bool {
     if validate_pane_id(pane_id).is_err() {
         return false;

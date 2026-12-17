@@ -6,6 +6,7 @@ use tempfile::NamedTempFile;
 // read_last_lines returns last 5 lines from file with >5 lines
 // ---------------------------------------------------------------------------
 
+// @spec TRANS-001
 #[test]
 fn read_last_lines_returns_last_5_from_10_line_file() {
     let mut file = NamedTempFile::new().unwrap();
@@ -30,6 +31,7 @@ fn read_last_lines_returns_last_5_from_10_line_file() {
 // read_last_lines returns all lines from file with <5 lines
 // ---------------------------------------------------------------------------
 
+// @spec TRANS-002
 #[test]
 fn read_last_lines_returns_all_from_3_line_file() {
     let mut file = NamedTempFile::new().unwrap();
@@ -52,6 +54,7 @@ fn read_last_lines_returns_all_from_3_line_file() {
 // read_last_lines returns None for missing file
 // ---------------------------------------------------------------------------
 
+// @spec TRANS-005
 #[test]
 fn read_last_lines_returns_none_for_missing_file() {
     let path = std::path::Path::new("/nonexistent/path/transcript.jsonl");
@@ -68,6 +71,7 @@ fn read_last_lines_returns_none_for_missing_file() {
 // read_last_lines skips invalid JSON lines
 // ---------------------------------------------------------------------------
 
+// @spec TRANS-003
 #[test]
 fn read_last_lines_skips_invalid_json_lines() {
     let mut file = NamedTempFile::new().unwrap();
@@ -97,6 +101,7 @@ fn read_last_lines_skips_invalid_json_lines() {
 // read_last_lines returns empty vec for empty file
 // ---------------------------------------------------------------------------
 
+// @spec TRANS-004
 #[test]
 fn read_last_lines_returns_empty_vec_for_empty_file() {
     let file = NamedTempFile::new().unwrap();

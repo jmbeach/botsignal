@@ -51,10 +51,12 @@ impl MacPlatform {
 }
 
 impl Platform for MacPlatform {
+    // @spec PLAT-MAC-024
     fn check_prerequisites(&self) {
         check_accessibility_permissions();
     }
 
+    // @spec PLAT-MAC-001, PLAT-MAC-002, PLAT-MAC-003, PLAT-MAC-004, PLAT-MAC-005, NOTIF-012, NOTIF-013
     fn send_notification(
         &self,
         title: &str,
@@ -124,6 +126,7 @@ impl Platform for MacPlatform {
         }
     }
 
+    // @spec PLAT-MAC-006, PLAT-MAC-007, PLAT-MAC-008, PLAT-MAC-009, PLAT-MAC-010, NOTIF-021
     fn run_poll_loop(&self) {
         let pending = self.pending.clone();
         let runner = self.command_runner.clone();
@@ -266,12 +269,14 @@ impl Platform for MacPlatform {
         }
     }
 
+    // @spec PLAT-MAC-016
     fn navigate_to_pane(&self, app_name: &str, pane_id: &str) -> Result<(), std::io::Error> {
         let active_pid = frontmost_pid();
         activate_terminal(app_name, &*self.command_runner, active_pid)?;
         focus_tmux_pane(pane_id, &*self.command_runner)
     }
 
+    // @spec PLAT-MAC-023, NOTIF-015, NOTIF-016, NOTIF-017
     fn should_suppress_notification(
         &self,
         tmux_pane: Option<&str>,
@@ -306,6 +311,7 @@ impl Platform for MacPlatform {
 /// Activate (bring to foreground) a terminal application by name.
 /// Uses native macOS APIs (NSRunningApplication + AXUIElement) for instant
 /// keyboard focus. Falls back to `open -a` if the app isn't found via native API.
+// @spec PLAT-MAC-012, PLAT-MAC-013, PLAT-MAC-014, PLAT-MAC-015
 fn activate_terminal(
     app_name: &str,
     runner: &dyn CommandRunner,
@@ -368,6 +374,7 @@ fn frontmost_pid() -> Option<i32> {
 }
 
 /// Check if this process has Accessibility permissions, prompting the user if not.
+// @spec PLAT-MAC-024
 fn check_accessibility_permissions() {
     use accessibility_sys::{AXIsProcessTrustedWithOptions, kAXTrustedCheckOptionPrompt};
     use core_foundation::base::TCFType;
@@ -397,6 +404,7 @@ fn check_accessibility_permissions() {
 ///
 /// Returns `true` if at least one window is on the current Space, `false` otherwise.
 /// Fails open (returns `true`) if the API call fails.
+// @spec PLAT-MAC-022
 fn has_window_on_current_space(pid: i32) -> bool {
     use core_foundation::base::TCFType;
     use core_foundation::number::CFNumber;
@@ -466,6 +474,7 @@ fn has_window_on_current_space(pid: i32) -> bool {
 /// - `terminal_pid`: PID of the terminal app
 /// - `on_current_space`: whether the terminal has a window on the current Space
 /// - `window_count`: number of terminal windows (for non-tmux suppression)
+// @spec PLAT-MAC-017, PLAT-MAC-018, PLAT-MAC-019, PLAT-MAC-020
 pub(crate) fn should_suppress_notification_internal(
     tmux_pane: Option<&str>,
     terminal_app: &str,
@@ -508,6 +517,7 @@ pub(crate) fn should_suppress_notification_internal(
 }
 
 /// Query the number of windows for an app by PID using the Accessibility API.
+// @spec PLAT-MAC-021
 fn ax_window_count(pid: i32) -> usize {
     use accessibility_sys::{
         AXIsProcessTrusted, AXUIElementCopyAttributeValue, AXUIElementCreateApplication,

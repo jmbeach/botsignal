@@ -19,6 +19,7 @@ async fn start_server() -> String {
     format!("http://{addr}")
 }
 
+// @spec REG-008,DISC-019
 #[tokio::test]
 async fn session_add_with_git_repo_cwd_populates_branch() {
     let tmp = TempDir::new().unwrap();
@@ -92,6 +93,7 @@ async fn session_add_with_git_repo_cwd_populates_branch() {
     );
 }
 
+// @spec REG-008,DISC-020
 #[tokio::test]
 async fn session_add_with_non_git_cwd_has_no_branch() {
     let tmp = TempDir::new().unwrap();

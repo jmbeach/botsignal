@@ -21,6 +21,7 @@ use axum::{
 use models::{AppState, NotifyRequest};
 
 /// Truncate a string to `max` characters, appending "..." if truncated.
+// @spec CLI-020
 pub fn truncate_message(s: &str, max: usize) -> String {
     let char_count = s.chars().count();
     if char_count > max {
@@ -35,6 +36,7 @@ pub fn truncate_message(s: &str, max: usize) -> String {
 ///
 /// Returns `None` for `PreToolUse` events that are not `AskUserQuestion`.
 /// For all other recognized hook events, returns `Some(NotifyRequest)`.
+// @spec CLI-015, CLI-016, CLI-017, CLI-018, CLI-019
 pub fn build_notify_request(raw: &serde_json::Value) -> Option<NotifyRequest> {
     let hook_event = raw.get("hook_event_name").and_then(|v| v.as_str());
     match hook_event {
@@ -103,6 +105,7 @@ pub const DEFAULT_PORT: u16 = 3456;
 /// 1. `BOTSIGNAL_PORT` environment variable
 /// 2. `port` key in `~/.config/botsignal/settings.toml`
 /// 3. Default: `3456`
+// @spec CFG-022, CFG-023, CFG-024
 pub fn get_port() -> u16 {
     if let Ok(val) = std::env::var("BOTSIGNAL_PORT") {
         match val.parse() {
@@ -146,6 +149,7 @@ pub fn build_router(state: AppState) -> axum::Router {
 }
 
 /// Auth middleware: validates Bearer token from Authorization header.
+// @spec AUTH-013, AUTH-014, AUTH-015, AUTH-016, AUTH-017
 async fn auth_middleware(
     Extension(api_key): Extension<Arc<String>>,
     request: Request,
@@ -212,6 +216,7 @@ pub fn build_authenticated_router(state: AppState, api_key: impl Into<String>) -
 
 /// Build the axum router with auth middleware layer and explicit bind address.
 /// The bind_addr controls whether the WebSocket endpoint is accessible.
+// @spec AUTH-012, WS-014
 pub fn build_authenticated_router_with_bind_addr(
     state: AppState,
     api_key: impl Into<String>,

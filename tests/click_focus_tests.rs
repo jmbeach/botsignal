@@ -46,6 +46,7 @@ impl CommandRunner for RecordingCommandRunner {
 // Test focus_tmux_pane constructs correct tmux commands
 // ---------------------------------------------------------------------------
 
+// @spec PLAT-TMUX-003
 #[test]
 fn focus_tmux_pane_constructs_select_window_and_select_pane_commands() {
     use botsignal::tmux::focus_tmux_pane;
@@ -64,6 +65,7 @@ fn focus_tmux_pane_constructs_select_window_and_select_pane_commands() {
     assert_eq!(cmds[2].1, vec!["select-pane", "-t", "%42"]);
 }
 
+// @spec PLAT-TMUX-003
 #[test]
 fn focus_tmux_pane_accepts_different_pane_ids() {
     use botsignal::tmux::focus_tmux_pane;
@@ -84,6 +86,7 @@ fn focus_tmux_pane_accepts_different_pane_ids() {
 // Validation: pane_id must match %<digits>
 // ---------------------------------------------------------------------------
 
+// @spec PLAT-TMUX-001
 #[test]
 fn validate_pane_id_accepts_valid_ids() {
     use botsignal::tmux::validate_pane_id;
@@ -93,6 +96,7 @@ fn validate_pane_id_accepts_valid_ids() {
     assert!(validate_pane_id("%999").is_ok());
 }
 
+// @spec PLAT-TMUX-001
 #[test]
 fn validate_pane_id_rejects_invalid_ids() {
     use botsignal::tmux::validate_pane_id;
@@ -108,6 +112,7 @@ fn validate_pane_id_rejects_invalid_ids() {
     );
 }
 
+// @spec PLAT-TMUX-001, PLAT-TMUX-003
 #[test]
 fn focus_tmux_pane_rejects_invalid_pane_id() {
     use botsignal::tmux::focus_tmux_pane;
@@ -126,6 +131,7 @@ fn focus_tmux_pane_rejects_invalid_pane_id() {
 // Validation: app_name must not be empty or start with '-'
 // ---------------------------------------------------------------------------
 
+// @spec PLAT-TMUX-002
 #[test]
 fn validate_app_name_accepts_valid_names() {
     use botsignal::tmux::validate_app_name;
@@ -135,6 +141,7 @@ fn validate_app_name_accepts_valid_names() {
     assert!(validate_app_name("iTerm2").is_ok());
 }
 
+// @spec PLAT-TMUX-002
 #[test]
 fn validate_app_name_rejects_invalid_names() {
     use botsignal::tmux::validate_app_name;
@@ -196,6 +203,7 @@ impl CommandRunner for FailingCommandRunner {
     }
 }
 
+// @spec PLAT-TMUX-003
 #[test]
 fn focus_tmux_pane_short_circuits_on_switch_client_failure() {
     use botsignal::tmux::focus_tmux_pane;
@@ -206,6 +214,7 @@ fn focus_tmux_pane_short_circuits_on_switch_client_failure() {
     assert_eq!(runner.calls(), 1, "should stop after first failure");
 }
 
+// @spec PLAT-TMUX-003
 #[test]
 fn focus_tmux_pane_short_circuits_on_select_window_failure() {
     use botsignal::tmux::focus_tmux_pane;
@@ -265,6 +274,7 @@ impl Platform for CapturingPlatform {
     }
 }
 
+// @spec NOTIF-009
 #[tokio::test]
 async fn notify_filters_tmux_terminal_app_to_default() {
     let (platform, calls) = CapturingPlatform::new();
@@ -322,6 +332,7 @@ async fn notify_filters_tmux_terminal_app_to_default() {
     );
 }
 
+// @spec NOTIF-009
 #[tokio::test]
 async fn notify_passes_real_terminal_app_when_not_tmux() {
     let (platform, calls) = CapturingPlatform::new();
@@ -378,6 +389,7 @@ async fn notify_passes_real_terminal_app_when_not_tmux() {
     );
 }
 
+// @spec NOTIF-004
 #[tokio::test]
 async fn notify_route_passes_pane_id_and_terminal_app_to_platform() {
     let mut state_inner = State::with_platform(botsignal::platform::NoopPlatform);

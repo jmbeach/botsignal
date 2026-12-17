@@ -51,6 +51,7 @@ fn parse_ws_message(msg: tokio_tungstenite::tungstenite::Message) -> serde_json:
 // WHEN a WebSocket connection is established to a server with existing sessions
 // THEN the first message SHALL be a snapshot containing all current sessions
 // ---------------------------------------------------------------------------
+// @spec WS-015
 #[tokio::test]
 async fn client_receives_snapshot_with_pre_populated_sessions() {
     // Pre-populate state with two sessions before starting the server
@@ -142,6 +143,7 @@ async fn client_receives_snapshot_with_pre_populated_sessions() {
 // WHEN a session is added via POST /session-add
 // THEN all connected WebSocket clients SHALL receive a session_added event
 // ---------------------------------------------------------------------------
+// @spec WS-003,WS-018
 #[tokio::test]
 async fn session_added_event_sent_on_session_add() {
     let state = empty_state();
@@ -201,6 +203,7 @@ async fn session_added_event_sent_on_session_add() {
 // WHEN a session is removed via POST /session-remove
 // THEN all connected WebSocket clients SHALL receive a session_removed event
 // ---------------------------------------------------------------------------
+// @spec WS-004,WS-019
 #[tokio::test]
 async fn session_removed_event_sent_on_session_remove() {
     let state = empty_state();
@@ -271,6 +274,7 @@ async fn session_removed_event_sent_on_session_remove() {
 // WHEN a session's state is updated via POST /state-update
 // THEN all connected WebSocket clients SHALL receive a state_changed event
 // ---------------------------------------------------------------------------
+// @spec WS-006,WS-020
 #[tokio::test]
 async fn state_changed_event_sent_on_state_update() {
     let state = empty_state();
@@ -347,6 +351,7 @@ async fn state_changed_event_sent_on_state_update() {
 // THEN all connected WebSocket clients SHALL receive a state_changed event
 //   reflecting the session's new state (idle)
 // ---------------------------------------------------------------------------
+// @spec WS-007,WS-020
 #[tokio::test]
 async fn state_changed_event_sent_on_notify() {
     let state = empty_state();

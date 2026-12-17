@@ -85,7 +85,7 @@ async fn fetch_session(base: &str, session_id: &str) -> SessionView {
 /// POST /notify that causes a real current_state change shifts prev <- last,
 /// last <- uuid of the latest transcript entry at transition time.
 ///
-/// @spec SESS-001
+/// @spec SESS-001, SESS-006
 #[tokio::test]
 async fn notify_shifts_prev_and_last_on_real_state_change() {
     // @spec SESS-001
@@ -152,7 +152,7 @@ async fn notify_shifts_prev_and_last_on_real_state_change() {
 /// POST /notify that resolves to the SAME current_state must NOT advance
 /// either anchor.
 ///
-/// @spec SESS-001
+/// @spec SESS-001, SESS-010, SESS-007
 #[tokio::test]
 async fn notify_idempotent_same_state_does_not_advance_anchors() {
     // @spec SESS-001
@@ -220,7 +220,7 @@ async fn notify_idempotent_same_state_does_not_advance_anchors() {
 /// uuid: after the transition prev becomes the old last and last becomes the
 /// current transcript tail.
 ///
-/// @spec SESS-001
+/// @spec SESS-001, SESS-005
 #[tokio::test]
 async fn notify_first_real_transition_promotes_last_to_prev() {
     // @spec SESS-001

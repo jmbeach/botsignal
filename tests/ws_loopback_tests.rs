@@ -41,6 +41,7 @@ async fn spawn_server_with_bind_addr(
 // THEN the server SHALL respond with HTTP 403 Forbidden
 //   AND a JSON error body explaining that WebSocket is only available on loopback
 // ---------------------------------------------------------------------------
+// @spec WS-011
 #[tokio::test]
 async fn ws_rejected_on_non_loopback_bind_address() {
     let state = empty_state();
@@ -77,6 +78,7 @@ async fn ws_rejected_on_non_loopback_bind_address() {
 //   AND the daemon is bound to a loopback address (127.0.0.1)
 // THEN the server SHALL accept the upgrade and establish a WebSocket connection
 // ---------------------------------------------------------------------------
+// @spec WS-010,WS-013,WS-015
 #[tokio::test]
 async fn ws_allowed_on_loopback_bind_address() {
     let state = empty_state();

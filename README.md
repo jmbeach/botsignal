@@ -33,7 +33,7 @@ cargo install --path .
 botsignal start
 ```
 
-The daemon listens on `127.0.0.1:3456` by default. On startup it scans tmux panes to auto-detect any already-running Claude sessions.
+The daemon listens on `127.0.0.1:3456` by default. On startup it discovers any already-running Claude Code processes and matches each one to its transcript and tmux pane, so pre-existing sessions show up without needing hooks to have fired.
 
 ### 2. Register a session
 
@@ -159,7 +159,7 @@ Claude Code pipes hook JSON to stdin automatically.
 | GET    | `/status`         | Return all active sessions               |
 | GET    | `/sessions/:session_id/messages-since-state-change` | Return raw transcript JSONL entries from the previous state-change anchor through end-of-file |
 
-See [docs/Endpoints.md](docs/Endpoints.md) for full request/response schemas and examples.
+See [docs/intent/](docs/intent/) for full request/response schemas: `session-registry` owns `/session-add`, `/session-remove`, `/status`; `notifications` owns `/notify`; `session-state` owns `/state-update`; `activity-window` owns `/sessions/:session_id/messages-since-state-change`.
 
 ### State-change anchors
 

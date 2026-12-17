@@ -91,6 +91,7 @@ async fn start_server_with_tracking(
 
 /// Test that second notification for same session calls send_notification again.
 /// Dedup (dismissing the old notification) is now internal to the platform.
+// @spec NOTIF-014
 #[tokio::test]
 async fn second_notification_calls_send_notification_for_same_session() {
     let (base, calls) = start_server_with_tracking(vec!["sess-1"]).await;
@@ -138,6 +139,7 @@ async fn second_notification_calls_send_notification_for_same_session() {
 }
 
 /// Test that rapid successive notifications all call send_notification.
+// @spec NOTIF-014
 #[tokio::test]
 async fn rapid_successive_notifications_all_call_send_notification() {
     let (base, calls) = start_server_with_tracking(vec!["sess-1"]).await;

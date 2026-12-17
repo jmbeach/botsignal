@@ -26,7 +26,7 @@ async fn start_server(state: AppState) -> String {
 
 #[tokio::test]
 async fn state_update_shifts_both_anchors_on_real_state_change() {
-    // @spec SESS-001
+    // @spec SESS-001, SESS-008
 
     // Write a transcript with two uuid-bearing entries; "uuid-B" is the latest.
     let dir = tempfile::tempdir().unwrap();
@@ -101,7 +101,7 @@ async fn state_update_shifts_both_anchors_on_real_state_change() {
 
 #[tokio::test]
 async fn state_update_same_state_does_not_advance_anchors() {
-    // @spec SESS-001
+    // @spec SESS-001, SESS-010
 
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("transcript.jsonl");

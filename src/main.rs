@@ -4,6 +4,7 @@ use std::io::Read;
 use std::sync::{Arc, Mutex};
 use tracing_subscriber::EnvFilter;
 
+// @spec CLI-002
 #[derive(Parser)]
 #[command(name = "botsignal", about = "Monitor Claude Code sessions")]
 struct Cli {
@@ -11,6 +12,7 @@ struct Cli {
     command: Commands,
 }
 
+// @spec CLI-001, CLI-009
 #[derive(Subcommand)]
 enum Commands {
     /// Start the botsignal daemon
@@ -59,6 +61,7 @@ enum DebugCommands {
 
 /// Load API key and bind address from settings for CLI subcommands.
 /// Precedence for API key: BOTSIGNAL_API_KEY env var > config file > auto-generate.
+// @spec CLI-026, AUTH-019
 fn load_client_config() -> (String, String) {
     let config_path = botsignal::settings::config_path();
     let api_key = if let Ok(val) = std::env::var("BOTSIGNAL_API_KEY") {
@@ -74,6 +77,7 @@ fn load_client_config() -> (String, String) {
     (api_key, bind_addr)
 }
 
+// @spec DAEMON-001, DAEMON-002, DAEMON-003, DAEMON-004, DAEMON-005, DAEMON-006, DAEMON-007, DAEMON-008, DAEMON-009, DAEMON-010, DAEMON-011, AUTH-008, AUTH-009, AUTH-020, CLI-003, CLI-004, CLI-005, CLI-006, CLI-007, CLI-008, CLI-010, CLI-011, CLI-012, CLI-013, CLI-014, CLI-021, CLI-022, CLI-023, CLI-024, CLI-027
 #[tokio::main]
 async fn main() {
     let cli = Cli::parse();
@@ -399,6 +403,7 @@ async fn main() {
     }
 }
 
+// @spec DAEMON-013
 async fn shutdown_signal() {
     tokio::signal::ctrl_c()
         .await

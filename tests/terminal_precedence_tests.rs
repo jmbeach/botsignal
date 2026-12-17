@@ -15,6 +15,7 @@ static ENV_MUTEX: Mutex<()> = Mutex::new(());
 // terminal="kitty", result should be "Ghostty".
 // ---------------------------------------------------------------------------
 
+// @spec CFG-015
 #[test]
 fn get_terminal_app_auto_detected_overrides_config_file() {
     let _lock = ENV_MUTEX.lock().unwrap();
@@ -55,6 +56,7 @@ fn get_terminal_app_auto_detected_overrides_config_file() {
 // BOTSIGNAL_TERMINAL env var is set, the env var value is returned.
 // ---------------------------------------------------------------------------
 
+// @spec CFG-014
 #[test]
 fn get_terminal_app_falls_back_to_env_var_when_auto_detected_is_none() {
     let _lock = ENV_MUTEX.lock().unwrap();
@@ -94,6 +96,7 @@ fn get_terminal_app_falls_back_to_env_var_when_auto_detected_is_none() {
 // terminal="Ghostty", result should be "Ghostty".
 // ---------------------------------------------------------------------------
 
+// @spec CFG-014
 #[test]
 fn get_terminal_app_falls_back_to_config_when_no_auto_detect_and_no_env() {
     let _lock = ENV_MUTEX.lock().unwrap();
@@ -132,6 +135,7 @@ fn get_terminal_app_falls_back_to_config_when_no_auto_detect_and_no_env() {
 // non-tmux sessions using detect_terminal_from_env().
 // ---------------------------------------------------------------------------
 
+// @spec DISC-016
 #[test]
 fn discover_sessions_sets_terminal_app_for_non_tmux_sessions() {
     let _lock = ENV_MUTEX.lock().unwrap();

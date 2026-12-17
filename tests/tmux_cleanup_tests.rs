@@ -29,6 +29,7 @@ use botsignal::tmux::{
 // validate_pane_id: cross-platform item must remain accessible.
 // ---------------------------------------------------------------------------
 
+// @spec PLAT-TMUX-001
 #[test]
 fn validate_pane_id_accepts_valid_pane_id() {
     assert!(
@@ -45,6 +46,7 @@ fn validate_pane_id_accepts_valid_pane_id() {
     );
 }
 
+// @spec PLAT-TMUX-001
 #[test]
 fn validate_pane_id_rejects_invalid_pane_ids() {
     assert!(
@@ -99,6 +101,7 @@ impl CommandRunner for EchoCommandRunner {
     }
 }
 
+// @spec PLAT-TMUX-006
 #[test]
 fn command_runner_trait_is_implementable_by_custom_type() {
     let runner = EchoCommandRunner::new();
@@ -112,6 +115,7 @@ fn command_runner_trait_is_implementable_by_custom_type() {
 // NoopCommandRunner: cross-platform item must remain accessible.
 // ---------------------------------------------------------------------------
 
+// @spec PLAT-TMUX-006
 #[test]
 fn noop_command_runner_run_returns_ok() {
     let runner = NoopCommandRunner;
@@ -122,6 +126,7 @@ fn noop_command_runner_run_returns_ok() {
     );
 }
 
+// @spec PLAT-TMUX-006
 #[test]
 fn noop_command_runner_run_with_output_returns_ok() {
     let runner = NoopCommandRunner;
@@ -137,6 +142,7 @@ fn noop_command_runner_run_with_output_returns_ok() {
 // (We just verify it can be constructed and used as a dyn CommandRunner.)
 // ---------------------------------------------------------------------------
 
+// @spec PLAT-TMUX-006
 #[test]
 fn real_command_runner_is_usable_as_dyn_command_runner() {
     let runner: Box<dyn CommandRunner> = Box::new(RealCommandRunner);
@@ -164,12 +170,14 @@ fn tmux_context_struct_fields_are_accessible() {
 // (Returns None in environments without tmux — that is acceptable.)
 // ---------------------------------------------------------------------------
 
+// @spec PLAT-TMUX-007
 #[test]
 fn resolve_tmux_context_does_not_panic_for_valid_pane_id() {
     // Returns None when tmux is unavailable; must not panic.
     let _ = resolve_tmux_context("%42");
 }
 
+// @spec PLAT-TMUX-007
 #[test]
 fn resolve_tmux_context_returns_none_for_invalid_pane_id() {
     let result = resolve_tmux_context("not-a-pane-id");
@@ -183,6 +191,7 @@ fn resolve_tmux_context_returns_none_for_invalid_pane_id() {
 // focus_tmux_pane: cross-platform item must remain accessible.
 // ---------------------------------------------------------------------------
 
+// @spec PLAT-TMUX-003
 #[test]
 fn focus_tmux_pane_with_noop_runner_returns_ok() {
     let runner = NoopCommandRunner;
@@ -197,6 +206,7 @@ fn focus_tmux_pane_with_noop_runner_returns_ok() {
 // is_pane_focused: cross-platform item must remain accessible.
 // ---------------------------------------------------------------------------
 
+// @spec PLAT-TMUX-005
 #[test]
 fn is_pane_focused_with_noop_runner_does_not_panic() {
     let runner = NoopCommandRunner;

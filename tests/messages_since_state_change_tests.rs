@@ -68,7 +68,7 @@ async fn start_server_with_sessions(sessions: Vec<Session>) -> String {
 
 #[tokio::test]
 async fn messages_since_reads_prev_anchor_not_last() {
-    // @spec MSGS-001
+    // @spec MSGS-001, MSGS-002
     //
     // Transcript order of uuid-bearing entries: X, P, M1, M2, L, M3.
     // Session.prev = "uuid-P", Session.last = "uuid-L".
@@ -135,7 +135,7 @@ async fn messages_since_reads_prev_anchor_not_last() {
 
 #[tokio::test]
 async fn triggering_message_of_most_recent_transition_appears_in_response() {
-    // @spec MSGS-001
+    // @spec MSGS-001, MSGS-002
     //
     // Two transitions have occurred.
     // prev = uuid-PREV (anchor before first transition)
@@ -203,7 +203,7 @@ async fn triggering_message_of_most_recent_transition_appears_in_response() {
 
 #[tokio::test]
 async fn response_includes_entries_appended_after_most_recent_transition() {
-    // @spec MSGS-001
+    // @spec MSGS-001, MSGS-002
     //
     // Same two-transition scenario as test 2, but with extra lines appended
     // AFTER the trigger (e.g. a system away_summary entry).
@@ -423,7 +423,7 @@ async fn transcript_unreadable_returns_empty_and_anchor_found_false() {
 
 #[tokio::test]
 async fn response_includes_uuid_less_and_is_sidechain_entries() {
-    // @spec MSGS-001
+    // @spec MSGS-001, MSGS-003
     //
     // After the prev anchor the transcript contains:
     //   - a uuid-bearing user line

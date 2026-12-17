@@ -18,6 +18,7 @@ async fn start_server() -> String {
 
 /// cla-hdrx: Test Session struct has `last_updated` field.
 /// This test will fail to compile because `last_updated` does not exist on Session yet.
+// @spec REG-001,REG-002
 #[test]
 fn session_struct_has_last_updated_field() {
     let session = Session {
@@ -50,6 +51,7 @@ fn session_struct_has_last_updated_field() {
 }
 
 /// cla-ld2c: Test session-add sets `last_updated` to current time.
+// @spec REG-011,REG-024
 #[tokio::test]
 async fn session_add_sets_last_updated() {
     let base = start_server().await;
@@ -94,6 +96,7 @@ async fn session_add_sets_last_updated() {
 }
 
 /// cla-jky4: Test notify updates `last_updated`.
+// @spec REG-024
 #[tokio::test]
 async fn notify_updates_last_updated() {
     let base = start_server().await;
@@ -169,6 +172,7 @@ async fn notify_updates_last_updated() {
 }
 
 /// cla-s35y: Test state-update updates `last_updated`.
+// @spec REG-024
 #[tokio::test]
 async fn state_update_updates_last_updated() {
     let base = start_server().await;

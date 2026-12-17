@@ -36,6 +36,7 @@ fn state_with_sessions(sessions: Vec<Session>) -> State {
 // ---------------------------------------------------------------------------
 // Test 1: Session with no transcript_path is skipped
 // ---------------------------------------------------------------------------
+// @spec SESS-018
 #[test]
 fn session_without_transcript_path_is_skipped() {
     let state: botsignal::models::AppState =
@@ -54,6 +55,7 @@ fn session_without_transcript_path_is_skipped() {
 // ---------------------------------------------------------------------------
 // Test 2: No updates when state is unchanged — no broadcast emitted
 // ---------------------------------------------------------------------------
+// @spec SESS-018,WS-009
 #[test]
 fn no_broadcast_when_state_unchanged() {
     let dir = tempfile::tempdir().unwrap();
@@ -82,6 +84,7 @@ fn no_broadcast_when_state_unchanged() {
 // ---------------------------------------------------------------------------
 // Test 3: State change detected — session updated + StateChanged broadcast
 // ---------------------------------------------------------------------------
+// @spec SESS-018,WS-009
 #[test]
 fn state_change_triggers_broadcast() {
     let dir = tempfile::tempdir().unwrap();
@@ -147,6 +150,7 @@ fn session_removed_between_phases_is_safe() {
 // ---------------------------------------------------------------------------
 // Test 5: Integration — real JSONL file with end_turn → detects idle from active
 // ---------------------------------------------------------------------------
+// @spec SESS-018,SESS-012
 #[test]
 fn integration_real_jsonl_detects_idle() {
     let dir = tempfile::tempdir().unwrap();
@@ -182,6 +186,7 @@ fn integration_real_jsonl_detects_idle() {
 // ---------------------------------------------------------------------------
 // Test 6: Optimization — mtime matches last_updated → no re-read
 // ---------------------------------------------------------------------------
+// @spec SESS-019
 #[test]
 fn mtime_matches_last_updated_skips_reread() {
     let dir = tempfile::tempdir().unwrap();

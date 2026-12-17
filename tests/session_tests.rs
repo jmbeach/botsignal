@@ -15,6 +15,7 @@ async fn start_server() -> String {
     format!("http://{addr}")
 }
 
+// @spec REG-005
 #[tokio::test]
 async fn successful_session_add() {
     let base = start_server().await;
@@ -37,6 +38,7 @@ async fn successful_session_add() {
     assert_eq!(resp.status(), 200);
 }
 
+// @spec REG-006
 #[tokio::test]
 async fn duplicate_session_add_updates_and_returns_200() {
     let base = start_server().await;
@@ -89,6 +91,7 @@ async fn duplicate_session_add_updates_and_returns_200() {
     assert_eq!(session.tmux_pane.as_deref(), Some("pane-new"));
 }
 
+// @spec REG-013
 #[tokio::test]
 async fn successful_session_remove() {
     let base = start_server().await;
@@ -136,6 +139,7 @@ async fn successful_session_remove() {
     );
 }
 
+// @spec REG-014
 #[tokio::test]
 async fn remove_non_existent_session_is_idempotent() {
     let base = start_server().await;
@@ -153,6 +157,7 @@ async fn remove_non_existent_session_is_idempotent() {
     assert_eq!(resp.status(), 200);
 }
 
+// @spec REG-016
 #[tokio::test]
 async fn sessions_exist_in_status() {
     let base = start_server().await;
@@ -193,6 +198,7 @@ async fn sessions_exist_in_status() {
     assert_eq!(ids, vec!["alpha", "beta", "gamma"]);
 }
 
+// @spec REG-017
 #[tokio::test]
 async fn no_active_sessions_returns_empty_claudes() {
     let base = start_server().await;
@@ -206,6 +212,7 @@ async fn no_active_sessions_returns_empty_claudes() {
     assert_eq!(body, serde_json::json!({"claudes": []}));
 }
 
+// @spec REG-001,REG-002
 #[tokio::test]
 async fn full_session_payload_all_fields_present() {
     let base = start_server().await;

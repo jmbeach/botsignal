@@ -4,6 +4,7 @@ use botsignal::models::Session;
 // Session struct has last_lines field with skip_serializing_if None
 // ---------------------------------------------------------------------------
 
+// @spec REG-003
 #[test]
 fn session_with_last_lines_none_omits_field_in_json() {
     let session = Session {
@@ -32,6 +33,7 @@ fn session_with_last_lines_none_omits_field_in_json() {
     );
 }
 
+// @spec REG-003
 #[test]
 fn session_with_last_lines_some_includes_field_in_json() {
     let lines = vec![

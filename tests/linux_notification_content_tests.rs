@@ -22,6 +22,7 @@ mod linux_notification_content_tests {
     // cla-y7qa: Notification with subtitle — body is "subtitle\nmessage"
     // -----------------------------------------------------------------------
 
+    // @spec PLAT-LINUX-002, PLAT-LINUX-021
     #[test]
     fn send_notification_with_subtitle_combines_subtitle_and_message_in_body() {
         let platform = LinuxPlatform::new_recording();
@@ -54,6 +55,7 @@ mod linux_notification_content_tests {
     // cla-y7qa: Notification without subtitle — body is just "message"
     // -----------------------------------------------------------------------
 
+    // @spec PLAT-LINUX-002, PLAT-LINUX-021
     #[test]
     fn send_notification_without_subtitle_uses_message_as_body() {
         let platform = LinuxPlatform::new_recording();
@@ -86,6 +88,7 @@ mod linux_notification_content_tests {
     // cla-y7qa: App name is always "botsignal"
     // -----------------------------------------------------------------------
 
+    // @spec PLAT-LINUX-001
     #[test]
     fn send_notification_sets_app_name_to_botsignal() {
         let platform = LinuxPlatform::new_recording();
@@ -114,6 +117,7 @@ mod linux_notification_content_tests {
     // cla-y7qa: title always maps to summary regardless of subtitle presence
     // -----------------------------------------------------------------------
 
+    // @spec PLAT-LINUX-001
     #[test]
     fn send_notification_title_always_maps_to_summary() {
         let platform = LinuxPlatform::new_recording();

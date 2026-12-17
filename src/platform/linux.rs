@@ -32,6 +32,7 @@ struct ActionEvent {
 // ---------------------------------------------------------------------------
 
 /// Map a terminal app name to its X11 WM_CLASS string.
+// @spec PLAT-LINUX-013
 pub fn wm_class_for(app_name: &str) -> &str {
     match app_name {
         "Ghostty" => "ghostty",
@@ -150,6 +151,7 @@ impl LinuxPlatform {
 
     /// Test constructor for notification content tests. Uses a recording sink
     /// instead of D-Bus so tests can inspect what was sent without a display.
+    // @spec PLAT-LINUX-021
     pub fn new_recording() -> Self {
         let log = Arc::new(Mutex::new(Vec::new()));
         let wrapped = RecordingCommandRunner {
@@ -199,6 +201,7 @@ impl LinuxPlatform {
 
     /// Activate a terminal window via xdotool using its WM_CLASS.
     /// Returns the window ID that was activated, or an error.
+    // @spec PLAT-LINUX-011, PLAT-LINUX-012
     fn activate_window(&self, app_name: &str) -> Result<String, std::io::Error> {
         let wm_class = wm_class_for(app_name);
         let output = self
@@ -230,6 +233,7 @@ impl LinuxPlatform {
 
     /// Check whether the terminal app is the currently active window.
     /// Uses `xdotool getactivewindow` then `xdotool getwindowclassname <id>`.
+    // @spec PLAT-LINUX-014
     fn is_terminal_frontmost(&self, terminal_app: &str) -> bool {
         let expected_class = wm_class_for(terminal_app);
 
@@ -272,6 +276,7 @@ impl LinuxPlatform {
     }
 
     /// Count the number of windows for a terminal app via `xdotool search --class`.
+    // @spec PLAT-LINUX-015
     fn window_count(&self, terminal_app: &str) -> usize {
         let wm_class = wm_class_for(terminal_app);
         let output = match self
@@ -291,6 +296,7 @@ impl LinuxPlatform {
     }
 
     /// Send a real notification via notify-rust. Only called when in Real mode.
+    // @spec PLAT-LINUX-001, PLAT-LINUX-002, PLAT-LINUX-003, PLAT-LINUX-004, PLAT-LINUX-005, PLAT-LINUX-006, PLAT-LINUX-007
     fn send_real_notification(
         &self,
         title: &str,
@@ -388,6 +394,7 @@ impl LinuxPlatform {
 }
 
 impl Platform for LinuxPlatform {
+    // @spec PLAT-LINUX-020, PLAT-LINUX-022
     fn check_prerequisites(&self) {
         match self.command_runner.run("which", &["xdotool"]) {
             Ok(_) => {
@@ -405,6 +412,7 @@ impl Platform for LinuxPlatform {
         }
     }
 
+    // @spec NOTIF-012, NOTIF-013
     fn send_notification(
         &self,
         title: &str,
@@ -450,6 +458,7 @@ impl Platform for LinuxPlatform {
         }
     }
 
+    // @spec PLAT-LINUX-008, PLAT-LINUX-009, NOTIF-021
     fn run_poll_loop(&self) {
         match &self.mode {
             NotificationMode::Recording { .. } => {
@@ -511,11 +520,13 @@ impl Platform for LinuxPlatform {
         }
     }
 
+    // @spec PLAT-LINUX-016
     fn navigate_to_pane(&self, app_name: &str, pane_id: &str) -> Result<(), std::io::Error> {
         self.activate_window(app_name)?;
         focus_tmux_pane(pane_id, &*self.command_runner)
     }
 
+    // @spec PLAT-LINUX-018, PLAT-LINUX-019, NOTIF-015, NOTIF-016, NOTIF-017
     fn should_suppress_notification(
         &self,
         tmux_pane: Option<&str>,

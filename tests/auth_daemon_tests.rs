@@ -38,6 +38,7 @@ fn state_with_session() -> AppState {
 // Test daemon can bind to configurable address
 // ---------------------------------------------------------------------------
 
+// @spec AUTH-013
 #[tokio::test]
 async fn authenticated_router_binds_to_configurable_address() {
     let api_key = "test-api-key-abc123";
@@ -68,6 +69,7 @@ async fn authenticated_router_binds_to_configurable_address() {
 // Test existing endpoints work with auth by providing valid bearer token
 // ---------------------------------------------------------------------------
 
+// @spec AUTH-012, AUTH-013
 #[tokio::test]
 async fn get_status_with_valid_bearer_token_succeeds() {
     let api_key = "test-api-key-for-status";
@@ -99,6 +101,7 @@ async fn get_status_with_valid_bearer_token_succeeds() {
     assert_eq!(claudes.len(), 1, "should have one session");
 }
 
+// @spec AUTH-012, AUTH-013
 #[tokio::test]
 async fn post_session_add_with_valid_bearer_token_succeeds() {
     let api_key = "test-api-key-for-session-add";

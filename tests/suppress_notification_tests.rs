@@ -10,6 +10,7 @@ use botsignal::platform::Platform;
 // NoopPlatform never suppresses
 // ---------------------------------------------------------------------------
 
+// @spec PLAT-005
 #[test]
 fn noop_platform_never_suppresses() {
     let platform = botsignal::platform::NoopPlatform;
@@ -17,6 +18,7 @@ fn noop_platform_never_suppresses() {
     assert!(!result, "NoopPlatform::should_suppress_notification should always return false");
 }
 
+// @spec PLAT-005
 #[test]
 fn noop_platform_never_suppresses_without_pane() {
     let platform = botsignal::platform::NoopPlatform;

@@ -5,6 +5,7 @@ use std::fs;
 // infer_session_state returns "idle" for assistant with stop_reason "end_turn"
 // ---------------------------------------------------------------------------
 
+// @spec SESS-012
 #[test]
 fn infer_session_state_returns_idle_for_assistant_end_turn() {
     let tmp = std::env::temp_dir().join(format!(
@@ -40,6 +41,7 @@ fn infer_session_state_returns_idle_for_assistant_end_turn() {
 // infer_session_state returns "active" for user message
 // ---------------------------------------------------------------------------
 
+// @spec SESS-013
 #[test]
 fn infer_session_state_returns_active_for_user_message() {
     let tmp = std::env::temp_dir().join(format!(
@@ -75,6 +77,7 @@ fn infer_session_state_returns_active_for_user_message() {
 // infer_session_state returns "active" for assistant without end_turn
 // ---------------------------------------------------------------------------
 
+// @spec SESS-015, SESS-013
 #[test]
 fn infer_session_state_returns_active_for_assistant_without_end_turn() {
     let tmp = std::env::temp_dir().join(format!(
@@ -111,6 +114,7 @@ fn infer_session_state_returns_active_for_assistant_without_end_turn() {
 // (not AskUserQuestion)
 // ---------------------------------------------------------------------------
 
+// @spec SESS-014
 #[test]
 fn infer_session_state_returns_waiting_for_permission_for_pending_tool_use() {
     let tmp = std::env::temp_dir().join(format!(
@@ -146,6 +150,7 @@ fn infer_session_state_returns_waiting_for_permission_for_pending_tool_use() {
 // infer_session_state returns "waiting_for_user" for AskUserQuestion tool use
 // ---------------------------------------------------------------------------
 
+// @spec SESS-014
 #[test]
 fn infer_session_state_returns_waiting_for_user_for_ask_user_question() {
     let tmp = std::env::temp_dir().join(format!(
@@ -182,6 +187,7 @@ fn infer_session_state_returns_waiting_for_user_for_ask_user_question() {
 // (e.g. API errors, interrupts that produce synthetic messages)
 // ---------------------------------------------------------------------------
 
+// @spec SESS-012
 #[test]
 fn infer_session_state_returns_idle_for_assistant_stop_sequence() {
     let tmp = std::env::temp_dir().join(format!(
@@ -218,6 +224,7 @@ fn infer_session_state_returns_idle_for_assistant_stop_sequence() {
 // and finds the real end_turn behind them
 // ---------------------------------------------------------------------------
 
+// @spec SESS-015, SESS-012
 #[test]
 fn infer_session_state_skips_assistant_with_no_stop_reason() {
     let tmp = std::env::temp_dir().join(format!(
@@ -256,6 +263,7 @@ fn infer_session_state_skips_assistant_with_no_stop_reason() {
 // infer_session_state returns "active" for empty file
 // ---------------------------------------------------------------------------
 
+// @spec SESS-017
 #[test]
 fn infer_session_state_returns_active_for_empty_file() {
     let tmp = std::env::temp_dir().join(format!(
@@ -282,6 +290,7 @@ fn infer_session_state_returns_active_for_empty_file() {
 // infer_session_state returns "active" for missing/nonexistent file
 // ---------------------------------------------------------------------------
 
+// @spec SESS-017
 #[test]
 fn infer_session_state_returns_active_for_missing_file() {
     let result = infer_session_state("/nonexistent/path/session.jsonl");
@@ -296,6 +305,7 @@ fn infer_session_state_returns_active_for_missing_file() {
 // infer_session_state returns "active" for all malformed JSON lines
 // ---------------------------------------------------------------------------
 
+// @spec SESS-017
 #[test]
 fn infer_session_state_returns_active_for_all_malformed_lines() {
     let tmp = std::env::temp_dir().join(format!(
@@ -324,6 +334,7 @@ fn infer_session_state_returns_active_for_all_malformed_lines() {
 // (1000+ lines, last is assistant end_turn, returns idle)
 // ---------------------------------------------------------------------------
 
+// @spec TRANS-012
 #[test]
 fn infer_session_state_handles_large_file_efficiently() {
     let tmp = std::env::temp_dir().join(format!(
@@ -366,6 +377,7 @@ fn infer_session_state_handles_large_file_efficiently() {
 // infer_session_state skips meta user entries (isMeta: true)
 // ---------------------------------------------------------------------------
 
+// @spec SESS-016
 #[test]
 fn infer_session_state_skips_meta_entries() {
     let tmp = std::env::temp_dir().join(format!(
@@ -402,6 +414,7 @@ fn infer_session_state_skips_meta_entries() {
 // infer_session_state returns idle when /exit command entries follow idle assistant
 // ---------------------------------------------------------------------------
 
+// @spec SESS-016, SESS-015
 #[test]
 fn infer_session_state_returns_idle_when_exit_command_follows_idle_assistant() {
     let tmp = std::env::temp_dir().join(format!(
@@ -439,7 +452,7 @@ fn infer_session_state_returns_idle_when_exit_command_follows_idle_assistant() {
 
 // ---------------------------------------------------------------------------
 // infer_session_state returns "idle" for user entry with array-format interrupt content
-// @spec SESSSTATE-004
+// @spec SESS-004
 // ---------------------------------------------------------------------------
 
 #[test]
@@ -476,7 +489,7 @@ fn infer_session_state_returns_idle_for_array_format_interrupt_entry() {
 
 // ---------------------------------------------------------------------------
 // infer_session_state returns "idle" for user entry with string-format interrupt content
-// @spec SESSSTATE-004
+// @spec SESS-004
 // ---------------------------------------------------------------------------
 
 #[test]
@@ -514,7 +527,7 @@ fn infer_session_state_returns_idle_for_string_format_interrupt_entry() {
 // ---------------------------------------------------------------------------
 // infer_session_state returns "idle" when interrupt entry is followed by
 // non-meaningful entries like file-history-snapshot
-// @spec SESSSTATE-004
+// @spec SESS-004, SESS-015
 // ---------------------------------------------------------------------------
 
 #[test]

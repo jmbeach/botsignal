@@ -57,6 +57,7 @@ fn create_transcript_file(num_lines: usize) -> (NamedTempFile, String) {
 // WHEN a WebSocket connection is established with pre-populated sessions
 // THEN each session in the snapshot SHALL have a last_lines field
 // ---------------------------------------------------------------------------
+// @spec WS-015,WS-016,TRANS-002
 #[tokio::test]
 async fn ws_snapshot_includes_last_lines() {
     // Create a transcript file with 4 lines (fewer than 5)
@@ -138,6 +139,7 @@ async fn ws_snapshot_includes_last_lines() {
 // WHEN a session is added via POST /session-add with a transcript file
 // THEN the session_added event SHALL include last_lines
 // ---------------------------------------------------------------------------
+// @spec WS-018,WS-022,TRANS-001
 #[tokio::test]
 async fn ws_session_added_event_includes_last_lines() {
     // Create a transcript file with 6 lines (more than 5, so only last 5 returned)

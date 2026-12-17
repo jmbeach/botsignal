@@ -90,6 +90,7 @@ mod linux_suppression_tests {
     //   3. xdotool getwindowclassname 7777 → "ghostty\n"  (matches Ghostty's WM_CLASS)
     // -----------------------------------------------------------------------
 
+    // @spec PLAT-LINUX-018
     #[test]
     fn should_suppress_returns_true_when_pane_focused_and_terminal_is_frontmost() {
         let runner = ScriptedCommandRunner::new(vec![
@@ -116,6 +117,7 @@ mod linux_suppression_tests {
     //   3. xdotool getwindowclassname 8888 → "Navigator\n"  (Firefox, not Ghostty)
     // -----------------------------------------------------------------------
 
+    // @spec PLAT-LINUX-018
     #[test]
     fn should_suppress_returns_false_when_pane_focused_but_terminal_is_not_frontmost() {
         let runner = ScriptedCommandRunner::new(vec![
@@ -141,6 +143,7 @@ mod linux_suppression_tests {
     // (No xdotool calls needed: early return once pane focus check fails.)
     // -----------------------------------------------------------------------
 
+    // @spec PLAT-LINUX-018
     #[test]
     fn should_suppress_returns_false_when_tmux_pane_is_not_focused() {
         let runner = ScriptedCommandRunner::new(vec![
@@ -165,6 +168,7 @@ mod linux_suppression_tests {
     //   3. xdotool search --class ghostty → "1111\n"       (only 1 window)
     // -----------------------------------------------------------------------
 
+    // @spec PLAT-LINUX-019
     #[test]
     fn should_suppress_returns_true_when_no_tmux_pane_and_terminal_frontmost_with_single_window() {
         let runner = ScriptedCommandRunner::new(vec![
@@ -194,6 +198,7 @@ mod linux_suppression_tests {
     //   3. xdotool search --class ghostty → "2222\n3333\n4444\n"  (3 windows)
     // -----------------------------------------------------------------------
 
+    // @spec PLAT-LINUX-019
     #[test]
     fn should_suppress_returns_false_when_no_tmux_pane_and_terminal_frontmost_with_multiple_windows(
     ) {
