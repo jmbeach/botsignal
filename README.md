@@ -8,14 +8,9 @@ A CLI daemon that monitors and aggregates Claude Code sessions running on your m
 
 ## Requirements
 
-- **macOS:** No additional dependencies. Uses macOS Notification Center and accessibility APIs.
-- **Linux:** Requires `xdotool` for terminal focusing and click-to-focus support.
-  ```sh
-  sudo apt install xdotool   # Debian/Ubuntu
-  sudo pacman -S xdotool     # Arch
-  sudo dnf install xdotool   # Fedora
-  ```
-  Note: xdotool requires an X11 session. Wayland is not currently supported.
+macOS is the only supported platform. There are no additional dependencies; botsignal uses macOS Notification Center and the accessibility APIs.
+
+On other operating systems the daemon still tracks sessions and serves the API, but desktop notifications and click-to-focus are unavailable, and it says so at startup.
 
 ## Installation
 

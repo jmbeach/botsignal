@@ -27,9 +27,6 @@ objc2-app-kit = { version = "0.2", features = ["NSWorkspace", "NSRunningApplicat
 accessibility-sys = "0.2"
 core-foundation = "0.10"
 
-[target.'cfg(target_os = "linux")'.dependencies]
-notify-rust = "4"
-
 [dev-dependencies]
 reqwest = { version = "0.12", features = ["json"] }
 tokio-test = "0.4"

@@ -4,8 +4,6 @@
 //   - alerter_rs, objc2, objc2-foundation, objc2-app-kit, accessibility-sys,
 //     core-foundation are moved under
 //     [target.'cfg(target_os = "macos")'.dependencies]
-//   - notify-rust is added under
-//     [target.'cfg(target_os = "linux")'.dependencies]
 //
 // The tests read and parse Cargo.toml directly so they fail at runtime rather
 // than at compile time (the compiler cannot gate this check).
@@ -154,17 +152,6 @@ fn macos_dep_names(cargo: &toml::Value) -> Vec<String> {
         .unwrap_or_default()
 }
 
-/// Navigate to target.'cfg(target_os = "linux")'.dependencies and return the
-/// dependency names found there, or an empty vec if the table doesn't exist.
-fn linux_dep_names(cargo: &toml::Value) -> Vec<String> {
-    cargo
-        .get("target")
-        .and_then(|t| t.get(r#"cfg(target_os = "linux")"#))
-        .and_then(|t| t.get("dependencies"))
-        .map(dep_names_in_table)
-        .unwrap_or_default()
-}
-
 // ---------------------------------------------------------------------------
 // alerter_rs must appear under the macOS-conditional target table.
 // ---------------------------------------------------------------------------
@@ -270,40 +257,5 @@ fn core_foundation_is_in_macos_conditional_dependencies() {
         [target.'cfg(target_os = \"macos\")'.dependencies], \
         but it was not found there. Found: {:?}",
         names
-    );
-}
-
-// ---------------------------------------------------------------------------
-// notify-rust must appear under the Linux-conditional target table.
-// ---------------------------------------------------------------------------
-
-// @spec PLAT-008
-#[test]
-fn notify_rust_is_in_linux_conditional_dependencies() {
-    let cargo = load_cargo_toml();
-    let names = linux_dep_names(&cargo);
-    assert!(
-        names.contains(&"notify-rust".to_string()),
-        "notify-rust must be present in \
-        [target.'cfg(target_os = \"linux\")'.dependencies], \
-        but it was not found there. Found: {:?}",
-        names
-    );
-}
-
-// ---------------------------------------------------------------------------
-// notify-rust must NOT be in unconditional [dependencies].
-// ---------------------------------------------------------------------------
-
-// @spec PLAT-008
-#[test]
-fn notify_rust_is_not_in_unconditional_dependencies() {
-    let cargo = load_cargo_toml();
-    let deps = cargo.get("dependencies").cloned().unwrap_or(toml::Value::Table(Default::default()));
-    let names = dep_names_in_table(&deps);
-    assert!(
-        !names.contains(&"notify-rust".to_string()),
-        "notify-rust must NOT be in unconditional [dependencies] — it must be gated under \
-        [target.'cfg(target_os = \"linux\")'.dependencies]."
     );
 }

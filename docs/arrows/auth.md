@@ -31,7 +31,7 @@ API key lifecycle, the Bearer-token middleware guarding the REST routes, and the
 
 ## Architecture
 
-**Purpose:** Keep other local users and processes off the daemon's API without depending on network isolation alone — a plaintext key with enforced owner-only permissions, which is the simplest guard that works headless on both platforms.
+**Purpose:** Keep other local users and processes off the daemon's API without depending on network isolation alone — a plaintext key with enforced owner-only permissions, which is the simplest guard that works headless.
 
 **Key Components:**
 1. Key generation — 256 bits of cryptographically random material as 64 lowercase hex characters.

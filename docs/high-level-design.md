@@ -14,7 +14,7 @@ Three mechanisms feed the daemon, layered from most to least authoritative:
 2. **Transcript inference (safety net).** A state poller tails each session's transcript JSONL and infers state (active, idle, waiting, interrupted) so state stays correct even when a hook never fired or a session was already running before the daemon started.
 3. **Process/pane discovery (recovery).** On startup and via a reaper sweep, the daemon scans running Claude processes, tmux panes, and `~/.claude` session files to discover live sessions and remove dead ones. In-memory state is rebuilt from the machine's actual state, not persisted.
 
-Notifications are native per platform (Notification Center on macOS, `notify-rust`/`xdotool` on Linux); clicking one activates the terminal app and focuses the session's tmux pane.
+Notifications go through the macOS Notification Center; clicking one activates the terminal app and focuses the session's tmux pane.
 
 ## Target Users
 
@@ -33,12 +33,13 @@ Notifications are native per platform (Notification Center on macOS, `notify-rus
 - **Not a multi-machine or remote monitor.** The daemon serves the local machine over loopback; making it network-accessible is out of scope.
 - **Not a Claude Code controller.** The daemon observes and navigates to sessions; it does not send input to them or manage their lifecycle.
 - **Not a persistence layer.** Session history beyond what transcripts already hold is not stored; daemon restarts rebuild state from discovery.
-- **Not a Wayland desktop integration.** Linux support assumes X11 (`xdotool`).
+- **Not a cross-platform tool.** macOS is the only supported platform. Discovery, state inference, and the API are OS-neutral and run anywhere with tmux, but notifications and click-to-focus are macOS-only; on any other target the daemon runs as a read-only dashboard and says so at startup.
 
 ## Tenets
 
 - **Rebuild, don't persist.** When daemon state and machine reality can disagree, re-derive state from the machine (processes, panes, transcripts) rather than trusting stored state. A restart that rediscovers everything beats a database that can go stale.
 - **Hooks are the fast path, never the only path.** Any state a hook reports must also be inferable by polling; a user with unwired or partially wired hooks still gets correct (if slower) state.
+- **Degrade loudly, never silently.** When a capability is unavailable — unsupported platform, missing prerequisite, absent permission — say so in words at the moment it is discovered, rather than running on with the feature quietly inert. A user who gets no notifications should never have to guess why.
 - **Local-only by default, and enforce it.** Prefer designs that assume loopback (plaintext key on disk with 0600 enforcement, loopback-gated WebSocket) over designs that try to be safely remote.
 
 ## System Design
@@ -65,7 +66,7 @@ graph LR
     end
 
     subgraph Platform
-        N[macOS Notification Center /<br/>Linux notify + xdotool]
+        N[macOS Notification Center]
         TM[tmux focus]
     end
 
@@ -93,7 +94,7 @@ The design tree (`docs/intent/`) is flat: thirteen leaf segments under this HLD,
 | `discovery` (DISC) | process/session-file discovery, matching, dedup, terminal detection | `process_discovery.rs`, `tmux.rs` |
 | `reaper` (REAP) | liveness sweeps, grace period | `reaper.rs` |
 | `notifications` (NOTIF) | /notify contract, dedup policy, sound resolution, suppression policy | `routes.rs` |
-| `platform` (PLAT) | Platform trait, macOS/Linux/Noop implementations, click-to-focus, tmux utilities | `platform/`, `tmux.rs`, `icon.rs` |
+| `platform` (PLAT) | Platform trait, macOS and Noop implementations, click-to-focus, tmux utilities | `platform/`, `tmux.rs`, `icon.rs` |
 | `websocket` (WS) | broadcast events, /ws endpoint, snapshot, streaming, lag recovery | `routes.rs`, `models.rs` |
 
 Configuration lives in a `settings.toml` (port, terminal, sound, `api_key`) with per-setting precedence chains and a 0600 permission gate that blocks startup; the file's location is resolved at runtime (`BOTSIGNAL_CONFIG` > an existing `~/.config/botsignal/settings.toml` > the platform config dir) — see the settings segment for the exact rules.
@@ -105,9 +106,10 @@ Configuration lives in a `settings.toml` (port, terminal, sound, `api_key`) with
 | In-memory state, rebuilt by discovery on startup | SQLite or file persistence | Sessions are ephemeral OS processes; persisted rows outlive reality and lie. Discovery from tmux/processes/session-files makes restarts self-healing with no migration burden. |
 | Hooks call a thin CLI that POSTs to the daemon | Hooks curl the API directly; daemon watches hooks itself | The CLI centralizes stdin parsing, pane-ID capture, and API-key handling, so hook config stays one short command per event and payload-format changes live in one binary. |
 | Transcript polling infers state alongside hook-driven updates | Trust hooks exclusively | Hooks can be unwired, partially wired, or missed (pre-existing sessions); the poller converges state from the transcript ground truth. |
-| Bearer key in `settings.toml`, 0600 enforced, generated by `keygen` | No auth (loopback-only trust); OS keychain | Loopback alone doesn't protect against other local users/processes; a plaintext key with enforced owner-only perms is the simplest guard that works headless on both platforms. |
+| Bearer key in `settings.toml`, 0600 enforced, generated by `keygen` | No auth (loopback-only trust); OS keychain | Loopback alone doesn't protect against other local users/processes; a plaintext key with enforced owner-only perms is the simplest guard that works headless. |
 | WebSocket only on loopback binds, token as query param | Allow any bind; header auth | Browser WS clients cannot set headers, so the token rides the URL; restricting to loopback keeps that token off the network. |
-| Per-platform native notification backends behind one `platform` interface | Cross-platform notification crate only | Click-to-focus (activate terminal, focus pane) needs platform APIs (AppKit/accessibility on macOS, xdotool on X11) beyond what portable crates offer. |
+| A native notification backend behind one `platform` interface | Calling a cross-platform notification crate directly | Click-to-focus (activate terminal, focus pane) needs AppKit and the Accessibility API, beyond what portable crates offer; the trait also keeps a side-effect-free `NoopPlatform` available to integration tests and to unsupported targets. |
+| macOS is the only supported platform; other targets get the API and a startup warning | Ship a second native backend; refuse to build off macOS | See [`docs/intent/platform/decisions/macos-only-platform-support.md`](intent/platform/decisions/macos-only-platform-support.md). A notification backend nobody can exercise against a real desktop is asserted, not verified; refusing to build would take the OS-neutral majority of the system down with it. |
 
 ## Success Metrics
 

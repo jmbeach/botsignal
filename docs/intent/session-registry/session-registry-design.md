@@ -110,7 +110,7 @@ Mixing wall-clock and file-mtime into one field is intentional and load-bearing:
 - **websocket** owns event types, payload encoding, and delivery guarantees (`WS-*`); `SessionAdded`, `SessionRemoved`, and the `StateChanged` that pinning reuses are emitted from here.
 - **cli** owns hook payload parsing and the client-side `terminal_app` resolution that produces the `"tmux"` sentinel (`CLI-*`); this segment stores what it sends.
 - **auth** owns the Bearer requirement in front of all five endpoints (`AUTH-*`).
-- **platform** owns the navigate-to-pane mechanics behind `POST /navigate` (`PLAT-MAC-016`, `PLAT-LINUX-016`); this segment owns the route's contract (`REG-029`–`REG-031`).
+- **platform** owns the navigate-to-pane mechanics behind `POST /navigate` (`PLAT-MAC-016`); this segment owns the route's contract (`REG-029`–`REG-031`).
 - **activity-window** owns the endpoint that consumes `prev_state_change_message_uuid` (`MSGS-*`).
 
 ## Decisions & Alternatives

@@ -47,7 +47,7 @@ The daemon must already be running when a hook fires — a hook subcommand that 
 
 The fallthrough arm is a plain `serde_json::from_value::<NotifyRequest>` — the `Notification` hook payload already carries `session_id`, `title`, `message`, and `notification_type`, so no reshaping is needed and unknown `notification_type` values pass through untouched for the daemon to interpret.
 
-The two truncation limits are different on purpose: 80 characters is a notification *title* budget (both platforms elide beyond roughly that), 200 is a body budget. `truncate_message` counts characters rather than bytes so a multibyte question is never cut mid-codepoint, and replaces the tail with `...` so the result never exceeds the limit.
+The two truncation limits are different on purpose: 80 characters is a notification *title* budget (Notification Center elides beyond roughly that), 200 is a body budget. `truncate_message` counts characters rather than bytes so a multibyte question is never cut mid-codepoint, and replaces the tail with `...` so the result never exceeds the limit.
 
 Only after `build_notify_request` returns does the CLI attach the pane: `req.tmux_pane = tmux_pane`. The pane is a property of where the hook ran, not of the payload, so it is never read out of stdin.
 
