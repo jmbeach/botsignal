@@ -133,8 +133,8 @@ pub fn detect_terminal_app() -> Option<String> {
 
 /// Check whether a sysinfo Process represents a Claude CLI instance.
 /// Checks the executable filename first (positive match only), then falls back
-/// to the kernel process name. The fallback is necessary on Linux where Claude
-/// is a versioned binary (e.g. `.../versions/2.1.92`), so exe filename != "claude"
+/// to the kernel process name. The fallback is necessary because native installs
+/// run a versioned binary (e.g. `.../versions/2.1.92`), so exe filename != "claude"
 /// but the kernel process name is still "claude".
 fn is_claude_process(p: &sysinfo::Process) -> bool {
     if let Some(file_name) = p.exe().and_then(|ep| ep.file_name().map(|f| f.to_os_string())) {

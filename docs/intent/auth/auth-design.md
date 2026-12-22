@@ -58,7 +58,7 @@ Because the fallback is `ensure_api_key` and not a read-only lookup, any hook su
 
 | Decision | Chosen | Alternatives Considered | Rationale |
 |----------|--------|------------------------|-----------|
-| Auth mechanism | One shared Bearer token per machine | No auth (trust loopback); OS keychain; per-client credentials | Loopback does not isolate local users or processes. A plaintext key with enforced owner-only permissions is the simplest guard that works headless on both platforms and needs no keychain prompts. |
+| Auth mechanism | One shared Bearer token per machine | No auth (trust loopback); OS keychain; per-client credentials | Loopback does not isolate local users or processes. A plaintext key with enforced owner-only permissions is the simplest guard that works headless and needs no keychain prompts. |
 | Key material | 256 bits from `thread_rng`, 64 lowercase hex | Shorter key; UUID; passphrase | [inferred] Hex is copy-pasteable into `curl` and shell config with no escaping; 256 bits removes any question of guessability for a secret that never rotates on its own. |
 | Key storage | `api_key` field in the same `settings.toml` as everything else | Separate key file; environment-only | [inferred] One config file to find, back up, and `chmod`; a second file would double the permission surface. |
 | Plaintext on disk, guarded by 0600 | Refuse to start when group/other-readable | Encrypt at rest; warn and continue | The threat model is other local accounts. Encryption needs a key of its own; a warning that can be ignored is not enforcement, so the check is fatal. |

@@ -32,7 +32,7 @@ The steps run in this fixed order. The ordering is load-bearing in places and in
 
 Step 2 is the "rebuild, don't persist" tenet in practice: the daemon starts with the machine's real sessions already in the map, so `GET /status` is correct on the first request rather than after the first reaper sweep. The merge uses `or_insert` rather than a plain insert, which is defensive rather than necessary — the map is empty at this point.
 
-Step 3 runs while the state mutex is held, purely because the platform lives inside `State`. Prerequisite checks shell out (`which xdotool` on Linux), so a slow or hanging check stalls a lock nothing else is contending for yet. It is a lock held across a subprocess call, and the only reason it is harmless today is that no request can arrive before step 9.
+Step 3 runs while the state mutex is held, purely because the platform lives inside `State`. The check calls into the OS (the Accessibility trust query on macOS), so a slow or hanging check stalls a lock nothing else is contending for yet. It is a lock held across an OS call, and the only reason it is harmless today is that no request can arrive before step 9.
 
 Steps 4 and 5 are only the spawn responsibility: the reaper's sweep cadence and grace policy belong to the reaper segment, the poller's cycle to session-state. What matters here is that both are started before the listener binds, and that neither is joined or held — they are detached tasks with no shutdown handle. Both sleep before their first iteration (the poller before its first poll, the reaper before its first sweep), so there is a short window after startup in which only discovery-seeded state exists.
 
@@ -74,7 +74,7 @@ Only SIGINT is handled. SIGTERM kills the process outright, so `systemd stop`, `
 | Seed state by discovery before serving | Discovery runs at startup, results merged into an empty map | Start empty and let the reaper/poller fill in; persist the previous run's map | Rebuild-don't-persist: `/status` should be correct on the first request after a restart, and a persisted map would outlive the processes it describes. |
 | Startup failure handling | `exit(1)` with a stderr message for permission and bind failures | Retry the bind; fall back to another port | [inferred] A daemon on an unexpected port is worse than no daemon — clients would silently fail to reach it. Failing loudly keeps the address contract. |
 | Background loops are detached | `tokio::spawn`, no handles retained | Keep `JoinHandle`s and abort on shutdown | [inferred] Both loops only touch in-memory state; process exit is a complete teardown, so join handles would add lifecycle code with no observable benefit. |
-| Prerequisite check never blocks startup | Warn and continue | Exit when `xdotool` is missing | Missing prerequisites degrade one feature (click-to-focus on Linux); the rest of the daemon is still useful, so a hard failure would be disproportionate. |
+| Prerequisite check never blocks startup | Warn and continue | Exit when Accessibility permission is not granted or the platform is unsupported | Missing prerequisites degrade only notifications and click-to-focus; the rest of the daemon is still useful, so a hard failure would be disproportionate. |
 | API key auto-generated at startup | `ensure_api_key` generates and persists when absent, printing the key to stderr | Require `botsignal keygen` before first start | [inferred] First-run friction: `botsignal start` should work on a fresh machine, and the key is only useful to someone who can already read the config file. |
 
 ## Open Questions & Future Decisions
@@ -87,7 +87,7 @@ Only SIGINT is handled. SIGTERM kills the process outright, so `systemd stop`, `
 
 - `axum::serve(...).await.unwrap()` panics on a serve error, inconsistent with the deliberate `exit(1)` used for every other startup failure. A panic here prints a backtrace instead of a message.
 - The daemon builds its router with `build_authenticated_router`, which hardcodes `127.0.0.1` as the advertised bind address, so the `/ws` loopback gate does not reflect a configured non-loopback bind.
-- `check_prerequisites()` is called while holding the state mutex, so a subprocess call runs inside the critical section.
+- `check_prerequisites()` is called while holding the state mutex, so an OS call runs inside the critical section.
 - Startup order does a full process scan and spawns two background loops before validating config permissions, so a misconfigured install pays that cost before exiting.
 - No test drives the real startup sequence beyond "the binary eventually answers `/status`" (`tests/cli_tests.rs`). `tests/daemon_tests.rs` covers the *scenarios* by re-implementing them against bare tokio and `build_router`: the port-in-use test asserts that `TcpListener::bind` fails, not that the daemon exits 1, and the graceful-shutdown test triggers a `Notify` rather than a signal, so `shutdown_signal()` itself is unexercised. Seeding, prerequisite checking, the permission gate, and the key-generation notice have no coverage at all.
 - The generated API key is printed to stderr, which lands in log files and journald for anyone running the daemon under a service manager.

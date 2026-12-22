@@ -25,14 +25,14 @@ fn platform_trait_is_object_safe_and_noop_platform_can_be_used_as_dyn_platform()
 }
 
 // ---------------------------------------------------------------------------
-// check_prerequisites: NoopPlatform must implement it as a no-op (no panic).
+// check_prerequisites: must not panic. Silent on macOS; elsewhere it warns
+// (see unsupported_platform_warning_tests.rs).
 // ---------------------------------------------------------------------------
 
 // @spec PLAT-005
 #[test]
 fn noop_platform_check_prerequisites_does_not_panic() {
     let platform = NoopPlatform;
-    // Must not panic. The no-op implementation simply returns.
     platform.check_prerequisites();
 }
 

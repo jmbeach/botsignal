@@ -50,7 +50,7 @@ pub struct Settings {
     /// The bind address for the daemon.
     #[serde(default)]
     pub bind: Option<String>,
-    /// Optional notification sound name or path
+    /// Optional notification sound name, or "none" for silence
     #[serde(default)]
     pub sound: Option<String>,
     /// Per-notification-type sound overrides

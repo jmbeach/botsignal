@@ -113,7 +113,7 @@ The same function enriches sessions registered through `/session-add`, so branch
 | Decision | Chosen | Alternatives Considered | Rationale |
 |----------|--------|------------------------|-----------|
 | Startup detection mechanism | OS process inspection, sole path | tmux `pane_current_command` string matching | The Claude CLI reports its version string as the pane command, so name matching silently missed live sessions. Process inspection also finds sessions outside tmux at all. |
-| Claude-process test | exe filename `claude`, then kernel process name `claude` | exe filename only; command-line matching | Linux installs run a versioned binary (`.../versions/2.1.92`), so the exe filename is not `claude` while the kernel name still is. The exe check stays first because it is the more specific signal. |
+| Claude-process test | exe filename `claude`, then kernel process name `claude` | exe filename only; command-line matching | Native installs run a versioned binary (`.../versions/2.1.92`), so the exe filename is not `claude` while the kernel name still is. The exe check stays first because it is the more specific signal. |
 | Child-process handling | Drop any Claude process whose parent is also a Claude process | Keep all; dedup them later | The runtime self-spawns a child; parent and child share a cwd and would compete for the same transcript, producing a phantom second session. |
 | Transcript↔process matching | Real project path from `sessions-index.json`, encoded directory name as fallback | Encoded name only | [inferred] The index carries the unambiguous absolute path; the encoding is lossy and only worth using when the index is unavailable. |
 | Subdirectory matching | cwd may be a proper subdirectory of the project path | Exact cwd equality only | A session started in a subdirectory of the project still writes to the project's transcript directory; requiring the remainder to begin with `/` keeps sibling directories with a shared name prefix from matching. |
@@ -130,7 +130,7 @@ The same function enriches sessions registered through `/session-add`, so branch
 ## Open Questions & Future Decisions
 
 1. **Should a discovered session record its pid?** Discovery knows the pid but discards it; the reaper consequently tests liveness by cwd string equality and cannot distinguish two sessions in one directory. Carrying the pid through would fix that at the cost of a field that goes stale in a different way.
-2. **Should discovery detect the terminal of the discovered session rather than of the daemon?** Reading another process's environment is possible on both platforms but neither cheap nor uniform; today's answer is knowingly approximate.
+2. **Should discovery detect the terminal of the discovered session rather than of the daemon?** Reading another process's environment is possible but neither cheap nor uniform across operating systems; today's answer is knowingly approximate.
 3. **Should the pane lookup walk the ancestor chain?** Matching the pane shell pid against the process's *parent* pid alone fails for any wrapper between shell and Claude; walking up until a pid appears in the pane map would cover it, at the risk of attributing a nested session to an ancestor's pane.
 4. **Should a process that matched no transcript be surfaced at all?** Dropping it silently means a session the user can see in their terminal is absent from `/status` with no explanation anywhere.
 

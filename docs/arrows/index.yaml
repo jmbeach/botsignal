@@ -132,8 +132,8 @@ arrows:
       - notifications
     blockedBy: []
     detail: platform.md
-    next: "Fix tests/linux_notification_content_tests.rs, which does not compile on Linux (four calls pass six arguments to the seven-argument trait method), then implement PLAT-LINUX-017 (reject an app name that is empty or starts with '-' before invoking xdotool), PLAT-MAC-011, PLAT-LINUX-010 and PLAT-010."
-    drift: "tests/linux_notification_content_tests.rs fails to compile on Linux and is hidden on macOS by cfg(target_os = \"linux\"), so PLAT-LINUX-001 to PLAT-LINUX-003 are unverified in practice."
+    next: "Implement PLAT-MAC-011 — retain a pending notification entry when try_wait() errors, so a transient error does not lose the click."
+    drift: null
 
   websocket:
     status: MAPPED

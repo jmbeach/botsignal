@@ -28,9 +28,31 @@ impl NoopPlatform {
     }
 }
 
+/// The startup warning for an unsupported OS, or `None` on macOS.
+///
+/// Takes the OS name (as in `std::env::consts::OS`) rather than using `cfg` so
+/// both outcomes are testable on any host.
+// @spec PLAT-005, PLAT-010
+pub fn unsupported_platform_warning(target_os: &str) -> Option<String> {
+    if target_os == "macos" {
+        return None;
+    }
+    Some(format!(
+        "Warning: desktop notifications and click-to-focus are unavailable on this platform \
+         ({target_os}); macOS is the only supported platform. Session tracking and the API \
+         still work."
+    ))
+}
+
 // @spec PLAT-005
 impl Platform for NoopPlatform {
-    fn check_prerequisites(&self) {}
+    // @spec PLAT-010
+    fn check_prerequisites(&self) {
+        // stderr rather than `tracing`, so RUST_LOG cannot hide it.
+        if let Some(warning) = unsupported_platform_warning(std::env::consts::OS) {
+            eprintln!("{warning}");
+        }
+    }
 
     fn send_notification(
         &self,
@@ -61,15 +83,10 @@ impl Platform for NoopPlatform {
 
 #[cfg(target_os = "macos")]
 pub mod macos;
-#[cfg(target_os = "linux")]
-pub mod linux;
 
 // @spec PLAT-003
 #[cfg(target_os = "macos")]
 pub use macos::MacPlatform as DefaultPlatform;
 
-#[cfg(target_os = "linux")]
-pub use linux::LinuxPlatform as DefaultPlatform;
-
-#[cfg(not(any(target_os = "macos", target_os = "linux")))]
+#[cfg(not(target_os = "macos"))]
 pub type DefaultPlatform = NoopPlatform;

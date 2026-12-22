@@ -73,7 +73,7 @@ The consequence is that the same setting resolves differently depending on which
 
 - **auth** owns the `api_key` field's meaning, generation, rotation, and the 0600 permission gate. This segment owns only that `api_key` is a settings key and that `load_settings` will return it (or lose it, when the file is malformed).
 - **discovery** owns terminal auto-detection itself — the environment sniffing and process-tree walking that produce the value passed to `get_terminal_app`. This segment owns only where that value sits in the precedence chain.
-- **notifications** owns what a resolved sound value means and how it reaches the platform, including the `"none"` / `"default"` / name / path forms. This segment owns which of the configured values wins.
+- **notifications** owns what a resolved sound value means and how it reaches the platform, including the `"none"` and sound-name forms. This segment owns which of the configured values wins.
 - **daemon** owns applying the resolved bind address and port at startup, including bind failures and the loopback gate that keys off the bind address.
 - **cli** owns reading the daemon's address in client subcommands; it calls the same resolvers.
 
