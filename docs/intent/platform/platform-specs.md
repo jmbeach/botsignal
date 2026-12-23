@@ -33,7 +33,10 @@ prefix: PLAT
 - [x] **PLAT-MAC-008**: When `MacPlatform::run_poll_loop` handles a focus request, the system shall re-evaluate suppression using the PID snapshotted for that iteration and shall perform no terminal activation or pane focus when the result is to suppress.
 - [x] **PLAT-MAC-009**: When `MacPlatform::run_poll_loop` handles an unsuppressed focus request, the system shall activate the terminal application and then focus the notification's tmux pane.
 - [x] **PLAT-MAC-010**: While `MacPlatform::run_poll_loop` has pending notification handles outstanding, the system shall sleep 100 ms between iterations; otherwise it shall sleep 500 ms.
-- [ ] **PLAT-MAC-011**: If `try_wait()` on a pending macOS notification handle returns an error, then the system shall retain the pending entry rather than discarding it, so that a transient error does not lose the user's click.
+- [x] **PLAT-MAC-011**: If `try_wait()` on a pending macOS notification handle returns an error and that error is at most the ninth in a row for that handle, then the system shall retain the pending entry and poll it again on the next iteration of `MacPlatform::run_poll_loop`.
+- [x] **PLAT-MAC-025**: If `try_wait()` on a pending macOS notification handle returns an error and that error is the tenth in a row for that handle, then the system shall discard that pending entry without treating it as a focus request.
+- [x] **PLAT-MAC-026**: When `try_wait()` on a pending macOS notification handle returns without an error, the system shall reset that handle's count of consecutive `try_wait()` errors to zero.
+- [x] **PLAT-MAC-027**: When `try_wait()` errors on a pending macOS notification handle, the system shall report the error with its session ID on stderr for the first error of a consecutive run and for the error that causes the entry to be discarded, and shall not report the errors between them.
 
 ## macOS — terminal activation
 
