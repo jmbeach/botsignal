@@ -1,7 +1,7 @@
 use std::collections::VecDeque;
 use std::sync::{Arc, Mutex};
 
-use alerter_rs::NotificationHandle;
+use alerter_rs::{AlerterError, AlerterResponse, NotificationHandle};
 
 use crate::platform::Platform;
 use crate::tmux::{CommandRunner, focus_tmux_pane, is_pane_focused, validate_app_name};
@@ -12,6 +12,8 @@ struct InternalPendingNotification {
     pane_id: Option<String>,
     terminal_app: String,
     handle: Option<NotificationHandle>,
+    /// `try_wait()` errors in a row; reset by any successful poll.
+    consecutive_errors: u32,
 }
 
 /// Maximum number of pending notifications. Oldest entries are dropped when exceeded.
@@ -34,6 +36,63 @@ fn remove_pending_for_session(
     session_id: &str,
 ) {
     list.retain(|n| n.session_id != session_id);
+}
+
+/// Consecutive `try_wait()` errors on one entry at which the error counts as terminal.
+const MAX_POLL_ERRORS: u32 = 10;
+
+/// What the poll loop does with a pending entry after one `try_wait()`.
+#[derive(Debug, PartialEq)]
+enum PollOutcome {
+    /// No response yet; keep the entry.
+    Pending,
+    /// The notification finished; remove the entry, focusing only on a body click.
+    Completed { should_focus: bool },
+    /// Transient error; keep the entry. `report` is the line to log, if any.
+    Retry { report: Option<String> },
+    /// Terminal error; remove the entry without focusing.
+    Discard { report: String },
+}
+
+/// Decide what one `try_wait()` result means for its entry, updating the entry's
+/// count of consecutive errors.
+///
+/// `alerter_rs` reports every polling failure as the same error type, so persistence
+/// is what separates a transient error from a terminal one.
+// @spec PLAT-MAC-007, PLAT-MAC-011, PLAT-MAC-025, PLAT-MAC-026, PLAT-MAC-027
+fn evaluate_poll(
+    session_id: &str,
+    result: Result<Option<AlerterResponse>, AlerterError>,
+    consecutive_errors: &mut u32,
+) -> PollOutcome {
+    let error = match result {
+        Ok(response) => {
+            *consecutive_errors = 0;
+            return match response {
+                None => PollOutcome::Pending,
+                Some(response) => PollOutcome::Completed {
+                    should_focus: response.activation_type == "@CONTENTCLICKED",
+                },
+            };
+        }
+        Err(e) => e,
+    };
+
+    *consecutive_errors += 1;
+    if *consecutive_errors >= MAX_POLL_ERRORS {
+        return PollOutcome::Discard {
+            report: format!(
+                "[botsignal] Discarding notification for session {session_id} after {MAX_POLL_ERRORS} consecutive polling errors: {error}"
+            ),
+        };
+    }
+    PollOutcome::Retry {
+        report: (*consecutive_errors == 1).then(|| {
+            format!(
+                "[botsignal] Error polling notification handle for session {session_id}, retrying: {error}"
+            )
+        }),
+    }
 }
 
 pub struct MacPlatform {
@@ -117,6 +176,7 @@ impl Platform for MacPlatform {
                     pane_id: pane_id.map(|s| s.to_string()),
                     terminal_app: terminal_app.to_string(),
                     handle: Some(handle),
+                    consecutive_errors: 0,
                 });
                 eprintln!("[botsignal] Pending notifications: {}", list.len());
             }
@@ -156,14 +216,20 @@ impl Platform for MacPlatform {
 
                 for (i, entry) in list.iter_mut().enumerate() {
                     let is_done = if let Some(ref mut handle) = entry.handle {
-                        match handle.try_wait() {
-                            Ok(Some(response)) => {
-                                eprintln!(
-                                    "[botsignal] Notification response: activation_type={:?}",
-                                    response.activation_type
-                                );
-                                let should_focus =
-                                    response.activation_type == "@CONTENTCLICKED";
+                        let result = handle.try_wait();
+                        if let Ok(Some(response)) = &result {
+                            eprintln!(
+                                "[botsignal] Notification response: activation_type={:?}",
+                                response.activation_type
+                            );
+                        }
+                        match evaluate_poll(
+                            &entry.session_id,
+                            result,
+                            &mut entry.consecutive_errors,
+                        ) {
+                            PollOutcome::Pending => false,
+                            PollOutcome::Completed { should_focus } => {
                                 actions.push((
                                     entry.pane_id.clone(),
                                     entry.terminal_app.clone(),
@@ -171,12 +237,14 @@ impl Platform for MacPlatform {
                                 ));
                                 true
                             }
-                            Ok(None) => false,
-                            Err(e) => {
-                                eprintln!(
-                                    "[botsignal] Error polling notification handle: {}",
-                                    e
-                                );
+                            PollOutcome::Retry { report } => {
+                                if let Some(report) = report {
+                                    eprintln!("{report}");
+                                }
+                                false
+                            }
+                            PollOutcome::Discard { report } => {
+                                eprintln!("{report}");
                                 true
                             }
                         }
@@ -954,7 +1022,10 @@ fn click_window_titlebar(window_ref: accessibility_sys::AXUIElementRef) {
 
 #[cfg(test)]
 mod tests {
-    use super::should_suppress_notification_internal;
+    use super::{
+        MAX_POLL_ERRORS, PollOutcome, evaluate_poll, should_suppress_notification_internal,
+    };
+    use alerter_rs::{AlerterError, AlerterResponse};
     use crate::tmux::CommandRunner;
     use std::sync::Mutex;
 
@@ -1088,5 +1159,95 @@ mod tests {
         );
 
         assert!(!result, "should NOT suppress when terminal is not frontmost");
+    }
+
+    fn poll_error() -> Result<Option<AlerterResponse>, AlerterError> {
+        Err(AlerterError::Runtime("failed to check child status".to_string()))
+    }
+
+    fn poll_response(activation_type: &str) -> Result<Option<AlerterResponse>, AlerterError> {
+        Ok(Some(AlerterResponse::from_plain_text(activation_type)))
+    }
+
+    // @spec PLAT-MAC-011
+    #[test]
+    fn poll_errors_below_the_limit_retain_the_entry() {
+        assert_eq!(MAX_POLL_ERRORS, 10);
+        let mut errors = 0;
+        for n in 1..=9 {
+            let outcome = evaluate_poll("s1", poll_error(), &mut errors);
+            assert!(
+                matches!(outcome, PollOutcome::Retry { .. }),
+                "error {n} in a row should retain the entry, got {outcome:?}"
+            );
+        }
+    }
+
+    // @spec PLAT-MAC-011
+    #[test]
+    fn click_after_a_transient_poll_error_is_still_a_focus_request() {
+        let mut errors = 0;
+        let first = evaluate_poll("s1", poll_error(), &mut errors);
+        assert!(matches!(first, PollOutcome::Retry { .. }), "got {first:?}");
+        assert_eq!(
+            evaluate_poll("s1", poll_response("@CONTENTCLICKED"), &mut errors),
+            PollOutcome::Completed { should_focus: true }
+        );
+    }
+
+    // @spec PLAT-MAC-025
+    #[test]
+    fn tenth_consecutive_poll_error_discards_the_entry() {
+        let mut errors = 0;
+        let outcomes: Vec<_> = (0..10)
+            .map(|_| evaluate_poll("s1", poll_error(), &mut errors))
+            .collect();
+        let first_discard = outcomes
+            .iter()
+            .position(|o| matches!(o, PollOutcome::Discard { .. }));
+        assert_eq!(first_discard, Some(9), "only the tenth error is terminal");
+    }
+
+    // @spec PLAT-MAC-026
+    #[test]
+    fn a_poll_without_an_error_resets_the_consecutive_error_count() {
+        let mut errors = 0;
+        for _ in 0..9 {
+            evaluate_poll("s1", poll_error(), &mut errors);
+        }
+        assert_eq!(
+            evaluate_poll("s1", Ok(None), &mut errors),
+            PollOutcome::Pending
+        );
+        for n in 1..=9 {
+            let outcome = evaluate_poll("s1", poll_error(), &mut errors);
+            assert!(
+                matches!(outcome, PollOutcome::Retry { .. }),
+                "error {n} after a reset should retain the entry, got {outcome:?}"
+            );
+        }
+    }
+
+    // @spec PLAT-MAC-027
+    #[test]
+    fn only_the_first_and_the_terminal_poll_errors_are_reported() {
+        let mut errors = 0;
+        let reports: Vec<Option<String>> = (0..10)
+            .map(|_| match evaluate_poll("s1", poll_error(), &mut errors) {
+                PollOutcome::Retry { report } => report,
+                PollOutcome::Discard { report } => Some(report),
+                other => panic!("unexpected outcome {other:?}"),
+            })
+            .collect();
+
+        let reported: Vec<usize> = (0..10).filter(|&i| reports[i].is_some()).collect();
+        assert_eq!(reported, vec![0, 9]);
+        for report in reports.iter().flatten() {
+            assert!(report.contains("s1"), "names the session: {report}");
+            assert!(
+                report.contains("failed to check child status"),
+                "carries the error: {report}"
+            );
+        }
     }
 }

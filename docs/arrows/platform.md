@@ -4,7 +4,7 @@ OS-specific mechanics for desktop notifications, terminal activation, tmux pane 
 
 ## Status
 
-**MAPPED** - 2026-08-02. The LLD and 42 EARS specs cover `src/platform/mod.rs`, `src/platform/macos.rs`, `src/tmux.rs`, and `src/icon.rs`. One spec is an open gap. Spec-to-test verification has not been run.
+**MAPPED** - 2026-08-02. The LLD and 45 EARS specs cover `src/platform/mod.rs`, `src/platform/macos.rs`, `src/tmux.rs`, and `src/icon.rs`. No spec is an open gap. Spec-to-test verification has not been run.
 
 ## References
 
@@ -16,7 +16,7 @@ OS-specific mechanics for desktop notifications, terminal activation, tmux pane 
 - `docs/intent/platform/decisions/macos-only-platform-support.md`
 
 ### EARS
-- `docs/intent/platform/platform-specs.md` (42 specs)
+- `docs/intent/platform/platform-specs.md` (45 specs)
 
 ### Tests
 - `tests/cargo_gating_tests.rs` — target-gated dependency compilation
@@ -30,6 +30,7 @@ OS-specific mechanics for desktop notifications, terminal activation, tmux pane 
 - `tests/suppress_notification_tests.rs` — the pure suppression functions (macOS)
 - `tests/state_platform_tests.rs` — `Arc<dyn Platform>` on `State`
 - `tests/suppress_notify_integration_tests.rs` — suppression through the notify route
+- `src/platform/macos.rs` (unit tests) — suppression decision and poll-error handling
 - `tests/tmux_cleanup_tests.rs` — `focus_tmux_pane` and pane-id validation
 
 ### Code
@@ -54,27 +55,23 @@ OS-specific mechanics for desktop notifications, terminal activation, tmux pane 
 | Category | Spec IDs | Implemented | Deferred | Gaps |
 |----------|----------|-------------|----------|------|
 | Platform abstraction and selection | PLAT-001 to PLAT-010 | 10 | 0 | 0 |
-| macOS — notification dispatch, poll loop, activation, suppression, prerequisites | PLAT-MAC-001 to PLAT-MAC-024 | 23 | 0 | 1 |
+| macOS — notification dispatch, poll loop, activation, suppression, prerequisites | PLAT-MAC-001 to PLAT-MAC-027 | 27 | 0 | 0 |
 | tmux utilities | PLAT-TMUX-001 to PLAT-TMUX-008 | 8 | 0 | 0 |
 
-**Summary:** 41 of 42 specs implemented; 1 open gap.
+**Summary:** 45 of 45 specs implemented; no open gaps.
 
 ## Key Findings
 
-1. **macOS drops a click on a transient error** — `PLAT-MAC-011` is open: `try_wait()` returning `Err` is treated as "done," and the pending notification handle is discarded along with the user's click, with no retry.
-2. **The Accessibility-denied warning can be filtered out** — it goes through `tracing::warn!`, so a strict `RUST_LOG` hides it, unlike the unsupported-platform warning, which writes unconditionally to stderr.
-3. **A failed navigation looks like success** — `POST /navigate` responds `200` when `navigate_to_pane` errors (`REG-029`), and `NoopPlatform` returns `Ok(())` without navigating.
-4. **The poll loop thread is unstoppable** — `State::default()` spawns `run_poll_loop` detached with no shutdown handle; constructing `State` twice leaks a second loop, and the macOS loop has no exit condition.
-5. **No FFI is tested** — the five `MacPlatform` unit tests all target the pure suppression function; NSWorkspace and AX calls bypass `CommandRunner` and are not fakeable.
+1. **The Accessibility-denied warning can be filtered out** — it goes through `tracing::warn!`, so a strict `RUST_LOG` hides it, unlike the unsupported-platform warning, which writes unconditionally to stderr.
+2. **A failed navigation looks like success** — `POST /navigate` responds `200` when `navigate_to_pane` errors (`REG-029`), and `NoopPlatform` returns `Ok(())` without navigating.
+3. **The poll loop thread is unstoppable** — `State::default()` spawns `run_poll_loop` detached with no shutdown handle; constructing `State` twice leaks a second loop, and the macOS loop has no exit condition.
+4. **No FFI is tested** — the `MacPlatform` unit tests target only its pure functions (the suppression decision and poll-result evaluation), not `run_poll_loop` itself; NSWorkspace and AX calls bypass `CommandRunner` and are not fakeable.
 
 ## Work Required
 
-### Must Fix
-1. `PLAT-MAC-011` — retain the pending notification entry on a `try_wait()` error instead of discarding it, so a transient error does not lose the user's click.
-
 ### Should Fix
-2. Write the Accessibility-denied warning unconditionally to stderr, and name the channel in `PLAT-MAC-024`.
-3. Give the poll loop thread a shutdown handle instead of spawning it detached from `State::default()`.
+1. Write the Accessibility-denied warning unconditionally to stderr, and name the channel in `PLAT-MAC-024`.
+2. Give the poll loop thread a shutdown handle instead of spawning it detached from `State::default()`.
 
 ### Nice to Have
-4. Decide and document a stated fail-open-versus-fail-closed policy, since it currently varies by call (`has_window_on_current_space` fails toward suppressing; `ax_window_count` and `find_app_pid` fail toward notifying).
+3. Decide and document a stated fail-open-versus-fail-closed policy, since it currently varies by call (`has_window_on_current_space` fails toward suppressing; `ax_window_count` and `find_app_pid` fail toward notifying).

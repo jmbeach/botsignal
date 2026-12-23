@@ -132,7 +132,7 @@ arrows:
       - notifications
     blockedBy: []
     detail: platform.md
-    next: "Implement PLAT-MAC-011 — retain a pending notification entry when try_wait() errors, so a transient error does not lose the click."
+    next: "No open gap specs. Write the Accessibility-denied warning unconditionally to stderr and name the channel in PLAT-MAC-024, then verify specs against tests to reach AUDITED."
     drift: null
 
   websocket:

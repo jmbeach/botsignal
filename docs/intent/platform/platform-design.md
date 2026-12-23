@@ -36,9 +36,21 @@ Notifications go through the `alerter` binary wrapper (`alerter_rs`). Each send 
 `run_poll_loop` never returns. Each iteration:
 
 1. Snapshot `frontmost_pid()` **before** anything else. This ordering is load-bearing: clicking a notification deactivates the terminal, so a PID read after the click would always report "not frontmost".
-2. Under the pending lock, `try_wait()` each handle. `Ok(Some(resp))` means the notification is finished — the click counts as a focus request only when `activation_type == "@CONTENTCLICKED"`, so dismissals and action buttons do not steal focus. `Ok(None)` stays pending.
+2. Under the pending lock, `try_wait()` each handle. `Ok(Some(resp))` means the notification is finished — the click counts as a focus request only when `activation_type == "@CONTENTCLICKED"`, so dismissals and action buttons do not steal focus. `Ok(None)` stays pending. `Err` is handled as described under *Poll errors* below.
 3. With the lock released, for each focus request: resolve the terminal PID (skip if the app is not running), re-run the suppression decision using the snapshotted PID, and if not suppressed call `activate_terminal` then `focus_tmux_pane`.
 4. Sleep 100 ms when work is outstanding, 500 ms when idle.
+
+**Poll errors.** Each pending entry counts its consecutive `try_wait()` errors. An error is *transient* while that count is below `MAX_POLL_ERRORS = 10`: the entry stays queued and is polled again on the next iteration. It is *terminal* when the count reaches 10, about one second at the busy cadence: the entry is discarded without a focus request. Any `Ok` resets the count. The first error of a run and the terminal discard are each reported on stderr with the session ID and the error; the retries between them are silent.
+
+Persistence is the test because the error itself does not say which kind it is. `alerter_rs` reports every polling failure as `AlerterError::Runtime(String)`, covering three cases:
+
+| Failure | What a retry sees |
+|---|---|
+| The status check (`waitpid`) fails | A fresh check. If it succeeds, the click is still readable. If the child was reaped elsewhere, the same error forever. |
+| `alerter` exited non-zero | The same failure forever: the exit status is cached and the click was never reported. |
+| `alerter` exited zero but reading its stdout failed | `Ok(Some)` with an empty activation type, because the pipe was consumed by the first attempt. The entry completes as a non-click. |
+
+Only the first case can still yield a click, so retrying protects against a failed status check and nothing else. The bound is what keeps the other cases from holding a dead entry in the queue and the loop at its busy cadence.
 
 The suppression re-check at click time is a second, independent evaluation of the same rule the notification route already ran at send time — the window may have moved in between.
 
@@ -78,6 +90,7 @@ The suppression decision itself (`should_suppress_notification_internal`) is a p
 | Unsupported-platform warning channel | Unconditional `eprintln!` to stderr | A `tracing::warn!`; a one-shot message on first notify attempt | A level filter can discard a `tracing` line, leaving exactly the unexplained silence the warning exists to prevent. Startup is also the only moment guaranteed to happen, since a Noop build may never be asked to notify at all. |
 | Unsupported-platform warning scope | Emitted only off macOS, decided by a pure function of the OS name | Emitted by `NoopPlatform` on every target; wording that describes the build rather than the platform; `cfg`-gating the warning out of macOS builds | `NoopPlatform` also stands in for the real platform in macOS tests, where the claim would be false. Wording loose enough to be true in both cases would not tell a user on an unsupported OS what is wrong. Gating by `cfg` would leave the warning uncompiled and untested on the macOS hosts where development happens. |
 | macOS click detection | Poll `try_wait()` on retained handles | Blocking wait per notification | [inferred] `alerter` hands back a child process per notification; one loop reaping many handles avoids paying a blocked thread per outstanding notification. |
+| macOS terminal poll error | 10 consecutive `try_wait()` errors on one entry | Discard on the first error; retain until superseded or evicted; classify by matching the error message | Discarding at once loses a click that a later status check could still read. Retaining without a bound keeps an exited child's entry polling at 100 ms until another notification displaces it. The message text is the only thing that separates the cases, and it is not part of `alerter_rs`'s API, so a wording change would silently reclassify errors. |
 | macOS PID snapshot timing | Before `try_wait` | At the moment the click is handled | The click itself deactivates the terminal, so a later read reports "not frontmost" unconditionally and the title-bar-click gate would never fire. |
 | Title-bar click gating | Only when the terminal was already frontmost | Always click | [inferred] When the terminal was not frontmost, `open -a` performed a Space switch and the window is already forward; a synthetic click then risks landing on whatever is under the cursor. |
 | macOS pending queue bound | `MAX_PENDING = 100`, drop oldest | Unbounded; drop newest | [inferred] A notification nobody clicks holds a live child process; a bound caps the leak, and the newest notification is the one most likely to still be on screen. |
@@ -95,8 +108,7 @@ The suppression decision itself (`should_suppress_notification_internal`) is a p
 
 ## Technical Debt & Inconsistencies
 
-- macOS treats `Err` from `try_wait` as "done" and drops the notification, so a transient error loses the click with no retry.
-- `MacPlatform` has five unit tests, all of them against the pure suppression function. No FFI is tested: `MacPlatform` calls NSWorkspace and the AX API directly rather than through the injected `CommandRunner`, so those paths are not fakeable.
+- `MacPlatform`'s unit tests cover only its pure functions: the suppression decision and `evaluate_poll`, which decides what a `try_wait()` result means for its entry. `run_poll_loop` itself is untested. No FFI is tested: `MacPlatform` calls NSWorkspace and the AX API directly rather than through the injected `CommandRunner`, so those paths are not fakeable.
 - macOS swallows mutex poisoning at four sites with `eprintln!` + `into_inner()`, and mixes two logging systems: `eprintln!("[botsignal] …")` on the hot paths against `tracing` in the focus logic.
 - `InternalPendingNotification::handle` is `Option<NotificationHandle>` but is never `None`, leaving an unreachable branch.
 - Hardcoded FFI literals on macOS: `ON_SCREEN_ONLY = 1`, the CG event constants, and `FALLBACK_TITLE_BAR_CENTER_Y = 14.0`.
