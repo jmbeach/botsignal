@@ -4,7 +4,7 @@ The `Session` record and its wire format, plus the add / remove / status / pin e
 
 ## Status
 
-**MAPPED** - 2026-08-02. The LLD and 28 EARS specs were drafted from a line-by-line reading of `models.rs` and the registry handlers. No open gaps, but one deferred spec (REG-028) records a behaviour the LLD treats as a defect. Spec-to-test verification has not been run.
+**MAPPED** - 2026-08-02. The LLD and 35 EARS specs were drafted from a line-by-line reading of `models.rs` and the registry handlers. No open gaps, but one deferred spec (REG-028) records a behaviour the LLD treats as a defect. Spec-to-test verification has not been run.
 
 ## References
 
@@ -23,6 +23,8 @@ The `Session` record and its wire format, plus the add / remove / status / pin e
 - `tests/session_last_updated_tests.rs` — the `last_updated` rules
 - `tests/pin_tests.rs` — `POST /pin`
 - `tests/status_context_tests.rs`, `tests/status_last_lines_tests.rs` — the `GET /status` payload
+- `tests/session_pid_tests.rs` — the `pid` field and the strike clearing on registration and removal
+- `tests/common/mod.rs` — the shared `Session` and `SessionAddRequest` builders this segment owns
 
 ### Code
 - `src/models.rs` (`Session`, `State`, request/response types)
@@ -44,13 +46,14 @@ The `Session` record and its wire format, plus the add / remove / status / pin e
 | Category | Spec IDs | Implemented | Deferred | Gaps |
 |----------|----------|-------------|----------|------|
 | Session record & serialization | REG-001 to REG-004 | 4 | 0 | 0 |
-| Registration (`POST /session-add`) | REG-005 to REG-012, REG-028 | 8 | 1 | 0 |
-| Deregistration (`POST /session-remove`) | REG-013 to REG-015 | 3 | 0 | 0 |
+| Registration (`POST /session-add`) | REG-005 to REG-012, REG-028, REG-032, REG-033, REG-035 | 11 | 1 | 0 |
+| Deregistration (`POST /session-remove`) | REG-013 to REG-015, REG-034 | 4 | 0 | 0 |
 | Reading (`GET /status`) | REG-016 to REG-020 | 5 | 0 | 0 |
 | Pinning (`POST /pin`) | REG-021 to REG-023 | 3 | 0 | 0 |
 | `last_updated` | REG-024 to REG-027 | 4 | 0 | 0 |
+| Navigation (`POST /navigate`) | REG-029 to REG-031 | 3 | 0 | 0 |
 
-**Summary:** 27 of 27 active specs implemented; 1 deferred; no open gaps.
+**Summary:** 34 of 34 active specs implemented; 1 deferred; no open gaps.
 
 ## Key Findings
 

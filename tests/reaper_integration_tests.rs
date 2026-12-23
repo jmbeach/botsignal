@@ -1,6 +1,7 @@
 mod common;
 
 use botsignal::models::{AppState, SessionAddRequest, State, StatusResponse};
+use botsignal::process_discovery::ProcessInfo;
 use botsignal::reaper::run_sweep_shared;
 use std::sync::{Arc, Mutex};
 
@@ -78,4 +79,46 @@ async fn stale_session_reaped_after_grace_period() {
         status.claudes.is_empty(),
         "session should be removed after two consecutive stale sweeps"
     );
+}
+
+/// Pins the registry's decision that `/session-add` clears a session's strike
+/// (REG-033), which lets the reaper count strikes per registration.
+///
+/// A sweep lists processes, then the session resumes in a new process before the
+/// sweep evaluates it. The list predates the new pid, so it earns a first strike,
+/// not a second.
+// @spec REAP-008
+#[tokio::test]
+async fn session_resumed_during_a_sweep_is_not_reaped_on_its_old_strike() {
+    let (base, state) = start_server().await;
+    let client = reqwest::Client::new();
+    let register = |pid: u32| {
+        client
+            .post(format!("{base}/session-add"))
+            .json(&serde_json::json!({"session_id": "resumed", "pid": pid}))
+            .send()
+    };
+    let sweep = |pid: u32| {
+        let process = ProcessInfo {
+            pid,
+            parent_pid: None,
+            cwd: "/home/user/project".into(),
+            start_time: std::time::SystemTime::now(),
+        };
+        run_sweep_shared(&state, &[process]);
+    };
+
+    assert_eq!(register(100).await.unwrap().status(), 200);
+    sweep(999);
+    assert!(state.lock().unwrap().stale_candidates.contains("resumed"));
+
+    assert_eq!(register(200).await.unwrap().status(), 200);
+    sweep(999);
+    assert!(
+        state.lock().unwrap().sessions.contains_key("resumed"),
+        "a live session was deleted on a strike earned by its previous process"
+    );
+
+    sweep(200);
+    assert!(state.lock().unwrap().stale_candidates.is_empty());
 }

@@ -93,6 +93,9 @@ pub struct Session {
     pub transcript_path: Option<String>,
     #[serde(default)]
     pub cwd: Option<String>,
+    /// The Claude process this session runs in, when known.
+    #[serde(default)]
+    pub pid: Option<u32>,
     #[serde(default)]
     pub permission_mode: Option<String>,
     #[serde(default)]
@@ -139,6 +142,7 @@ pub struct HookPayload {
 }
 
 /// Request body for session-add (combines hook payload + tmux_pane)
+// @spec REG-032, REG-035
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SessionAddRequest {
     pub session_id: String,
@@ -152,6 +156,10 @@ pub struct SessionAddRequest {
     pub tmux_pane: Option<String>,
     #[serde(default)]
     pub terminal_app: Option<String>,
+    /// The Claude process the session runs in; a non-null value outside `u32`
+    /// fails deserialization, which axum answers with 422.
+    #[serde(default)]
+    pub pid: Option<u32>,
 }
 
 /// Request body for session-remove

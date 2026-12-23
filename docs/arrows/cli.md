@@ -4,7 +4,7 @@ The `botsignal` subcommand surface — hook stdin parsing, notify-payload normal
 
 ## Status
 
-**MAPPED** - 2026-08-02. The LLD and 28 EARS specs were drafted from a line-by-line reading of the clap surface and the five client subcommands. One open gap (CLI-028) covers the segment's largest behavioural hole: four of the five clients discard the daemon's response entirely. Spec-to-test verification has not been run.
+**MAPPED** - 2026-08-02. The LLD and 30 EARS specs were drafted from a line-by-line reading of the clap surface and the five client subcommands. One open gap (CLI-028) covers the segment's largest behavioural hole: four of the five clients discard the daemon's response entirely. Spec-to-test verification has not been run.
 
 ## References
 
@@ -20,6 +20,7 @@ The `botsignal` subcommand surface — hook stdin parsing, notify-payload normal
 ### Tests
 - `tests/cli_tests.rs` — spawns the real binary; eleven tests, four of which assert only the exit code
 - `tests/question_preview_tests.rs` — `build_notify_request`'s `AskUserQuestion` title path
+- `tests/claude_ancestor_tests.rs` — the `pid` `session-add` sends, run under real process trees (`CLI-029` / `CLI-030`)
 
 ### Code
 - `src/main.rs` (clap surface, client subcommands, `load_client_config`)
@@ -45,8 +46,9 @@ The `botsignal` subcommand surface — hook stdin parsing, notify-payload normal
 | Notify payload normalization | CLI-015 to CLI-020 | 6 | 0 | 0 |
 | navigate | CLI-021 to CLI-022 | 2 | 0 | 0 |
 | Client configuration and transport | CLI-023 to CLI-028 | 5 | 0 | 1 |
+| Session process identity | CLI-029 to CLI-030 | 2 | 0 | 0 |
 
-**Summary:** 27 of 28 specs implemented; 1 open gap; none deferred.
+**Summary:** 29 of 30 specs implemented; 1 open gap; none deferred.
 
 ## Key Findings
 

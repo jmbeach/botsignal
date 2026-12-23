@@ -77,7 +77,7 @@ fn load_client_config() -> (String, String) {
     (api_key, bind_addr)
 }
 
-// @spec DAEMON-001, DAEMON-002, DAEMON-003, DAEMON-004, DAEMON-005, DAEMON-006, DAEMON-007, DAEMON-008, DAEMON-009, DAEMON-010, DAEMON-011, AUTH-008, AUTH-009, AUTH-020, CLI-003, CLI-004, CLI-005, CLI-006, CLI-007, CLI-008, CLI-010, CLI-011, CLI-012, CLI-013, CLI-014, CLI-021, CLI-022, CLI-023, CLI-024, CLI-027
+// @spec DAEMON-001, DAEMON-002, DAEMON-003, DAEMON-004, DAEMON-005, DAEMON-006, DAEMON-007, DAEMON-008, DAEMON-009, DAEMON-010, DAEMON-011, AUTH-008, AUTH-009, AUTH-020, CLI-003, CLI-004, CLI-005, CLI-006, CLI-007, CLI-008, CLI-010, CLI-011, CLI-012, CLI-013, CLI-014, CLI-021, CLI-022, CLI-023, CLI-024, CLI-027, CLI-029, CLI-030
 #[tokio::main]
 async fn main() {
     let cli = Cli::parse();
@@ -177,6 +177,7 @@ async fn main() {
                 permission_mode: payload.permission_mode,
                 tmux_pane,
                 terminal_app,
+                pid: botsignal::process_discovery::find_claude_ancestor(),
             };
 
             let port = botsignal::get_port();

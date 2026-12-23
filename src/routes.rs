@@ -32,7 +32,7 @@ fn lock_state(state: &AppState) -> std::sync::MutexGuard<'_, crate::models::Stat
     })
 }
 
-// @spec REG-005, REG-006, REG-007, REG-008, REG-009, REG-010, REG-011, REG-012, REG-024, SESS-003, WS-003
+// @spec REG-005, REG-006, REG-007, REG-008, REG-009, REG-010, REG-011, REG-012, REG-024, REG-032, REG-033, SESS-003, WS-003
 pub async fn session_add(
     State(state): State<AppState>,
     Json(req): Json<SessionAddRequest>,
@@ -64,6 +64,7 @@ pub async fn session_add(
         session_id: req.session_id.clone(),
         transcript_path: req.transcript_path,
         cwd: req.cwd,
+        pid: req.pid,
         permission_mode,
         tmux_pane: req.tmux_pane,
         terminal_app: req.terminal_app,
@@ -78,12 +79,13 @@ pub async fn session_add(
         prev_state_change_message_uuid: None,
     };
     let mut s = lock_state(&state);
+    s.stale_candidates.remove(&req.session_id);
     s.sessions.insert(req.session_id, session.clone());
     s.broadcast(StateEvent::SessionAdded { session });
     StatusCode::OK
 }
 
-// @spec REG-013, REG-014, WS-004
+// @spec REG-013, REG-014, REG-034, WS-004
 pub async fn session_remove(
     State(state): State<AppState>,
     Json(req): Json<SessionRemoveRequest>,
@@ -91,6 +93,7 @@ pub async fn session_remove(
     info!(session_id = %req.session_id, "POST /session-remove");
     debug!(?req, "session-remove request details");
     let mut s = lock_state(&state);
+    s.stale_candidates.remove(&req.session_id);
     if s.sessions.remove(&req.session_id).is_some() {
         s.broadcast(StateEvent::SessionRemoved { session_id: req.session_id });
     }
