@@ -233,7 +233,7 @@ pub fn discover_sessions() -> Vec<Session> {
     discover_sessions_with_processes(claude_processes, &pane_pid_map)
 }
 
-// @spec DISC-012, DISC-013, DISC-014, DISC-015, DISC-016, DISC-017, DISC-018, DISC-028, DISC-029, SESS-001, SESS-011
+// @spec DISC-012, DISC-013, DISC-014, DISC-015, DISC-016, DISC-017, DISC-018, DISC-028, DISC-029, REG-025, REG-026, SESS-001, SESS-011
 pub fn discover_sessions_with_processes(
     claude_processes: Vec<ProcessInfo>,
     pane_pid_map: &HashMap<u32, String>,

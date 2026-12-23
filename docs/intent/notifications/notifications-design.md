@@ -43,7 +43,7 @@ Three values are resolved in the handler before anything reaches the platform.
 
 **Dedup.** At most one pending notification exists per `session_id` at any time. A new notification for a session replaces the session's outstanding one; notifications for other sessions are untouched. Three notifications arriving in quick succession for one session leave exactly one visible.
 
-The handler does not implement this. It issues exactly one `send_notification()` per request and keeps no pending list; each platform implementation enforces the invariant with whatever its notification system offers (a notification group that supports removal, an in-place ID replacement, a queue keyed by session). Keeping the policy here and the mechanism there is what lets the two platforms differ in *how* replacement looks — actively dismissed versus redrawn in place — without differing in what the user experiences.
+The handler does not implement this. It issues exactly one `send_notification()` per request and keeps no pending list; each platform implementation enforces the invariant with whatever its notification system offers (a notification group that supports removal, an in-place ID replacement, a queue keyed by session). Keeping the policy here and the mechanism there is what lets a platform choose *how* replacement works without changing what the user experiences.
 
 **Suppression.** A notification is not delivered when the user is demonstrably already looking at the session that produced it. The check runs before dispatch and takes two shapes:
 
@@ -84,7 +84,7 @@ The same suppression question is asked a second time when a notification is clic
 
 1. **Should `notification_type` become a closed enum with an `Other(String)` arm?** Today it is an `Option<String>` compared against literals in two places (sound lookup here, state mapping in session-state), with no shared list of known values. Forward-compatibility does not require the type to be unstructured.
 2. **Should suppression be user-configurable?** There is no setting to disable it. A user on a large monitor who keeps the terminal frontmost while working elsewhere gets no notifications at all, with only an info log to explain it.
-3. **Should the two-window case suppress?** The single-window rule is deliberately blunt. Per-window session attribution would be more accurate but needs window-to-session mapping that neither platform currently maintains.
+3. **Should the two-window case suppress?** The single-window rule is deliberately blunt. Per-window session attribution would be more accurate but needs window-to-session mapping that nothing currently maintains.
 
 ### Deferred
 

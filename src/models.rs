@@ -23,7 +23,7 @@ pub type TmuxResolver = Arc<dyn Fn(&str) -> Option<crate::tmux::TmuxContext> + S
 /// Shared application state
 pub type AppState = Arc<Mutex<State>>;
 
-// @spec WS-001
+// @spec PLAT-004, WS-001
 pub struct State {
     pub sessions: HashMap<String, Session>,
     pub stale_candidates: HashSet<String>,

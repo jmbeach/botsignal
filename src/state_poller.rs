@@ -93,7 +93,7 @@ fn check_transcripts(sessions: Vec<SessionPollInfo>) -> Vec<StateUpdate> {
 }
 
 /// Phase 3: Lock state, apply updates, broadcast changes.
-// @spec SESS-001
+// @spec SESS-001, REG-025, WS-009
 fn apply_state_updates(state: &AppState, updates: &[StateUpdate]) {
     if updates.is_empty() {
         return;

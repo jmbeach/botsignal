@@ -7,7 +7,7 @@ prefix: REG
 
 ## Context and Current State
 
-This segment owns the registry itself: the `Session` record, the map it lives in, and the four endpoints that create, delete, read, and pin entries — `POST /session-add`, `POST /session-remove`, `GET /status`, and `POST /pin`. Everything else in the daemon is either a producer that mutates records the registry holds (hooks, the state poller, discovery, the reaper) or a consumer that reads them (`/ws`, the activity-window endpoint). The registry is the vocabulary those parts share.
+This segment owns the registry itself: the `Session` record, the map it lives in, and the five endpoints that create, delete, read, pin, and navigate to entries — `POST /session-add`, `POST /session-remove`, `GET /status`, `POST /pin`, and `POST /navigate`. Everything else in the daemon is either a producer that mutates records the registry holds (hooks, the state poller, discovery, the reaper) or a consumer that reads them (`/ws`, the activity-window endpoint). The registry is the vocabulary those parts share.
 
 Storage is a `HashMap<String, Session>` keyed by `session_id`, inside `Arc<Mutex<State>>` (`src/models.rs`). Nothing is persisted; per the HLD's rebuild-don't-persist tenet, a daemon restart repopulates the map from process/pane discovery rather than from disk. The handlers live in `src/routes.rs`.
 
@@ -97,7 +97,7 @@ Body is `{"session_id": "..."}`. The route validates against the registry — `4
 
 ## `last_updated` semantics
 
-The field means "when did the daemon last observe this session", not "when did its state last change". Three writers, two clocks:
+The field means "when did the daemon last observe this session", not "when did its state last change". Four writers, two clocks:
 
 | Writer | Value |
 |---|---|
@@ -153,11 +153,11 @@ Mixing wall-clock and file-mtime into one field is intentional and load-bearing:
 ## Technical Debt & Inconsistencies
 
 - A duplicate `POST /session-add` resets `pinned` to `false` and both state-change anchors to their registration values, silently discarding a user's pin and the activity-window baseline.
-- Two tmux resolvers exist across the registry's paths: `session_add` calls the concrete `tmux::resolve_tmux_context` directly while `/notify` goes through the injectable `state.tmux_resolver` on `State`. Only the latter is fakeable, so the enrichment on the registration path cannot be tested without a live tmux server — and `tmux_session_name`/`tmux_window_name` are consequently never exercised as populated values anywhere.
+- Two tmux resolvers exist across the registry's paths: `session_add` calls the concrete `tmux::resolve_tmux_context` directly while `/notify` goes through the injectable `state.tmux_resolver` on `State`. Only the latter is fakeable, so the enrichment on the registration path cannot be tested without a live tmux server — and `tmux_session_name`/`tmux_window_name` are consequently never exercised as populated values on that path.
 - Status codes for unknown sessions are inconsistent across the registry: `session-remove` returns `200`, `pin` returns `404`.
 - Pinning is invisible to the reaper: a pinned session whose process has exited is removed like any other, and nothing tests the interaction.
 - `last_lines` is `#[serde(default)]`-deserializable despite never being read from the wire — it is a response-only field with a request-shaped declaration.
-- `/status` for a session whose transcript is missing omits the `last_lines` key entirely, while the written contract says it is `null`. The existing test asserts `is_null()` on an indexed lookup, which cannot distinguish an absent key from a null value, so the divergence is untested in either direction.
+- `/status` for a session whose transcript is missing omits the `last_lines` key entirely (`REG-019`), while the websocket segment specifies `null` for the same record in a snapshot (`WS-016`). The existing `/status` test asserts `is_null()` on an indexed lookup, which cannot distinguish an absent key from a null value, so neither reading is pinned.
 - All fields of `State` are public, so any module can mutate the session map directly; there are no invariant-preserving accessors, and nothing structurally prevents a writer from setting `current_state` to an unvalidated string.
 
 ## Behavioral Quirks
@@ -177,4 +177,4 @@ Mixing wall-clock and file-mtime into one field is intentional and load-bearing:
 - `docs/intent/websocket/` — the events this segment emits.
 - `docs/high-level-design.md` — the rebuild-don't-persist tenet this registry implements.
 - `tests/common/mod.rs` — the shared test builders.
-- `src/models.rs` (`Session`, `State`, request/response types), `src/routes.rs` (`session_add`, `session_remove`, `status`, `pin`).
+- `src/models.rs` (`Session`, `State`, request/response types), `src/routes.rs` (`session_add`, `session_remove`, `status`, `pin`, `navigate`).

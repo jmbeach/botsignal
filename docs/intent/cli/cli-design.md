@@ -61,7 +61,7 @@ Every client subcommand starts with `load_client_config()`, which returns `(api_
 
 Because the client and the daemon read the same three resolvers from the same environment and file, a hook subcommand lands on the running daemon without any per-hook configuration. The cost is that `ensure_api_key` is a *writing* resolver: a hook subcommand run before the daemon has ever started will create `~/.config/botsignal/settings.toml` and a key as a side effect (see Behavioral Quirks).
 
-`session-add` additionally resolves the terminal app to record alongside the session. When a pane argument is present it sends the literal `"tmux"` — a sentinel meaning "this session lives in a tmux pane, ask the daemon's own terminal default when you need a real app name". When there is no pane, it auto-detects the terminal from the environment and lets the config override it, because outside tmux the terminal app is the only handle a notification click has.
+`session-add` additionally resolves the terminal app to record alongside the session. When a pane argument is present it sends the literal `"tmux"` — a sentinel meaning "this session lives in a tmux pane, ask the daemon's own terminal default when you need a real app name". When there is no pane, it auto-detects the terminal and falls back to the configured one when detection finds nothing (`CFG-014`), because outside tmux the terminal app is the only handle a notification click has.
 
 `session-add` also sends the pid of the Claude process it runs under, found by climbing its own process ancestors. The hook payload does not name that process, and only the hook's side of the connection can see it. When no Claude ancestor is found, as when a person runs the command from a plain shell, the request carries no pid and registration proceeds; this is not an error.
 
@@ -79,7 +79,7 @@ All errors are written to stderr with an `Error: ` prefix; nothing diagnostic go
 - **notifications** (`NOTIF-*`) owns the `/notify` server contract — dedup, sound resolution, suppression, subtitle composition. This segment owns only the request the client constructs.
 - **session-registry** (`REG-*`) owns what `/session-add` and `/session-remove` do with a request, including how the `"tmux"` sentinel is later filtered.
 - **session-state** (`SESS-*`) owns the state each request produces; `state-active` is one of its named triggers.
-- **platform** (`PLAT-*`) owns pane focus and terminal activation, and the `/navigate` route belongs to it; this segment owns the `navigate --session-id` client only.
+- **platform** (`PLAT-*`) owns pane focus and terminal activation; the `/navigate` route's contract belongs to session-registry. This segment owns the `navigate --session-id` client only.
 - **discovery** (`DISC-*`) owns `detect_terminal_app`, `find_claude_ancestor`, and `enumerate_claude_processes`; this segment calls the first two from `session-add` and the last from `debug get-claude-processes`.
 
 ## Relies on
@@ -137,4 +137,4 @@ All errors are written to stderr with an `Error: ` prefix; nothing diagnostic go
 - `docs/intent/notifications/` — the `/notify` server contract this segment's `notify` feeds (`NOTIF-*`).
 - `docs/high-level-design.md` — tenets; the hook fast path this segment implements the client half of.
 - `src/main.rs` (clap surface, client subcommands, `load_client_config`), `src/lib.rs` (`build_notify_request`, `truncate_message`, `get_port`).
-- `tests/cli_tests.rs`, `tests/question_preview_tests.rs`.
+- `tests/cli_tests.rs`, `tests/question_preview_tests.rs`, `tests/claude_ancestor_tests.rs`.

@@ -4,7 +4,7 @@ The `current_state` values, the hook and poller transitions that write them, tra
 
 ## Status
 
-**MAPPED** - 2026-08-02. The LLD and 22 EARS specs were drafted from a line-by-line reading of the transition handlers, the poller, and `infer_session_state`. No open gaps; three deferred specs cover staleness detection, whose absence is one of the HLD's own falsification signals. Spec-to-test verification has not been run.
+**MAPPED** - 2026-12-23. The LLD and 22 EARS specs were drafted from a line-by-line reading of the transition handlers, the poller, and `infer_session_state`. No open gaps; three deferred specs cover staleness detection, whose absence is one of the HLD's own falsification signals. Spec-to-test verification has not been run.
 
 ## References
 
@@ -64,8 +64,9 @@ The `current_state` values, the hook and poller transitions that write them, tra
 7. **A dropped apply also drops its mtime**, so `last_updated` stays behind and the next tick redoes the inference.
 8. **`last_updated` means "last hook or poll touched me", not "last state change"** — idempotent same-state calls refresh it and still broadcast a `StateChanged` (`SESS-010`), and the poller writes the transcript mtime rather than wall-clock now (`REG-025`).
 9. **Two producers, two event types** — hook transitions broadcast `StateChanged`, poller transitions broadcast `SessionUpdated` with the full session. A client must handle both shapes.
-10. **The doc comment on `infer_session_state` claims a 16 KB tail; the code reads 128 KB** — and `SESS-012`/`TRANS-012` document the 128 KB figure.
+10. **The doc comment on `infer_session_state` claims a 16 KB tail; the code reads 128 KB** — and `TRANS-012` documents the 128 KB figure.
 11. **`state_poller::testing` exports a legacy 3-tuple apply helper** beside the current 4-tuple one, and `check_transcripts_pub` discards the anchor it computed, so the anchor path is not observable end-to-end through the test seams.
+12. **The LLD and the code disagree on when the poller drops an update.** The LLD says the apply phase compares `current_state` with the phase-1 snapshot and drops the update if any concurrent writer moved it. `apply_state_updates` drops it only when the stored state already equals the inferred one, so a hook that moved the session to a third state is overwritten. No spec settles which is intended.
 
 ## Work Required
 
@@ -77,7 +78,8 @@ The `current_state` values, the hook and poller transitions that write them, tra
 3. Log poller failures — mtime errors and vanished sessions are currently indistinguishable from a healthy quiet tick.
 4. Carry the computed mtime through a dropped apply so the next tick does not redo the inference.
 5. Correct the `infer_session_state` doc comment to 128 KB.
+6. Decide the poller's apply-phase drop rule, specify it, and align the LLD or the code.
 
 ### Nice to Have
-6. Remove the legacy 3-tuple testing helper and let `check_transcripts_pub` surface its anchor, so the anchor path is observable end-to-end.
-7. Consider renaming the anchor pair, or documenting the naming prominently at every consumer, since reading the wrong field fails silently.
+7. Remove the legacy 3-tuple testing helper and let `check_transcripts_pub` surface its anchor, so the anchor path is observable end-to-end.
+8. Consider renaming the anchor pair, or documenting the naming prominently at every consumer, since reading the wrong field fails silently.

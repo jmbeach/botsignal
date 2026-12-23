@@ -1,10 +1,10 @@
 # Arrow: session-registry
 
-The `Session` record and its wire format, plus the add / remove / status / pin endpoints and `last_updated` semantics.
+The `Session` record and its wire format, plus the add / remove / status / pin / navigate endpoints and `last_updated` semantics.
 
 ## Status
 
-**MAPPED** - 2026-08-02. The LLD and 35 EARS specs were drafted from a line-by-line reading of `models.rs` and the registry handlers. No open gaps, but one deferred spec (REG-028) records a behaviour the LLD treats as a defect. Spec-to-test verification has not been run.
+**MAPPED** - 2026-12-23. The LLD and 35 EARS specs were drafted from a line-by-line reading of `models.rs` and the registry handlers. No open gaps, but one deferred spec (REG-028) records a behaviour the LLD treats as a defect. Spec-to-test verification has not been run.
 
 ## References
 
@@ -15,31 +15,33 @@ The `Session` record and its wire format, plus the add / remove / status / pin e
 - `docs/intent/session-registry/session-registry-design.md`
 
 ### EARS
-- `docs/intent/session-registry/session-registry-specs.md` (28 specs)
+- `docs/intent/session-registry/session-registry-specs.md` (35 specs)
 
 ### Tests
 - `tests/session_tests.rs`, `tests/session_model_tests.rs` — the record and its serde contract
 - `tests/session_add_context_tests.rs`, `tests/session_model_context_tests.rs` — branch and tmux enrichment on registration
 - `tests/session_last_updated_tests.rs` — the `last_updated` rules
 - `tests/pin_tests.rs` — `POST /pin`
+- `tests/navigate_tests.rs`, `tests/platform_navigate_route_tests.rs` — `POST /navigate`
 - `tests/status_context_tests.rs`, `tests/status_last_lines_tests.rs` — the `GET /status` payload
 - `tests/session_pid_tests.rs` — the `pid` field and the strike clearing on registration and removal
 - `tests/common/mod.rs` — the shared `Session` and `SessionAddRequest` builders this segment owns
 
 ### Code
 - `src/models.rs` (`Session`, `State`, request/response types)
-- `src/routes.rs` (`session_add`, `session_remove`, `status`, `pin`)
+- `src/routes.rs` (`session_add`, `session_remove`, `status`, `pin`, `navigate`)
 
 ## Architecture
 
 **Purpose:** Hold the one authoritative map of tracked sessions in memory, accept what hooks report, and enrich it best-effort. Nothing is persisted; a restart rebuilds from discovery.
 
 **Key Components:**
-1. `Session` — fifteen fields with a deliberate serde split: nine always emitted (null when absent), four omitted entirely when absent, `pinned` always emitted with a `false` default.
+1. `Session` — sixteen fields with a deliberate serde split: `session_id` always present, ten always emitted (null when absent), four omitted entirely when absent, `pinned` always emitted with a `false` default.
 2. `POST /session-add` — builds a fresh record, enriching `permission_mode` from the transcript, `branch` from git, and tmux names from the pane.
 3. `POST /session-remove` / the reaper sweep — the two paths out of the registry, both broadcasting `SessionRemoved`.
 4. `GET /status` — serializes every session with `last_lines` populated onto a clone.
 5. `POST /pin` — the one mutation that leaves `last_updated` alone.
+6. `POST /navigate` — validates the session and its pane, then hands off to the platform segment.
 
 ## EARS Coverage
 
@@ -58,9 +60,9 @@ The `Session` record and its wire format, plus the add / remove / status / pin e
 ## Key Findings
 
 1. **A duplicate `POST /session-add` silently discards user state** — it resets `pinned` to `false` and both state-change anchors to their registration values, so a re-fired `SessionStart` hook throws away the user's pin and the activity-window baseline. Recorded as `REG-028` and marked deferred, though the LLD describes it as a defect rather than an accepted behaviour.
-2. **Two tmux resolvers across the registry's paths** — `session_add` calls the concrete `tmux::resolve_tmux_context` directly while `/notify` goes through the injectable `state.tmux_resolver`. Only the latter is fakeable, so `tmux_session_name` and `tmux_window_name` are never exercised as populated values anywhere (`REG-009`).
+2. **Two tmux resolvers across the registry's paths** — `session_add` calls the concrete `tmux::resolve_tmux_context` directly while `/notify` goes through the injectable `state.tmux_resolver`. Only the latter is fakeable, so `tmux_session_name` and `tmux_window_name` are never exercised as populated values on the registration path (`REG-009`).
 3. **Unknown sessions get inconsistent status codes** — `session-remove` returns `200`, `pin` returns `404` (`REG-014` versus `REG-022`).
-4. **The `last_lines` contract for a missing transcript is ambiguous** — `REG-019` says the key is omitted; the written contract elsewhere says `null`, and the websocket snapshot (`WS-016`) genuinely uses `null`. The existing test asserts `is_null()` on an indexed lookup, which cannot distinguish an absent key from a null value, so neither reading is pinned.
+4. **The `last_lines` contract for a missing transcript is contradictory** — `REG-003`, `REG-019` and the code omit the key; `WS-016` says a `/ws` snapshot carries `null`, but the snapshot serializes the same `Session` and omits it too. The existing `/status` test asserts `is_null()` on an indexed lookup, which cannot distinguish an absent key from a null value, so neither reading is pinned.
 5. **`last_lines` never lives in the registry** — it is `None` in the map at all times and populated onto a clone for the duration of a `/status` response, so a direct-state test will never observe it set. It is also `#[serde(default)]`-deserializable despite being response-only.
 6. **Pinning is invisible to the reaper** — a pinned session whose process has exited is removed like any other (`REAP-012`), and nothing tests the interaction.
 7. **All fields of `State` are public**, so any module can mutate the session map directly; there are no invariant-preserving accessors, and nothing structurally prevents a writer from setting `current_state` to an unvalidated string.
@@ -72,7 +74,7 @@ The `Session` record and its wire format, plus the add / remove / status / pin e
 1. Re-decide REG-028. Preserving `pinned` and both anchors across a duplicate `session-add` is a two-line change that prevents silent loss of user state; leaving it deferred should be a deliberate choice, not an artefact of the mapping.
 
 ### Should Fix
-2. Resolve the `last_lines`-when-absent ambiguity between `REG-019` and `WS-016`, and write a test that distinguishes an absent key from a null value.
+2. Resolve the `last_lines`-when-absent contradiction between `REG-019` and `WS-016`, and write a test that distinguishes an absent key from a null value.
 3. Route `session_add`'s tmux enrichment through the injectable `state.tmux_resolver`, so `REG-009` becomes testable without a live tmux server.
 4. Make `session-remove` and `pin` agree on the unknown-session status code.
 

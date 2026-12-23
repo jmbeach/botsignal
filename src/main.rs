@@ -61,7 +61,7 @@ enum DebugCommands {
 
 /// Load API key and bind address from settings for CLI subcommands.
 /// Precedence for API key: BOTSIGNAL_API_KEY env var > config file > auto-generate.
-// @spec CLI-026, AUTH-019
+// @spec CLI-025, CLI-026, AUTH-019
 fn load_client_config() -> (String, String) {
     let config_path = botsignal::settings::config_path();
     let api_key = if let Ok(val) = std::env::var("BOTSIGNAL_API_KEY") {
