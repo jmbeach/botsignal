@@ -1,3 +1,5 @@
+mod common;
+
 use botsignal::models::{AppState, Session, State};
 use std::sync::{Arc, Mutex};
 
@@ -25,21 +27,12 @@ async fn status_response_includes_both_anchor_fields() {
     state_inner.sessions.insert(
         "sess-with-anchors".into(),
         Session {
-            session_id: "sess-with-anchors".into(),
-            transcript_path: None,
             cwd: Some("/home/user/project".into()),
             permission_mode: Some("default".into()),
-            tmux_pane: None,
-            terminal_app: None,
             current_state: Some("active".into()),
-            last_lines: None,
-            last_updated: None,
-            branch: None,
-            tmux_session_name: None,
-            tmux_window_name: None,
-            pinned: false,
             last_state_change_message_uuid: Some("uuid-Z".to_string()),
             prev_state_change_message_uuid: Some("uuid-A".to_string()),
+            ..common::session("sess-with-anchors")
         },
     );
     let state: AppState = Arc::new(Mutex::new(state_inner));
@@ -94,21 +87,11 @@ async fn status_response_includes_anchor_fields_when_null() {
     state_inner.sessions.insert(
         "sess-null-anchors".into(),
         Session {
-            session_id: "sess-null-anchors".into(),
-            transcript_path: None,
             cwd: Some("/home/user/project".into()),
-            permission_mode: None,
-            tmux_pane: None,
-            terminal_app: None,
             current_state: Some("idle".into()),
-            last_lines: None,
-            last_updated: None,
-            branch: None,
-            tmux_session_name: None,
-            tmux_window_name: None,
-            pinned: false,
             last_state_change_message_uuid: None,
             prev_state_change_message_uuid: None,
+            ..common::session("sess-null-anchors")
         },
     );
     let state: AppState = Arc::new(Mutex::new(state_inner));

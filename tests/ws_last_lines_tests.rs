@@ -1,3 +1,5 @@
+mod common;
+
 use std::io::Write;
 use std::sync::{Arc, Mutex};
 
@@ -68,21 +70,11 @@ async fn ws_snapshot_includes_last_lines() {
     state_inner.sessions.insert(
         "ws-snapshot-session".into(),
         Session {
-            session_id: "ws-snapshot-session".into(),
             transcript_path: Some(transcript_path),
             cwd: Some("/home/user/project".into()),
             permission_mode: Some("default".into()),
-            tmux_pane: None,
-            terminal_app: None,
             current_state: Some("active".into()),
-            last_lines: None,
-            last_updated: None,
-            branch: None,
-            tmux_session_name: None,
-            tmux_window_name: None,
-            pinned: false,
-            last_state_change_message_uuid: None,
-            prev_state_change_message_uuid: None,
+            ..common::session("ws-snapshot-session")
         },
     );
     let state: AppState = Arc::new(Mutex::new(state_inner));
@@ -166,12 +158,10 @@ async fn ws_session_added_event_includes_last_lines() {
         .post(format!("{}/session-add", base_url))
         .header("Authorization", format!("Bearer {}", API_KEY))
         .json(&SessionAddRequest {
-            session_id: "added-with-transcript".into(),
             transcript_path: Some(transcript_path),
             cwd: Some("/home/user/project".into()),
             permission_mode: Some("default".into()),
-            tmux_pane: None,
-            terminal_app: None,
+            ..common::session_add_request("added-with-transcript")
         })
         .send()
         .await

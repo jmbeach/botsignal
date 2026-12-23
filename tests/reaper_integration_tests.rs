@@ -1,3 +1,5 @@
+mod common;
+
 use botsignal::models::{AppState, SessionAddRequest, State, StatusResponse};
 use botsignal::reaper::run_sweep_shared;
 use std::sync::{Arc, Mutex};
@@ -24,12 +26,8 @@ async fn stale_session_reaped_after_grace_period() {
     let resp = client
         .post(format!("{base}/session-add"))
         .json(&SessionAddRequest {
-            session_id: "sess-stale".into(),
-            transcript_path: None,
             cwd: Some("/tmp/fake-project".into()),
-            permission_mode: None,
-            tmux_pane: None,
-            terminal_app: None,
+            ..common::session_add_request("sess-stale")
         })
         .send()
         .await

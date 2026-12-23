@@ -1,4 +1,6 @@
-use botsignal::models::{AppState, SessionAddRequest, State};
+mod common;
+
+use botsignal::models::{AppState, State};
 use std::sync::{Arc, Mutex};
 
 /// Spin up the daemon on a random port and return the base URL.
@@ -17,14 +19,7 @@ async fn start_server() -> String {
 async fn register_session(client: &reqwest::Client, base: &str, session_id: &str) {
     client
         .post(format!("{base}/session-add"))
-        .json(&SessionAddRequest {
-            session_id: session_id.into(),
-            transcript_path: None,
-            cwd: None,
-            permission_mode: None,
-            tmux_pane: None,
-            terminal_app: None,
-        })
+        .json(&common::session_add_request(session_id))
         .send()
         .await
         .unwrap();

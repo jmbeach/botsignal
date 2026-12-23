@@ -9,6 +9,8 @@
 //     `platform.send_notification()` instead of the old notifier/pending_list
 //     pattern
 
+mod common;
+
 use botsignal::models::{AppState, Session, State};
 use botsignal::platform::Platform;
 use std::sync::{Arc, Mutex};
@@ -111,21 +113,9 @@ async fn start_server_with_platform(platform: MockPlatform) -> (String, Arc<Mute
     state_inner.sessions.insert(
         "abc123".into(),
         Session {
-            session_id: "abc123".into(),
-            transcript_path: None,
-            cwd: None,
-            permission_mode: None,
             tmux_pane: Some("%42".into()),
             terminal_app: Some("Ghostty".into()),
-            current_state: None,
-            last_lines: None,
-            last_updated: None,
-            branch: None,
-            tmux_session_name: None,
-            tmux_window_name: None,
-            pinned: false,
-            last_state_change_message_uuid: None,
-            prev_state_change_message_uuid: None,
+            ..common::session("abc123")
         },
     );
     let state: AppState = Arc::new(Mutex::new(state_inner));

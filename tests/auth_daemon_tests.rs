@@ -1,3 +1,5 @@
+mod common;
+
 use std::sync::{Arc, Mutex};
 
 use botsignal::models::{AppState, Session, State};
@@ -14,21 +16,8 @@ fn state_with_session() -> AppState {
     state_inner.sessions.insert(
         "test-session-1".into(),
         Session {
-            session_id: "test-session-1".into(),
-            transcript_path: None,
-            cwd: None,
-            permission_mode: None,
             tmux_pane: Some("%42".into()),
-            terminal_app: None,
-            current_state: None,
-            last_lines: None,
-            last_updated: None,
-            branch: None,
-            tmux_session_name: None,
-            tmux_window_name: None,
-            pinned: false,
-            last_state_change_message_uuid: None,
-            prev_state_change_message_uuid: None,
+            ..common::session("test-session-1")
         },
     );
     Arc::new(Mutex::new(state_inner))

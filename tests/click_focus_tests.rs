@@ -1,3 +1,5 @@
+mod common;
+
 use botsignal::models::{AppState, NotifyRequest, Session, State};
 use botsignal::platform::Platform;
 use botsignal::tmux::CommandRunner;
@@ -283,21 +285,9 @@ async fn notify_filters_tmux_terminal_app_to_default() {
     state_inner.sessions.insert(
         "abc123".into(),
         Session {
-            session_id: "abc123".into(),
-            transcript_path: None,
-            cwd: None,
-            permission_mode: None,
             tmux_pane: Some("%42".into()),
             terminal_app: Some("tmux".into()),
-            current_state: None,
-            last_lines: None,
-            last_updated: None,
-            branch: None,
-            tmux_session_name: None,
-            tmux_window_name: None,
-            pinned: false,
-            last_state_change_message_uuid: None,
-            prev_state_change_message_uuid: None,
+            ..common::session("abc123")
         },
     );
     let state: AppState = Arc::new(Mutex::new(state_inner));
@@ -340,21 +330,9 @@ async fn notify_passes_real_terminal_app_when_not_tmux() {
     state_inner.sessions.insert(
         "abc123".into(),
         Session {
-            session_id: "abc123".into(),
-            transcript_path: None,
-            cwd: None,
-            permission_mode: None,
             tmux_pane: Some("%42".into()),
             terminal_app: Some("Ghostty".into()),
-            current_state: None,
-            last_lines: None,
-            last_updated: None,
-            branch: None,
-            tmux_session_name: None,
-            tmux_window_name: None,
-            pinned: false,
-            last_state_change_message_uuid: None,
-            prev_state_change_message_uuid: None,
+            ..common::session("abc123")
         },
     );
     let state: AppState = Arc::new(Mutex::new(state_inner));
@@ -396,21 +374,8 @@ async fn notify_route_passes_pane_id_and_terminal_app_to_platform() {
     state_inner.sessions.insert(
         "abc123".into(),
         Session {
-            session_id: "abc123".into(),
-            transcript_path: None,
-            cwd: None,
-            permission_mode: None,
             tmux_pane: Some("%42".into()),
-            terminal_app: None,
-            current_state: None,
-            last_lines: None,
-            last_updated: None,
-            branch: None,
-            tmux_session_name: None,
-            tmux_window_name: None,
-            pinned: false,
-            last_state_change_message_uuid: None,
-            prev_state_change_message_uuid: None,
+            ..common::session("abc123")
         },
     );
     let state: AppState = Arc::new(Mutex::new(state_inner));

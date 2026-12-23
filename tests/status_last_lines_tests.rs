@@ -1,3 +1,5 @@
+mod common;
+
 use botsignal::models::{AppState, Session, State};
 use std::io::Write;
 use std::sync::{Arc, Mutex};
@@ -39,21 +41,11 @@ async fn status_includes_last_lines_from_transcript_file() {
     state_inner.sessions.insert(
         "sess-with-transcript".into(),
         Session {
-            session_id: "sess-with-transcript".into(),
             transcript_path: Some(transcript_path),
             cwd: Some("/home/user/project".into()),
             permission_mode: Some("default".into()),
-            tmux_pane: None,
-            terminal_app: None,
             current_state: Some("active".into()),
-            last_lines: None,
-            last_updated: None,
-            branch: None,
-            tmux_session_name: None,
-            tmux_window_name: None,
-            pinned: false,
-            last_state_change_message_uuid: None,
-            prev_state_change_message_uuid: None,
+            ..common::session("sess-with-transcript")
         },
     );
     let state: AppState = Arc::new(Mutex::new(state_inner));
@@ -88,21 +80,10 @@ async fn status_returns_null_last_lines_for_missing_transcript() {
     state_inner.sessions.insert(
         "sess-missing-transcript".into(),
         Session {
-            session_id: "sess-missing-transcript".into(),
             transcript_path: Some("/nonexistent/path/transcript.jsonl".into()),
             cwd: Some("/home/user/project".into()),
-            permission_mode: None,
-            tmux_pane: None,
-            terminal_app: None,
             current_state: Some("active".into()),
-            last_lines: None,
-            last_updated: None,
-            branch: None,
-            tmux_session_name: None,
-            tmux_window_name: None,
-            pinned: false,
-            last_state_change_message_uuid: None,
-            prev_state_change_message_uuid: None,
+            ..common::session("sess-missing-transcript")
         },
     );
     let state: AppState = Arc::new(Mutex::new(state_inner));

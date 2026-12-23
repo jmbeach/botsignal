@@ -1,5 +1,7 @@
 // Integration tests for POST /session-add enrichment with context fields
 
+mod common;
+
 use botsignal::models::{
     AppState, SessionAddRequest, State, StatusResponse,
 };
@@ -60,12 +62,8 @@ async fn session_add_with_git_repo_cwd_populates_branch() {
     client
         .post(format!("{base}/session-add"))
         .json(&SessionAddRequest {
-            session_id: "sess-git".into(),
-            transcript_path: None,
             cwd: Some(dir.to_str().unwrap().into()),
-            permission_mode: None,
-            tmux_pane: None,
-            terminal_app: None,
+            ..common::session_add_request("sess-git")
         })
         .send()
         .await
@@ -105,12 +103,8 @@ async fn session_add_with_non_git_cwd_has_no_branch() {
     client
         .post(format!("{base}/session-add"))
         .json(&SessionAddRequest {
-            session_id: "sess-no-git".into(),
-            transcript_path: None,
             cwd: Some(dir.to_str().unwrap().into()),
-            permission_mode: None,
-            tmux_pane: None,
-            terminal_app: None,
+            ..common::session_add_request("sess-no-git")
         })
         .send()
         .await

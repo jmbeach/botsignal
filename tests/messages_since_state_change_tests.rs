@@ -1,3 +1,5 @@
+mod common;
+
 use botsignal::models::{Session, State};
 use serde_json::Value;
 use std::io::Write;
@@ -25,21 +27,10 @@ fn make_session(
     last_state_change_message_uuid: Option<String>,
 ) -> Session {
     Session {
-        session_id: id.into(),
         transcript_path,
-        cwd: None,
-        permission_mode: None,
-        tmux_pane: None,
-        terminal_app: None,
-        current_state: None,
-        last_lines: None,
-        last_updated: None,
-        branch: None,
-        tmux_session_name: None,
-        tmux_window_name: None,
-        pinned: false,
         prev_state_change_message_uuid,
         last_state_change_message_uuid,
+        ..common::session(id)
     }
 }
 

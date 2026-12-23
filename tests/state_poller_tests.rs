@@ -1,3 +1,5 @@
+mod common;
+
 use botsignal::models::{Session, State, StateEvent};
 use botsignal::state_poller;
 use std::io::Write;
@@ -6,21 +8,10 @@ use std::sync::{Arc, Mutex};
 /// Helper: create a Session with the given id and optional transcript path.
 fn make_session(id: &str, transcript_path: Option<&str>, current_state: Option<&str>) -> Session {
     Session {
-        session_id: id.to_string(),
         transcript_path: transcript_path.map(|s| s.to_string()),
         cwd: Some("/tmp/test".to_string()),
-        permission_mode: None,
-        tmux_pane: None,
-        terminal_app: None,
         current_state: current_state.map(|s| s.to_string()),
-        last_lines: None,
-        last_updated: None,
-        branch: None,
-        tmux_session_name: None,
-        tmux_window_name: None,
-        pinned: false,
-        last_state_change_message_uuid: None,
-        prev_state_change_message_uuid: None,
+        ..common::session(id)
     }
 }
 

@@ -1,3 +1,5 @@
+mod common;
+
 use botsignal::models::{AppState, Session, State};
 use botsignal::state_poller;
 use std::io::Write;
@@ -40,21 +42,12 @@ fn state_poller_shifts_anchors_when_state_changes() {
     // Session: stored state = "active" (different from inferred "idle"),
     // last = Some("uuid-A"), prev = None.
     let mut session = Session {
-        session_id: "poller-shift-sess".into(),
         transcript_path: Some(path.to_str().unwrap().to_string()),
         cwd: Some("/tmp/test".to_string()),
-        permission_mode: None,
-        tmux_pane: None,
-        terminal_app: None,
         current_state: Some("active".into()),
-        last_lines: None,
         last_updated: Some("2000-01-01T00:00:00+00:00".to_string()),
-        branch: None,
-        tmux_session_name: None,
-        tmux_window_name: None,
-        pinned: false,
         last_state_change_message_uuid: Some("uuid-A".into()),
-        prev_state_change_message_uuid: None,
+        ..common::session("poller-shift-sess")
     };
 
     let state = state_with_session(session);
@@ -108,21 +101,13 @@ fn state_poller_same_state_does_not_advance_anchors() {
     // Session: stored state already matches inferred state ("idle").
     // Anchors: prev = Some("uuid-P"), last = Some("uuid-L").
     let session = Session {
-        session_id: "poller-idem-sess".into(),
         transcript_path: Some(path.to_str().unwrap().to_string()),
         cwd: Some("/tmp/test".to_string()),
-        permission_mode: None,
-        tmux_pane: None,
-        terminal_app: None,
         current_state: Some("idle".into()),
-        last_lines: None,
         last_updated: Some("2000-01-01T00:00:00+00:00".to_string()),
-        branch: None,
-        tmux_session_name: None,
-        tmux_window_name: None,
-        pinned: false,
         last_state_change_message_uuid: Some("uuid-L".into()),
         prev_state_change_message_uuid: Some("uuid-P".into()),
+        ..common::session("poller-idem-sess")
     };
 
     let state = state_with_session(session);

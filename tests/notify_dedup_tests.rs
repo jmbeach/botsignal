@@ -5,7 +5,9 @@
 // the route level. These tests verify that send_notification is called for each
 // POST /notify and that the platform receives the correct session_id.
 
-use botsignal::models::{AppState, NotifyRequest, Session, State};
+mod common;
+
+use botsignal::models::{AppState, NotifyRequest, State};
 use botsignal::platform::Platform;
 use std::sync::{Arc, Mutex};
 
@@ -60,23 +62,7 @@ async fn start_server_with_tracking(
     for sid in sessions {
         state_inner.sessions.insert(
             sid.into(),
-            Session {
-                session_id: sid.into(),
-                transcript_path: None,
-                cwd: None,
-                permission_mode: None,
-                tmux_pane: None,
-                terminal_app: None,
-                current_state: None,
-                last_lines: None,
-                last_updated: None,
-                branch: None,
-                tmux_session_name: None,
-                tmux_window_name: None,
-                pinned: false,
-                last_state_change_message_uuid: None,
-                prev_state_change_message_uuid: None,
-            },
+            common::session(sid),
         );
     }
     let state: AppState = Arc::new(Mutex::new(state_inner));

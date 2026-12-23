@@ -1,3 +1,5 @@
+mod common;
+
 use botsignal::models::Session;
 
 // ---------------------------------------------------------------------------
@@ -8,21 +10,8 @@ use botsignal::models::Session;
 #[test]
 fn session_with_last_lines_none_omits_field_in_json() {
     let session = Session {
-        session_id: "sess-1".into(),
-        transcript_path: None,
-        cwd: None,
-        permission_mode: None,
-        tmux_pane: None,
-        terminal_app: None,
-        current_state: None,
         last_lines: None,
-        last_updated: None,
-        branch: None,
-        tmux_session_name: None,
-        tmux_window_name: None,
-        pinned: false,
-        last_state_change_message_uuid: None,
-        prev_state_change_message_uuid: None,
+        ..common::session("sess-1")
     };
 
     let json = serde_json::to_value(&session).unwrap();
@@ -42,21 +31,8 @@ fn session_with_last_lines_some_includes_field_in_json() {
     ];
 
     let session = Session {
-        session_id: "sess-2".into(),
-        transcript_path: None,
-        cwd: None,
-        permission_mode: None,
-        tmux_pane: None,
-        terminal_app: None,
-        current_state: None,
         last_lines: Some(lines.clone()),
-        last_updated: None,
-        branch: None,
-        tmux_session_name: None,
-        tmux_window_name: None,
-        pinned: false,
-        last_state_change_message_uuid: None,
-        prev_state_change_message_uuid: None,
+        ..common::session("sess-2")
     };
 
     let json = serde_json::to_value(&session).unwrap();
