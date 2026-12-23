@@ -10,10 +10,10 @@ use std::path::{Path, PathBuf};
 // @spec CFG-001, CFG-002, CFG-003
 pub fn config_path() -> PathBuf {
     // Check BOTSIGNAL_CONFIG environment variable first (useful for testing)
-    if let Ok(val) = std::env::var("BOTSIGNAL_CONFIG") {
-        if !val.is_empty() {
-            return PathBuf::from(val);
-        }
+    if let Ok(val) = std::env::var("BOTSIGNAL_CONFIG")
+        && !val.is_empty()
+    {
+        return PathBuf::from(val);
     }
 
     // Check ~/.config/botsignal/settings.toml first (XDG-style, cross-platform convention)
@@ -256,19 +256,18 @@ pub fn get_sound_for_type(config_path: &Path, notification_type: Option<&str>) -
     let settings = load_settings(config_path);
 
     // 1. Check per-type override first
-    if let Some(ntype) = notification_type {
-        if let Some(ref overrides) = settings.sound_overrides {
-            if let Some(sound) = overrides.get(ntype) {
-                return Some(sound.clone());
-            }
-        }
+    if let Some(ntype) = notification_type
+        && let Some(ref overrides) = settings.sound_overrides
+        && let Some(sound) = overrides.get(ntype)
+    {
+        return Some(sound.clone());
     }
 
     // 2. Check BOTSIGNAL_SOUND environment variable
-    if let Ok(val) = std::env::var("BOTSIGNAL_SOUND") {
-        if !val.is_empty() {
-            return Some(val);
-        }
+    if let Ok(val) = std::env::var("BOTSIGNAL_SOUND")
+        && !val.is_empty()
+    {
+        return Some(val);
     }
 
     // 3. Fall back to config file default

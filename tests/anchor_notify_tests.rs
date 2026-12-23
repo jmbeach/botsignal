@@ -14,7 +14,6 @@ use tempfile::NamedTempFile;
 #[derive(Debug, Deserialize)]
 struct SessionView {
     session_id: String,
-    current_state: Option<String>,
     prev_state_change_message_uuid: Option<String>,
     last_state_change_message_uuid: Option<String>,
 }

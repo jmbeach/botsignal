@@ -1,6 +1,10 @@
 // @spec PLAT-001, PLAT-002
 pub trait Platform: Send + Sync + 'static {
     fn check_prerequisites(&self);
+    // Each argument is a distinct field of the one notification being sent, and
+    // the list is the trait contract given in platform-design.md. Bundling them
+    // into a struct would be a design change to that contract.
+    #[allow(clippy::too_many_arguments)]
     fn send_notification(
         &self,
         title: &str,

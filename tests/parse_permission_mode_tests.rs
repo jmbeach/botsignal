@@ -14,7 +14,7 @@ fn parse_permission_mode_returns_last_value() {
     fs::create_dir_all(&tmp).unwrap();
 
     let jsonl_path = tmp.join("session.jsonl");
-    let lines = vec![
+    let lines = [
         serde_json::json!({"type": "user", "permissionMode": "default"}),
         serde_json::json!({"type": "user", "permissionMode": "acceptEdits"}),
     ];
@@ -50,7 +50,7 @@ fn parse_permission_mode_returns_none_for_no_user_entries() {
     fs::create_dir_all(&tmp).unwrap();
 
     let jsonl_path = tmp.join("session.jsonl");
-    let lines = vec![
+    let lines = [
         serde_json::json!({"type": "file-history-snapshot", "data": "something"}),
         serde_json::json!({"type": "assistant", "message": "hello"}),
     ];

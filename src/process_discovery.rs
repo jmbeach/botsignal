@@ -140,10 +140,9 @@ fn is_claude_process(p: &sysinfo::Process) -> bool {
     if let Some(file_name) = p
         .exe()
         .and_then(|ep| ep.file_name().map(|f| f.to_os_string()))
+        && file_name.to_string_lossy() == "claude"
     {
-        if file_name.to_string_lossy() == "claude" {
-            return true;
-        }
+        return true;
     }
     p.name().to_string_lossy() == "claude"
 }
@@ -718,12 +717,11 @@ pub fn infer_session_state(path: &str) -> String {
                         }
                     } else if let Some(arr) = c.as_array() {
                         for item in arr {
-                            if item.get("type").and_then(|t| t.as_str()) == Some("text") {
-                                if let Some(text) = item.get("text").and_then(|t| t.as_str()) {
-                                    if text == "[Request interrupted by user]" {
-                                        return "idle".to_string();
-                                    }
-                                }
+                            if item.get("type").and_then(|t| t.as_str()) == Some("text")
+                                && let Some(text) = item.get("text").and_then(|t| t.as_str())
+                                && text == "[Request interrupted by user]"
+                            {
+                                return "idle".to_string();
                             }
                         }
                     }

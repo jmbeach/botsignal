@@ -74,7 +74,7 @@ impl Platform for MockPlatform {
         });
         match &self.navigate_error {
             None => Ok(()),
-            Some(msg) => Err(std::io::Error::new(std::io::ErrorKind::Other, msg.clone())),
+            Some(msg) => Err(std::io::Error::other(msg.clone())),
         }
     }
 

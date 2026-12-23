@@ -34,7 +34,7 @@ fn anchors_initialized_on_session_discovery_with_uuid_entries() {
     // Transcript with several entries, two of which carry a "uuid" field.
     // The last uuid-bearing entry has uuid "uuid-Z".
     let session_id = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee";
-    let lines = vec![
+    let lines = [
         serde_json::json!({ "type": "user", "permissionMode": "default", "uuid": "uuid-A" }),
         serde_json::json!({ "type": "file-history-snapshot", "path": "/foo/bar.rs" }),
         serde_json::json!({ "type": "assistant", "uuid": "uuid-Z" }),
@@ -109,7 +109,7 @@ fn anchors_are_none_when_transcript_has_no_uuid_entries() {
 
     // Transcript with only non-uuid entries (permission-mode / file-history-snapshot style).
     let session_id = "bbbbbbbb-bbbb-cccc-dddd-eeeeeeeeeeee";
-    let lines = vec![
+    let lines = [
         serde_json::json!({ "type": "permission-mode", "mode": "default" }),
         serde_json::json!({ "type": "file-history-snapshot", "path": "/src/main.rs" }),
     ];

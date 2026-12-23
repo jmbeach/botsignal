@@ -149,10 +149,10 @@ impl Platform for MacPlatform {
         if let Some(icon_path) = crate::icon::ensure_icon_on_disk() {
             alerter.app_icon(icon_path.to_str().unwrap_or_default());
         }
-        if let Some(s) = sound {
-            if s != "none" {
-                alerter.sound(s);
-            }
+        if let Some(s) = sound
+            && s != "none"
+        {
+            alerter.sound(s);
         }
 
         eprintln!(
@@ -509,11 +509,11 @@ fn has_window_on_current_space(pid: i32) -> bool {
                 continue;
             }
             let num = CFNumber::wrap_under_get_rule(val as *const _);
-            if let Some(owner_pid) = num.to_i32() {
-                if owner_pid == pid {
-                    core_foundation::base::CFRelease(window_list as *mut _);
-                    return true;
-                }
+            if let Some(owner_pid) = num.to_i32()
+                && owner_pid == pid
+            {
+                core_foundation::base::CFRelease(window_list as *mut _);
+                return true;
             }
         }
 
@@ -1038,7 +1038,7 @@ mod tests {
                     stdout: stdout.into_bytes(),
                     stderr: Vec::new(),
                 }),
-                Err(msg) => Err(std::io::Error::new(std::io::ErrorKind::Other, msg)),
+                Err(msg) => Err(std::io::Error::other(msg)),
             }
         }
     }
