@@ -1,3 +1,5 @@
+mod common;
+
 use botsignal::models::{AppState, NotifyRequest, Session, State};
 use serde::Deserialize;
 use std::io::Write;
@@ -95,23 +97,9 @@ async fn notify_shifts_prev_and_last_on_real_state_change() {
     // Session starts with last = "uuid-A", prev = None, state = None so any
     // /notify will constitute a real state change (None -> something).
     let session = Session {
-        session_id: "sess-shift".into(),
         transcript_path: Some(transcript_path),
-        cwd: None,
-        permission_mode: None,
-        tmux_pane: None,
-        terminal_app: None,
-        current_state: None,
-        last_lines: None,
-        last_updated: None,
-        branch: None,
-        tmux_session_name: None,
-        tmux_window_name: None,
-        pinned: false,
-        // These fields do not yet exist — this is intentional: the test is
-        // expected to fail to compile until SESS-001 is implemented.
         last_state_change_message_uuid: Some("uuid-A".to_string()),
-        prev_state_change_message_uuid: None,
+        ..common::session("sess-shift")
     };
 
     let (base, _state) = start_server_with_session(session).await;
@@ -163,22 +151,11 @@ async fn notify_idempotent_same_state_does_not_advance_anchors() {
     // default notification_type also resolves to "waiting_for_user", so no
     // real state transition occurs.
     let session = Session {
-        session_id: "sess-idempotent".into(),
         transcript_path: Some(transcript_path),
-        cwd: None,
-        permission_mode: None,
-        tmux_pane: None,
-        terminal_app: None,
         current_state: Some("waiting_for_user".to_string()),
-        last_lines: None,
-        last_updated: None,
-        branch: None,
-        tmux_session_name: None,
-        tmux_window_name: None,
-        pinned: false,
-        // These fields do not yet exist — intentionally failing to compile.
         last_state_change_message_uuid: Some("uuid-L".to_string()),
         prev_state_change_message_uuid: Some("uuid-P".to_string()),
+        ..common::session("sess-idempotent")
     };
 
     let (base, _state) = start_server_with_session(session).await;
@@ -230,22 +207,9 @@ async fn notify_first_real_transition_promotes_last_to_prev() {
     // Freshly-discovered session: prev = None, last = "uuid-init",
     // current_state = None so any /notify triggers the first real transition.
     let session = Session {
-        session_id: "sess-first".into(),
         transcript_path: Some(transcript_path),
-        cwd: None,
-        permission_mode: None,
-        tmux_pane: None,
-        terminal_app: None,
-        current_state: None,
-        last_lines: None,
-        last_updated: None,
-        branch: None,
-        tmux_session_name: None,
-        tmux_window_name: None,
-        pinned: false,
-        // These fields do not yet exist — intentionally failing to compile.
         last_state_change_message_uuid: Some("uuid-init".to_string()),
-        prev_state_change_message_uuid: None,
+        ..common::session("sess-first")
     };
 
     let (base, _state) = start_server_with_session(session).await;

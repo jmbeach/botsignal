@@ -1,5 +1,7 @@
+mod common;
+
 use botsignal::models::{
-    AppState, NotifyRequest, Session, SessionAddRequest, State, StatusResponse,
+    AppState, NotifyRequest, State, StatusResponse,
 };
 use std::sync::{Arc, Mutex};
 
@@ -24,14 +26,7 @@ async fn session_add_sets_current_state_to_active() {
 
     client
         .post(format!("{base}/session-add"))
-        .json(&SessionAddRequest {
-            session_id: "state-test-1".into(),
-            transcript_path: None,
-            cwd: None,
-            permission_mode: None,
-            tmux_pane: None,
-            terminal_app: None,
-        })
+        .json(&common::session_add_request("state-test-1"))
         .send()
         .await
         .unwrap();
@@ -64,23 +59,7 @@ async fn discovered_session_has_null_current_state() {
     let mut state_inner = State::with_platform(botsignal::platform::NoopPlatform);
     state_inner.sessions.insert(
         "discovered-1".into(),
-        Session {
-            session_id: "discovered-1".into(),
-            transcript_path: None,
-            cwd: None,
-            permission_mode: None,
-            tmux_pane: None,
-            terminal_app: None,
-            current_state: None,
-            last_lines: None,
-            last_updated: None,
-            branch: None,
-            tmux_session_name: None,
-            tmux_window_name: None,
-            pinned: false,
-            last_state_change_message_uuid: None,
-            prev_state_change_message_uuid: None,
-        },
+        common::session("discovered-1"),
     );
     let state: AppState = Arc::new(Mutex::new(state_inner));
     let app = botsignal::build_router(state);
@@ -120,14 +99,7 @@ async fn status_response_includes_current_state_field() {
 
     client
         .post(format!("{base}/session-add"))
-        .json(&SessionAddRequest {
-            session_id: "state-field-test".into(),
-            transcript_path: None,
-            cwd: None,
-            permission_mode: None,
-            tmux_pane: None,
-            terminal_app: None,
-        })
+        .json(&common::session_add_request("state-field-test"))
         .send()
         .await
         .unwrap();
@@ -161,14 +133,7 @@ async fn stop_notification_sets_state_to_idle() {
     // First add a session (which should set state to active)
     client
         .post(format!("{base}/session-add"))
-        .json(&SessionAddRequest {
-            session_id: "stop-test".into(),
-            transcript_path: None,
-            cwd: None,
-            permission_mode: None,
-            tmux_pane: None,
-            terminal_app: None,
-        })
+        .json(&common::session_add_request("stop-test"))
         .send()
         .await
         .unwrap();

@@ -1,3 +1,5 @@
+mod common;
+
 use botsignal::models::{
     AppState, SessionAddRequest, SessionRemoveRequest, State, StatusResponse,
 };
@@ -23,14 +25,7 @@ async fn successful_session_add() {
 
     let resp = client
         .post(format!("{base}/session-add"))
-        .json(&SessionAddRequest {
-            session_id: "sess-1".into(),
-            transcript_path: None,
-            cwd: None,
-            permission_mode: None,
-            tmux_pane: None,
-            terminal_app: None,
-        })
+        .json(&common::session_add_request("sess-1"))
         .send()
         .await
         .unwrap();
@@ -47,12 +42,9 @@ async fn duplicate_session_add_updates_and_returns_200() {
     let resp1 = client
         .post(format!("{base}/session-add"))
         .json(&SessionAddRequest {
-            session_id: "sess-dup".into(),
-            transcript_path: None,
             cwd: Some("/first".into()),
-            permission_mode: None,
             tmux_pane: Some("pane-old".into()),
-            terminal_app: None,
+            ..common::session_add_request("sess-dup")
         })
         .send()
         .await
@@ -62,12 +54,9 @@ async fn duplicate_session_add_updates_and_returns_200() {
     let resp2 = client
         .post(format!("{base}/session-add"))
         .json(&SessionAddRequest {
-            session_id: "sess-dup".into(),
-            transcript_path: None,
             cwd: Some("/updated".into()),
-            permission_mode: None,
             tmux_pane: Some("pane-new".into()),
-            terminal_app: None,
+            ..common::session_add_request("sess-dup")
         })
         .send()
         .await
@@ -100,14 +89,7 @@ async fn successful_session_remove() {
     // Add a session first
     client
         .post(format!("{base}/session-add"))
-        .json(&SessionAddRequest {
-            session_id: "sess-rm".into(),
-            transcript_path: None,
-            cwd: None,
-            permission_mode: None,
-            tmux_pane: None,
-            terminal_app: None,
-        })
+        .json(&common::session_add_request("sess-rm"))
         .send()
         .await
         .unwrap();
@@ -166,14 +148,7 @@ async fn sessions_exist_in_status() {
     for id in ["alpha", "beta", "gamma"] {
         client
             .post(format!("{base}/session-add"))
-            .json(&SessionAddRequest {
-                session_id: id.into(),
-                transcript_path: None,
-                cwd: None,
-                permission_mode: None,
-                tmux_pane: None,
-                terminal_app: None,
-            })
+            .json(&common::session_add_request(id))
             .send()
             .await
             .unwrap();
@@ -221,12 +196,11 @@ async fn full_session_payload_all_fields_present() {
     client
         .post(format!("{base}/session-add"))
         .json(&SessionAddRequest {
-            session_id: "full-session".into(),
             transcript_path: Some("/tmp/transcript.jsonl".into()),
             cwd: Some("/home/user/project".into()),
             permission_mode: Some("plan".into()),
             tmux_pane: Some("%3".into()),
-            terminal_app: None,
+            ..common::session_add_request("full-session")
         })
         .send()
         .await

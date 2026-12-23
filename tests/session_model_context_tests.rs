@@ -1,26 +1,19 @@
 // Session serialization tests for branch, tmux_session_name, tmux_window_name fields
 
+mod common;
+
 use botsignal::models::Session;
 
 // @spec REG-001
 #[test]
 fn session_with_all_context_fields_serializes_to_json() {
     let session = Session {
-        session_id: "sess-ctx-1".into(),
-        transcript_path: None,
         cwd: Some("/home/user/project".into()),
-        permission_mode: None,
         tmux_pane: Some("%0".into()),
-        terminal_app: None,
-        current_state: None,
-        last_lines: None,
-        last_updated: None,
         branch: Some("feature/foo".into()),
         tmux_session_name: Some("dev".into()),
         tmux_window_name: Some("editor".into()),
-        pinned: false,
-        last_state_change_message_uuid: None,
-        prev_state_change_message_uuid: None,
+        ..common::session("sess-ctx-1")
     };
 
     let json = serde_json::to_value(&session).unwrap();
@@ -47,21 +40,10 @@ fn session_with_all_context_fields_serializes_to_json() {
 #[test]
 fn session_with_context_fields_none_omits_from_json() {
     let session = Session {
-        session_id: "sess-ctx-2".into(),
-        transcript_path: None,
-        cwd: None,
-        permission_mode: None,
-        tmux_pane: None,
-        terminal_app: None,
-        current_state: None,
-        last_lines: None,
-        last_updated: None,
         branch: None,
         tmux_session_name: None,
         tmux_window_name: None,
-        pinned: false,
-        last_state_change_message_uuid: None,
-        prev_state_change_message_uuid: None,
+        ..common::session("sess-ctx-2")
     };
 
     let json = serde_json::to_value(&session).unwrap();
@@ -105,21 +87,10 @@ fn deserializing_json_without_context_fields_defaults_to_none() {
 #[test]
 fn round_trip_preserves_context_field_values() {
     let session = Session {
-        session_id: "sess-ctx-4".into(),
-        transcript_path: None,
-        cwd: None,
-        permission_mode: None,
-        tmux_pane: None,
-        terminal_app: None,
-        current_state: None,
-        last_lines: None,
-        last_updated: None,
         branch: Some("main".into()),
         tmux_session_name: Some("work".into()),
         tmux_window_name: Some("build".into()),
-        pinned: false,
-        last_state_change_message_uuid: None,
-        prev_state_change_message_uuid: None,
+        ..common::session("sess-ctx-4")
     };
 
     let json_str = serde_json::to_string(&session).unwrap();

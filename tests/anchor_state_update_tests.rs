@@ -1,3 +1,5 @@
+mod common;
+
 use botsignal::models::{AppState, Session, State, StateUpdateRequest};
 use std::io::Write;
 use std::sync::{Arc, Mutex};
@@ -46,21 +48,11 @@ async fn state_update_shifts_both_anchors_on_real_state_change() {
 
     // Session starts with last = Some("uuid-A"), prev = None, state = "idle".
     let session = Session {
-        session_id: "anchor-su-sess".into(),
         transcript_path: Some(path.to_str().unwrap().to_string()),
         cwd: Some("/tmp/test".to_string()),
-        permission_mode: None,
-        tmux_pane: None,
-        terminal_app: None,
         current_state: Some("idle".into()),
-        last_lines: None,
-        last_updated: None,
-        branch: None,
-        tmux_session_name: None,
-        tmux_window_name: None,
-        pinned: false,
         last_state_change_message_uuid: Some("uuid-A".into()),
-        prev_state_change_message_uuid: None,
+        ..common::session("anchor-su-sess")
     };
 
     let state = state_with_session(session);
@@ -115,21 +107,12 @@ async fn state_update_same_state_does_not_advance_anchors() {
 
     // Session starts with prev = Some("uuid-P"), last = Some("uuid-L"), state = "idle".
     let session = Session {
-        session_id: "anchor-idem-sess".into(),
         transcript_path: Some(path.to_str().unwrap().to_string()),
         cwd: Some("/tmp/test".to_string()),
-        permission_mode: None,
-        tmux_pane: None,
-        terminal_app: None,
         current_state: Some("idle".into()),
-        last_lines: None,
-        last_updated: None,
-        branch: None,
-        tmux_session_name: None,
-        tmux_window_name: None,
-        pinned: false,
         last_state_change_message_uuid: Some("uuid-L".into()),
         prev_state_change_message_uuid: Some("uuid-P".into()),
+        ..common::session("anchor-idem-sess")
     };
 
     let state = state_with_session(session);

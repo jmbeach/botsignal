@@ -1,5 +1,7 @@
 // Integration tests for /status response with context fields
 
+mod common;
+
 use botsignal::models::{
     AppState, SessionAddRequest, State, StatusResponse,
 };
@@ -60,12 +62,8 @@ async fn status_includes_context_fields_when_present() {
     client
         .post(format!("{base}/session-add"))
         .json(&SessionAddRequest {
-            session_id: "sess-status-ctx".into(),
-            transcript_path: None,
             cwd: Some(dir.to_str().unwrap().into()),
-            permission_mode: None,
-            tmux_pane: None,
-            terminal_app: None,
+            ..common::session_add_request("sess-status-ctx")
         })
         .send()
         .await
@@ -112,12 +110,8 @@ async fn status_omits_context_fields_when_none() {
     client
         .post(format!("{base}/session-add"))
         .json(&SessionAddRequest {
-            session_id: "sess-status-no-ctx".into(),
-            transcript_path: None,
             cwd: Some(dir.to_str().unwrap().into()),
-            permission_mode: None,
-            tmux_pane: None,
-            terminal_app: None,
+            ..common::session_add_request("sess-status-no-ctx")
         })
         .send()
         .await

@@ -1,5 +1,7 @@
+mod common;
+
 use botsignal::models::{
-    AppState, NotifyRequest, Session, SessionAddRequest, State, StateUpdateRequest,
+    AppState, NotifyRequest, Session, State, StateUpdateRequest,
     StatusResponse,
 };
 use std::sync::{Arc, Mutex};
@@ -22,21 +24,9 @@ async fn start_server() -> String {
 #[test]
 fn session_struct_has_last_updated_field() {
     let session = Session {
-        session_id: "test-1".into(),
-        transcript_path: None,
-        cwd: None,
-        permission_mode: None,
-        tmux_pane: None,
-        terminal_app: None,
         current_state: Some("active".into()),
-        last_lines: None,
         last_updated: Some("2026-03-13T00:00:00Z".into()),
-        branch: None,
-        tmux_session_name: None,
-        tmux_window_name: None,
-        pinned: false,
-        last_state_change_message_uuid: None,
-        prev_state_change_message_uuid: None,
+        ..common::session("test-1")
     };
 
     let json = serde_json::to_value(&session).unwrap();
@@ -59,14 +49,7 @@ async fn session_add_sets_last_updated() {
 
     client
         .post(format!("{base}/session-add"))
-        .json(&SessionAddRequest {
-            session_id: "last-updated-add".into(),
-            transcript_path: None,
-            cwd: None,
-            permission_mode: None,
-            tmux_pane: None,
-            terminal_app: None,
-        })
+        .json(&common::session_add_request("last-updated-add"))
         .send()
         .await
         .unwrap();
@@ -105,14 +88,7 @@ async fn notify_updates_last_updated() {
     // Add session
     client
         .post(format!("{base}/session-add"))
-        .json(&SessionAddRequest {
-            session_id: "last-updated-notify".into(),
-            transcript_path: None,
-            cwd: None,
-            permission_mode: None,
-            tmux_pane: None,
-            terminal_app: None,
-        })
+        .json(&common::session_add_request("last-updated-notify"))
         .send()
         .await
         .unwrap();
@@ -181,14 +157,7 @@ async fn state_update_updates_last_updated() {
     // Add session
     client
         .post(format!("{base}/session-add"))
-        .json(&SessionAddRequest {
-            session_id: "last-updated-state".into(),
-            transcript_path: None,
-            cwd: None,
-            permission_mode: None,
-            tmux_pane: None,
-            terminal_app: None,
-        })
+        .json(&common::session_add_request("last-updated-state"))
         .send()
         .await
         .unwrap();

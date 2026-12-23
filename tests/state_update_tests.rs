@@ -1,5 +1,7 @@
+mod common;
+
 use botsignal::models::{
-    AppState, NotifyRequest, Session, SessionAddRequest, State,
+    AppState, NotifyRequest, State,
     StateUpdateRequest, StatusResponse,
 };
 use std::sync::{Arc, Mutex};
@@ -21,23 +23,7 @@ async fn start_server_with_session(session_id: &str) -> String {
     let mut state_inner = State::with_platform(botsignal::platform::NoopPlatform);
     state_inner.sessions.insert(
         session_id.into(),
-        Session {
-            session_id: session_id.into(),
-            transcript_path: None,
-            cwd: None,
-            permission_mode: None,
-            tmux_pane: None,
-            terminal_app: None,
-            current_state: None,
-            last_lines: None,
-            last_updated: None,
-            branch: None,
-            tmux_session_name: None,
-            tmux_window_name: None,
-            pinned: false,
-            last_state_change_message_uuid: None,
-            prev_state_change_message_uuid: None,
-        },
+        common::session(session_id),
     );
     let state: AppState = Arc::new(Mutex::new(state_inner));
     let app = botsignal::build_router(state);
@@ -62,14 +48,7 @@ async fn state_update_sets_session_state_and_returns_200() {
     // Register a session first
     client
         .post(format!("{base}/session-add"))
-        .json(&SessionAddRequest {
-            session_id: "state-sess".into(),
-            transcript_path: None,
-            cwd: None,
-            permission_mode: None,
-            tmux_pane: None,
-            terminal_app: None,
-        })
+        .json(&common::session_add_request("state-sess"))
         .send()
         .await
         .unwrap();
@@ -209,14 +188,7 @@ async fn state_update_active_from_idle_returns_200() {
     // Register a session (starts as active)
     client
         .post(format!("{base}/session-add"))
-        .json(&SessionAddRequest {
-            session_id: "active-test".into(),
-            transcript_path: None,
-            cwd: None,
-            permission_mode: None,
-            tmux_pane: None,
-            terminal_app: None,
-        })
+        .json(&common::session_add_request("active-test"))
         .send()
         .await
         .unwrap();
@@ -274,14 +246,7 @@ async fn state_update_active_is_idempotent() {
     // Register a session (starts as active)
     client
         .post(format!("{base}/session-add"))
-        .json(&SessionAddRequest {
-            session_id: "idem-test".into(),
-            transcript_path: None,
-            cwd: None,
-            permission_mode: None,
-            tmux_pane: None,
-            terminal_app: None,
-        })
+        .json(&common::session_add_request("idem-test"))
         .send()
         .await
         .unwrap();

@@ -1,3 +1,5 @@
+mod common;
+
 use botsignal::models::{Session, State};
 use botsignal::process_discovery::ProcessInfo;
 use botsignal::reaper::{check_session_liveness, run_sweep};
@@ -8,21 +10,8 @@ use std::time::SystemTime;
 /// Helper: create a Session with the given id and cwd.
 fn make_session(id: &str, cwd: &str) -> Session {
     Session {
-        session_id: id.to_string(),
         cwd: Some(cwd.to_string()),
-        transcript_path: None,
-        permission_mode: None,
-        tmux_pane: None,
-        terminal_app: None,
-        current_state: None,
-        last_lines: None,
-        last_updated: None,
-        branch: None,
-        tmux_session_name: None,
-        tmux_window_name: None,
-        pinned: false,
-        last_state_change_message_uuid: None,
-        prev_state_change_message_uuid: None,
+        ..common::session(id)
     }
 }
 

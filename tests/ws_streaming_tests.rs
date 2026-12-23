@@ -1,3 +1,5 @@
+mod common;
+
 use std::sync::{Arc, Mutex};
 
 use botsignal::models::{
@@ -59,41 +61,20 @@ async fn client_receives_snapshot_with_pre_populated_sessions() {
     state_inner.sessions.insert(
         "session-alpha".into(),
         Session {
-            session_id: "session-alpha".into(),
             transcript_path: Some("/tmp/alpha.jsonl".into()),
             cwd: Some("/home/user/project-a".into()),
             permission_mode: Some("default".into()),
-            tmux_pane: None,
-            terminal_app: None,
             current_state: Some("active".into()),
-            last_lines: None,
-            last_updated: None,
-            branch: None,
-            tmux_session_name: None,
-            tmux_window_name: None,
-            pinned: false,
-            last_state_change_message_uuid: None,
-            prev_state_change_message_uuid: None,
+            ..common::session("session-alpha")
         },
     );
     state_inner.sessions.insert(
         "session-beta".into(),
         Session {
-            session_id: "session-beta".into(),
-            transcript_path: None,
-            cwd: None,
-            permission_mode: None,
             tmux_pane: Some("%1".into()),
             terminal_app: Some("iTerm2".into()),
             current_state: Some("idle".into()),
-            last_lines: None,
-            last_updated: None,
-            branch: None,
-            tmux_session_name: None,
-            tmux_window_name: None,
-            pinned: false,
-            last_state_change_message_uuid: None,
-            prev_state_change_message_uuid: None,
+            ..common::session("session-beta")
         },
     );
     let state: AppState = Arc::new(Mutex::new(state_inner));
@@ -167,12 +148,10 @@ async fn session_added_event_sent_on_session_add() {
         .post(format!("{}/session-add", base_url))
         .header("Authorization", format!("Bearer {}", API_KEY))
         .json(&SessionAddRequest {
-            session_id: "new-session-1".into(),
             transcript_path: Some("/tmp/new.jsonl".into()),
             cwd: Some("/home/user/project".into()),
             permission_mode: Some("default".into()),
-            tmux_pane: None,
-            terminal_app: None,
+            ..common::session_add_request("new-session-1")
         })
         .send()
         .await
@@ -214,14 +193,7 @@ async fn session_removed_event_sent_on_session_remove() {
     client
         .post(format!("{}/session-add", base_url))
         .header("Authorization", format!("Bearer {}", API_KEY))
-        .json(&SessionAddRequest {
-            session_id: "remove-me".into(),
-            transcript_path: None,
-            cwd: None,
-            permission_mode: None,
-            tmux_pane: None,
-            terminal_app: None,
-        })
+        .json(&common::session_add_request("remove-me"))
         .send()
         .await
         .expect("session-add should complete");
@@ -285,14 +257,7 @@ async fn state_changed_event_sent_on_state_update() {
     client
         .post(format!("{}/session-add", base_url))
         .header("Authorization", format!("Bearer {}", API_KEY))
-        .json(&SessionAddRequest {
-            session_id: "state-update-test".into(),
-            transcript_path: None,
-            cwd: None,
-            permission_mode: None,
-            tmux_pane: None,
-            terminal_app: None,
-        })
+        .json(&common::session_add_request("state-update-test"))
         .send()
         .await
         .expect("session-add should complete");
@@ -362,14 +327,7 @@ async fn state_changed_event_sent_on_notify() {
     client
         .post(format!("{}/session-add", base_url))
         .header("Authorization", format!("Bearer {}", API_KEY))
-        .json(&SessionAddRequest {
-            session_id: "notify-test".into(),
-            transcript_path: None,
-            cwd: None,
-            permission_mode: None,
-            tmux_pane: None,
-            terminal_app: None,
-        })
+        .json(&common::session_add_request("notify-test"))
         .send()
         .await
         .expect("session-add should complete");

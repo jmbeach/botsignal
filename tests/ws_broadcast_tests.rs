@@ -1,3 +1,5 @@
+mod common;
+
 use botsignal::models::{State, StateEvent};
 
 // ---------------------------------------------------------------------------
@@ -9,21 +11,8 @@ use botsignal::models::{State, StateEvent};
 #[tokio::test]
 async fn state_event_session_added_variant_exists() {
     let session = botsignal::models::Session {
-        session_id: "test-1".into(),
-        transcript_path: None,
-        cwd: None,
-        permission_mode: None,
-        tmux_pane: None,
-        terminal_app: None,
         current_state: Some("active".into()),
-        last_lines: None,
-        last_updated: None,
-        branch: None,
-        tmux_session_name: None,
-        tmux_window_name: None,
-        pinned: false,
-        last_state_change_message_uuid: None,
-        prev_state_change_message_uuid: None,
+        ..common::session("test-1")
     };
 
     // This will fail to compile until StateEvent is defined with a SessionAdded variant
@@ -122,21 +111,8 @@ async fn broadcast_delivers_to_multiple_subscribers() {
 
     let event = StateEvent::SessionAdded {
         session: botsignal::models::Session {
-            session_id: "multi-sub-test".into(),
-            transcript_path: None,
-            cwd: None,
-            permission_mode: None,
-            tmux_pane: None,
-            terminal_app: None,
             current_state: Some("active".into()),
-            last_lines: None,
-            last_updated: None,
-            branch: None,
-            tmux_session_name: None,
-            tmux_window_name: None,
-            pinned: false,
-            last_state_change_message_uuid: None,
-            prev_state_change_message_uuid: None,
+            ..common::session("multi-sub-test")
         },
     };
 

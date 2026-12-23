@@ -1,7 +1,9 @@
 // Tests that the /notify route resolves sound from settings and passes it
 // to platform.send_notification().
 
-use botsignal::models::{AppState, Session, State};
+mod common;
+
+use botsignal::models::{AppState, State};
 use botsignal::platform::Platform;
 use std::io::Write;
 use std::sync::{Arc, Mutex};
@@ -81,23 +83,7 @@ async fn start_server(platform: MockPlatform) -> (String, Arc<Mutex<Vec<Recorded
     let mut state_inner = State::with_platform(platform);
     state_inner.sessions.insert(
         "sess-sound-test".into(),
-        Session {
-            session_id: "sess-sound-test".into(),
-            transcript_path: None,
-            cwd: None,
-            permission_mode: None,
-            tmux_pane: None,
-            terminal_app: None,
-            current_state: None,
-            last_lines: None,
-            last_updated: None,
-            branch: None,
-            tmux_session_name: None,
-            tmux_window_name: None,
-            pinned: false,
-            last_state_change_message_uuid: None,
-            prev_state_change_message_uuid: None,
-        },
+        common::session("sess-sound-test"),
     );
     let state: AppState = Arc::new(Mutex::new(state_inner));
     let app = botsignal::build_router(state);

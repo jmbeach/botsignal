@@ -1,3 +1,5 @@
+mod common;
+
 use botsignal::models::{AppState, Session, State};
 use std::sync::{Arc, Mutex};
 
@@ -38,21 +40,9 @@ async fn navigate_returns_200_for_valid_session_with_tmux_pane() {
     state_inner.sessions.insert(
         "abc123".into(),
         Session {
-            session_id: "abc123".into(),
-            transcript_path: None,
-            cwd: None,
-            permission_mode: None,
             tmux_pane: Some("%42".into()),
             terminal_app: Some("Ghostty".into()),
-            current_state: None,
-            last_lines: None,
-            last_updated: None,
-            branch: None,
-            tmux_session_name: None,
-            tmux_window_name: None,
-            pinned: false,
-            last_state_change_message_uuid: None,
-            prev_state_change_message_uuid: None,
+            ..common::session("abc123")
         },
     );
     let state: AppState = Arc::new(Mutex::new(state_inner));
@@ -109,21 +99,8 @@ async fn navigate_returns_422_for_session_without_tmux_pane() {
     state_inner.sessions.insert(
         "no-pane-session".into(),
         Session {
-            session_id: "no-pane-session".into(),
-            transcript_path: None,
-            cwd: None,
-            permission_mode: None,
-            tmux_pane: None,
             terminal_app: Some("Ghostty".into()),
-            current_state: None,
-            last_lines: None,
-            last_updated: None,
-            branch: None,
-            tmux_session_name: None,
-            tmux_window_name: None,
-            pinned: false,
-            last_state_change_message_uuid: None,
-            prev_state_change_message_uuid: None,
+            ..common::session("no-pane-session")
         },
     );
     let state: AppState = Arc::new(Mutex::new(state_inner));
