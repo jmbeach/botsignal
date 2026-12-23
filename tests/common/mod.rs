@@ -18,6 +18,7 @@ pub fn session(id: impl Into<String>) -> Session {
         session_id: id.into(),
         transcript_path: None,
         cwd: None,
+        pid: None,
         permission_mode: None,
         tmux_pane: None,
         terminal_app: None,
@@ -42,5 +43,6 @@ pub fn session_add_request(id: impl Into<String>) -> SessionAddRequest {
         permission_mode: None,
         tmux_pane: None,
         terminal_app: None,
+        pid: None,
     }
 }

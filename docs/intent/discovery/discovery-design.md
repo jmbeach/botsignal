@@ -23,6 +23,12 @@ Discovery is deliberately the *only* startup detection path. Earlier tmux-based 
 
 This segment also owns terminal-emulator detection (`detect_terminal_from_env`, `detect_terminal_app`) and git-branch resolution (`resolve_git_branch`) — both used at discovery, and both consumed elsewhere (the settings segment's terminal resolver, and session registration on `/session-add`).
 
+## Process identity
+
+One session can appear in the process table as several Claude processes, because the runtime spawns a child of itself. The session's process is the **topmost** of an unbroken parent-child run of Claude processes. Enumeration keeps only that one. A Claude session launched from another session's shell has the shell as its parent, so it is a separate session with its own process.
+
+`find_claude_ancestor()` answers the same question from inside a session: starting at the current process, it climbs to the nearest Claude ancestor, then keeps climbing while the parent is also Claude, and returns that pid. Both paths use the same Claude-process test and the same topmost rule, so the pid a hook reports is one that enumeration also lists. The search for the nearest Claude ancestor covers at most 20 ancestors, and returns `None` when it finds none or an ancestor cannot be read first. The cap does not apply to the climb from there, which ends at the first parent that is not Claude or cannot be read; stopping it early would report a pid that enumeration drops.
+
 ## The matching chain
 
 A Claude process knows its cwd; a transcript knows its project directory. Neither knows the other, so matching is a chain of two heuristics.
@@ -45,7 +51,7 @@ Several Claude processes frequently share one project directory, so several proc
 
 Newest-first is the heuristic that makes the common case right: when two sessions run in one directory, the newer process is the one that owns the newer transcript. The result is a best-effort assignment, not a proof — nothing in the process or the transcript actually names the other.
 
-Dropping unmatched processes is deliberate. A session with no transcript would carry no state, no permission mode, and no anchor, and the reaper would keep it alive indefinitely because a process for its cwd does exist.
+Dropping unmatched processes is deliberate. A session with no transcript would carry no state, no permission mode, and no anchor, and it would stay listed for as long as its process ran.
 
 ## Enrichment of a discovered session
 
@@ -54,6 +60,7 @@ Dropping unmatched processes is deliberate. A session with no transcript would c
 | `session_id` | transcript filename stem (the `.jsonl` basename) |
 | `transcript_path` | matched candidate's path |
 | `cwd` | the process's cwd |
+| `pid` | the process's pid when the assignment is unambiguous; otherwise `None` (below) |
 | `tmux_pane` | pane whose shell pid equals the process's `parent_pid`, via `build_pane_pid_map()` |
 | `tmux_session_name`, `tmux_window_name` | `resolve_tmux_context(pane)`, both `None` when no pane |
 | `terminal_app` | `"tmux"` when a pane was found; otherwise `detect_terminal_from_env()` (may be `None`) |
@@ -64,6 +71,8 @@ Dropping unmatched processes is deliberate. A session with no transcript would c
 | `last_state_change_message_uuid` | newest uuid-bearing transcript entry |
 | `prev_state_change_message_uuid` | `None` |
 | `last_lines`, `pinned` | `None` / `false` |
+
+An assignment is unambiguous when no other enumerated process had any of the same candidate transcripts. When processes do share candidates, recency decides which transcript goes to which process, and that guess can be backwards. Recording a guessed pid would let the reaper delete the live session and keep the dead one, so those sessions carry no pid and are tracked by directory until a hook registers them.
 
 The pane lookup keys on the *shell* pid of each pane matched against the Claude process's parent pid, which holds when Claude is launched directly from the pane's shell. A wrapper script, `env`, or a subshell between the two inserts an extra ancestor, the parent pid stops matching any pane, and the session is built with `tmux_pane: None` and no diagnostic.
 
@@ -103,10 +112,15 @@ The same function enriches sessions registered through `/session-add`, so branch
 - **daemon** owns *when* discovery runs (once, before the reaper and poller are spawned) and how its results are merged into the session map; this segment owns what a discovery pass returns.
 - **session-state** owns transcript state inference and its rules; discovery only applies them to each session it builds. Anchor semantics, including the `prev = None` baseline that discovery leaves behind, are specified there (`SESS-*`).
 - **transcripts** owns the mechanical JSONL readers this segment calls (`parse_permission_mode`, `read_last_message_uuid`, tail reads).
-- **reaper** reuses this segment's process enumeration for its liveness sweeps; the sweep cadence, cwd-equality liveness test, and grace period are its own (`REAP-*`).
+- **reaper** reuses this segment's process enumeration for its liveness sweeps; the sweep cadence, liveness test, and grace period are its own (`REAP-*`).
+- **cli** calls `find_claude_ancestor` to learn which process a hook ran under; what it sends is its own (`CLI-*`).
 - **settings** owns the terminal *precedence resolver* (`get_terminal_app`) that consumes this segment's auto-detection as its highest-priority input, along with the `BOTSIGNAL_TERMINAL` and config-file fallbacks (`CFG-*`).
 - **session-registry** owns the `Session` model these results populate; this segment specifies only which fields discovery fills and from where.
 - **platform** owns the tmux focus and activation that consume `tmux_pane` and `terminal_app`.
+
+## Relies on
+
+- Discovered sessions are built as registry records, with an unknown pid left null (`session-registry` § The `Session` record, REG-001). Pinned by `processes_sharing_a_directory_leave_the_pid_null` in `tests/discovery_pid_tests.rs`.
 
 ## Decisions & Alternatives
 
@@ -115,24 +129,24 @@ The same function enriches sessions registered through `/session-add`, so branch
 | Startup detection mechanism | OS process inspection, sole path | tmux `pane_current_command` string matching | The Claude CLI reports its version string as the pane command, so name matching silently missed live sessions. Process inspection also finds sessions outside tmux at all. |
 | Claude-process test | exe filename `claude`, then kernel process name `claude` | exe filename only; command-line matching | Native installs run a versioned binary (`.../versions/2.1.92`), so the exe filename is not `claude` while the kernel name still is. The exe check stays first because it is the more specific signal. |
 | Child-process handling | Drop any Claude process whose parent is also a Claude process | Keep all; dedup them later | The runtime self-spawns a child; parent and child share a cwd and would compete for the same transcript, producing a phantom second session. |
+| Pid on a discovered session | Recorded only when no other process shares its candidate transcripts | Always record the assigned process's pid; never record it | Assignment among processes sharing a directory is a recency guess, and a wrong pid makes the reaper delete a live session. Without one, a dead session may linger, which is the milder error. |
 | Transcript↔process matching | Real project path from `sessions-index.json`, encoded directory name as fallback | Encoded name only | [inferred] The index carries the unambiguous absolute path; the encoding is lossy and only worth using when the index is unavailable. |
 | Subdirectory matching | cwd may be a proper subdirectory of the project path | Exact cwd equality only | A session started in a subdirectory of the project still writes to the project's transcript directory; requiring the remainder to begin with `/` keeps sibling directories with a shared name prefix from matching. |
 | Fallback trigger | Encoded matching runs only when direct matching returns nothing | Always union both | [inferred] The encoded comparison is the lossy one; letting it add candidates alongside good direct matches would import collisions into cases that did not need it. |
 | Transcript age filter | Keep transcripts modified after `start - 5s` | No filter; exact start-time cutoff | Old transcripts in the same directory belong to finished sessions. The grace absorbs whole-second process start times and first-write ordering; a strict cutoff drops the brand-new session's own transcript. |
 | Multi-process assignment | Newest process claims the newest unclaimed transcript | First-come by pid order; assign all candidates to all processes | [inferred] Neither side names the other, so recency is the only available correlation, and it is right in the common case of a new session in a directory that already had one. |
-| Unmatched processes | Dropped from the result | Emit a transcript-less session | [inferred] Such a session would have no state, no permission mode, and no anchor, and the reaper (which tests liveness by cwd) would never remove it. |
+| Unmatched processes | Dropped from the result | Emit a transcript-less session | [inferred] Such a session would have no state, no permission mode, and no anchor, and it would stay listed for as long as its process ran. |
 | `terminal_app` for tmux sessions | Literal sentinel `"tmux"` | Record the real emulator and a separate `in_tmux` flag | The value drives click-to-focus routing: `"tmux"` means focus a pane, anything else means activate an application. The emulator to activate is resolved separately from settings. |
 | Terminal detection order | Terminal-specific env vars, then `TERM_PROGRAM`, then process-tree walk | Process walk first | Terminal-specific variables are set only by the emulator that owns them, so they are unambiguous; `TERM_PROGRAM` is generic and sometimes inherited; the process walk is the least reliable and most expensive. |
-| Process-walk depth | Capped at 20 ancestors | Unbounded walk to pid 1 | [inferred] A bound guarantees termination regardless of what the process table reports; no real terminal sits 20 levels above a session. |
+| Process-walk depth | Searches for a terminal or a Claude process are capped at 20 ancestors | Unbounded walk to pid 1 | [inferred] A bound guarantees termination regardless of what the process table reports; no real terminal sits 20 levels above a session. |
 | Terminal detection at discovery | `detect_terminal_from_env()` only | `detect_terminal_app()` (env + process walk) | Walking the *daemon's* ancestors says nothing about a session discovered elsewhere; the env read is at least a plausible guess for same-terminal sessions and is far cheaper. |
 | Branch resolution | Shell out to `git rev-parse` per session | Parse `.git/HEAD`; link a git library | [inferred] One short-lived process per discovered session at startup is cheap, and git's own answer stays correct for worktrees, submodules, and detached heads without reimplementation. |
 
 ## Open Questions & Future Decisions
 
-1. **Should a discovered session record its pid?** Discovery knows the pid but discards it; the reaper consequently tests liveness by cwd string equality and cannot distinguish two sessions in one directory. Carrying the pid through would fix that at the cost of a field that goes stale in a different way.
-2. **Should discovery detect the terminal of the discovered session rather than of the daemon?** Reading another process's environment is possible but neither cheap nor uniform across operating systems; today's answer is knowingly approximate.
-3. **Should the pane lookup walk the ancestor chain?** Matching the pane shell pid against the process's *parent* pid alone fails for any wrapper between shell and Claude; walking up until a pid appears in the pane map would cover it, at the risk of attributing a nested session to an ancestor's pane.
-4. **Should a process that matched no transcript be surfaced at all?** Dropping it silently means a session the user can see in their terminal is absent from `/status` with no explanation anywhere.
+1. **Should discovery detect the terminal of the discovered session rather than of the daemon?** Reading another process's environment is possible but neither cheap nor uniform across operating systems; today's answer is knowingly approximate.
+2. **Should the pane lookup walk the ancestor chain?** Matching the pane shell pid against the process's *parent* pid alone fails for any wrapper between shell and Claude; walking up until a pid appears in the pane map would cover it, at the risk of attributing a nested session to an ancestor's pane.
+3. **Should a process that matched no transcript be surfaced at all?** Dropping it silently means a session the user can see in their terminal is absent from `/status` with no explanation anywhere.
 
 ## Technical Debt & Inconsistencies
 

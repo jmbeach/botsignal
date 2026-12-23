@@ -7,8 +7,8 @@ prefix: REG
 
 ## Session record & serialization
 
-- [x] **REG-001**: The system shall represent each tracked session as a record keyed by `session_id`, carrying `transcript_path`, `cwd`, `permission_mode`, `tmux_pane`, `terminal_app`, `current_state`, `last_updated`, `last_state_change_message_uuid`, `prev_state_change_message_uuid`, `branch`, `tmux_session_name`, `tmux_window_name`, `last_lines`, and `pinned`, using those names verbatim on the wire.
-- [x] **REG-002**: When serializing a session, the system shall always emit `transcript_path`, `cwd`, `permission_mode`, `tmux_pane`, `terminal_app`, `current_state`, `last_updated`, `last_state_change_message_uuid`, and `prev_state_change_message_uuid`, using `null` when the value is absent.
+- [x] **REG-001**: The system shall represent each tracked session as a record keyed by `session_id`, carrying `transcript_path`, `cwd`, `pid`, `permission_mode`, `tmux_pane`, `terminal_app`, `current_state`, `last_updated`, `last_state_change_message_uuid`, `prev_state_change_message_uuid`, `branch`, `tmux_session_name`, `tmux_window_name`, `last_lines`, and `pinned`, using those names verbatim on the wire.
+- [x] **REG-002**: When serializing a session, the system shall always emit `transcript_path`, `cwd`, `pid`, `permission_mode`, `tmux_pane`, `terminal_app`, `current_state`, `last_updated`, `last_state_change_message_uuid`, and `prev_state_change_message_uuid`, using `null` when the value is absent.
 - [x] **REG-003**: When serializing a session, the system shall omit the `last_lines`, `branch`, `tmux_session_name`, and `tmux_window_name` keys entirely when their values are absent.
 - [x] **REG-004**: The system shall always emit a session's `pinned` boolean, defaulting it to `false` for any session record that does not specify it.
 
@@ -22,12 +22,16 @@ prefix: REG
 - [x] **REG-010**: When registering a session via `POST /session-add`, the system shall store the request's `terminal_app` verbatim, including the literal `"tmux"` sentinel that marks the session as focus-routed through tmux rather than through a terminal application.
 - [x] **REG-011**: When registering a session via `POST /session-add`, the system shall set `pinned` to `false` and `last_updated` to the current UTC time in RFC3339 format.
 - [x] **REG-012**: When a session is registered via `POST /session-add`, the system shall broadcast a `SessionAdded` event carrying the stored session.
+- [x] **REG-032**: When registering a session via `POST /session-add`, the system shall set the session's `pid` to the request's `pid` without checking that such a process exists, and to null when the request omits it, including when the record being replaced had one.
+- [x] **REG-033**: When registering a session via `POST /session-add`, the system shall clear any stale-candidate record held for that `session_id`, in the same critical section that stores the session.
+- [x] **REG-035**: If a `POST /session-add` request carries a non-null `pid` that is not a whole number from 0 to 4294967295, then the system shall respond `422 Unprocessable Entity` and leave the registry unchanged.
 - [D] **REG-028**: When a `POST /session-add` request is received for a `session_id` that already exists, the system shall preserve that session's `pinned` flag and both state-change anchors while refreshing the payload-derived fields.
 
 ## Deregistration — `POST /session-remove`
 
 - [x] **REG-013**: When a `POST /session-remove` request is received for a known session, the system shall delete that session from the registry, broadcast a `SessionRemoved` event, and respond `200 OK`.
 - [x] **REG-014**: When a `POST /session-remove` request is received for a `session_id` that is not in the registry, the system shall respond `200 OK` and broadcast nothing.
+- [x] **REG-034**: When a `POST /session-remove` request is received, the system shall clear any stale-candidate record held for that `session_id`.
 - [x] **REG-015**: The system shall also allow sessions to leave the registry without a `POST /session-remove` request, via the reaper's liveness sweep (`REAP-*`), which deletes the record and broadcasts `SessionRemoved` through the same path.
 
 ## Reading — `GET /status`

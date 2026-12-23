@@ -28,7 +28,9 @@ arrows:
     sampled: 2026-08-02
     audited: null
     blocks: []
-    blockedBy: []
+    blockedBy:
+      - discovery
+      - session-registry
     detail: cli.md
     next: "Implement CLI-028 — the four hook subcommands must report a non-success daemon response instead of exiting 0 — then factor the five near-identical client bodies into one helper so error handling lives in a single place."
     drift: null
@@ -57,10 +59,13 @@ arrows:
     status: MAPPED
     sampled: 2026-08-02
     audited: null
-    blocks: []
+    blocks:
+      - cli
+      - discovery
+      - reaper
     blockedBy: []
     detail: session-registry.md
-    next: "No open gap specs. Revisit REG-028 (currently deferred): a duplicate POST /session-add resets pinned and both state-change anchors, which the LLD records as a real defect rather than an accepted behaviour. Then verify specs against tests to reach AUDITED."
+    next: "Revisit REG-028 (currently deferred): a duplicate POST /session-add resets pinned and both state-change anchors, which the LLD records as a real defect rather than an accepted behaviour."
     drift: "REG-019 and the LLD disagree on the /status shape for a missing transcript: the spec says the last_lines key is omitted, the written contract elsewhere says null. The existing test cannot tell the two apart."
 
   session-state:
@@ -97,10 +102,13 @@ arrows:
     status: MAPPED
     sampled: 2026-08-02
     audited: null
-    blocks: []
-    blockedBy: []
+    blocks:
+      - cli
+      - reaper
+    blockedBy:
+      - session-registry
     detail: discovery.md
-    next: "No open gap specs. Close the coverage hole before auditing: enumerate_claude_processes, is_claude_process, child-process pruning, build_pane_pid_map and the pane/parent-pid join have no tests anywhere, so DISC-001 to DISC-003 and DISC-014 rest on unexercised code."
+    next: "Close the coverage hole before auditing: build_pane_pid_map and the pane/parent-pid join have no tests anywhere, and enumerate_claude_processes and is_claude_process are exercised only by one nested-pair test."
     drift: null
 
   reaper:
@@ -108,9 +116,11 @@ arrows:
     sampled: 2026-08-02
     audited: null
     blocks: []
-    blockedBy: []
+    blockedBy:
+      - discovery
+      - session-registry
     detail: reaper.md
-    next: "Implement REAP-007 — treat a session whose tmux_pane has left tmux list-panes as stale — so that a closed pane is reaped even when a sibling process keeps its directory alive."
+    next: "Distinguish a failed process listing from an empty one (bts-bsf), so two failed enumerations in a row cannot remove every session."
     drift: null
 
   notifications:

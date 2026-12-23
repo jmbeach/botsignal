@@ -24,6 +24,8 @@ prefix: CLI
 
 - [x] **CLI-010**: When `session-add` runs, the CLI shall POST to `/session-add` a body carrying the payload's `session_id`, `transcript_path`, `cwd`, and `permission_mode`, plus the tmux pane from its positional argument and a resolved `terminal_app`.
 - [x] **CLI-011**: When `session-add` runs with a tmux pane argument, the CLI shall set `terminal_app` to the literal `"tmux"`; when it runs without one, the CLI shall set `terminal_app` to the terminal resolved from environment auto-detection and the config file.
+- [x] **CLI-029**: When `session-add` runs beneath a Claude process, the CLI shall include in its `/session-add` request the pid identified by DISC-026.
+- [x] **CLI-030**: If `session-add` finds no Claude process above it (DISC-027), then the CLI shall send its `/session-add` request with a null `pid` and shall report no error for the missing pid.
 - [x] **CLI-012**: When `session-remove` runs, the CLI shall POST the payload's `session_id` to `/session-remove`.
 - [x] **CLI-013**: When `state-active` runs, the CLI shall POST `{ session_id, state: "active" }` to `/state-update`.
 - [x] **CLI-014**: When `notify` runs, the CLI shall normalize the stdin payload into a notify request, set its `tmux_pane` field from the positional argument (absent when no argument was given), and POST it to `/notify`.

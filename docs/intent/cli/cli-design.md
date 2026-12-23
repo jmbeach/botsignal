@@ -63,6 +63,8 @@ Because the client and the daemon read the same three resolvers from the same en
 
 `session-add` additionally resolves the terminal app to record alongside the session. When a pane argument is present it sends the literal `"tmux"` — a sentinel meaning "this session lives in a tmux pane, ask the daemon's own terminal default when you need a real app name". When there is no pane, it auto-detects the terminal from the environment and lets the config override it, because outside tmux the terminal app is the only handle a notification click has.
 
+`session-add` also sends the pid of the Claude process it runs under, found by climbing its own process ancestors. The hook payload does not name that process, and only the hook's side of the connection can see it. When no Claude ancestor is found, as when a person runs the command from a plain shell, the request carries no pid and registration proceeds; this is not an error.
+
 ## Exit codes and error reporting
 
 All errors are written to stderr with an `Error: ` prefix; nothing diagnostic goes to stdout, which is reserved for `keygen`'s key and the debug dump. A client subcommand exits 1 when stdin cannot be read, when stdin is not valid JSON, or when the HTTP request fails at the transport layer (daemon not running). It exits 0 otherwise.
@@ -78,7 +80,12 @@ All errors are written to stderr with an `Error: ` prefix; nothing diagnostic go
 - **session-registry** (`REG-*`) owns what `/session-add` and `/session-remove` do with a request, including how the `"tmux"` sentinel is later filtered.
 - **session-state** (`SESS-*`) owns the state each request produces; `state-active` is one of its named triggers.
 - **platform** (`PLAT-*`) owns pane focus and terminal activation, and the `/navigate` route belongs to it; this segment owns the `navigate --session-id` client only.
-- **discovery** (`DISC-*`) owns `detect_terminal_app` and `enumerate_claude_processes`; this segment calls them from `session-add` and `debug get-claude-processes`.
+- **discovery** (`DISC-*`) owns `detect_terminal_app`, `find_claude_ancestor`, and `enumerate_claude_processes`; this segment calls the first two from `session-add` and the last from `debug get-claude-processes`.
+
+## Relies on
+
+- `session-add` sends the pid that discovery identifies as the session's process (`discovery` § Process identity, DISC-026, DISC-027). Pinned by `a_hook_registered_session_lives_exactly_as_long_as_its_claude_process` in `tests/claude_ancestor_tests.rs`.
+- The pid travels in the registration request's field for it (`session-registry` § Registration: `POST /session-add`, REG-032). Pinned by `sends_the_pid_of_the_claude_process_above_an_intermediate_shell` in the same file.
 
 ## Decisions & Alternatives
 
@@ -86,6 +93,7 @@ All errors are written to stderr with an `Error: ` prefix; nothing diagnostic go
 |----------|--------|------------------------|-----------|
 | Hook adapter shape | One binary with per-event subcommands, hook JSON on stdin | Hooks `curl` the API; a wrapper shell script per event | Stdin parsing, pane capture, and key handling stay in one place; hook config is one line per event and survives payload-format changes. |
 | Pane as CLI argument, not payload field | Positional optional arg, `$TMUX_PANE` expanded by the shell | Read `TMUX_PANE` from the CLI's own environment | [inferred] The hook command runs in the session's pane, so the shell already has the value; an explicit argument makes the association visible in hook config and testable without a live tmux. |
+| Source of the session's pid | `session-add` climbs its own process ancestors | A `$PPID` argument in hook config; the daemon infers it from the connection | Hook configs keep working unchanged, and the immediate parent may be a shell or a nested Claude child rather than the session's process. |
 | One `notify` subcommand for three hook events | Branch on `hook_event_name` inside `build_notify_request` | `notify`, `notify-stop`, `notify-question` subcommands | All three produce the same daemon call; branching in code keeps hook config uniform and lets a new hook event be absorbed without users re-editing `settings.json`. |
 | Ignored `PreToolUse` events | Return `None` and exit 0 silently | Exit non-zero; send nothing but log | A `PreToolUse` hook without a matcher fires on every tool call; a loud failure per tool call would be worse than silence. Exit 0 keeps Claude Code from reporting a hook error. |
 | Truncation limits 80 / 200 | Title 80, body 200, char-aware with `...` | No truncation; single shared limit | [inferred] Notification titles are elided by the OS well before 200 chars, so a separate, tighter title budget keeps the question readable; the body limit bounds an arbitrarily long assistant message. |

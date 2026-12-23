@@ -196,6 +196,36 @@ pub fn enumerate_claude_processes() -> Vec<ProcessInfo> {
     processes
 }
 
+/// Find the Claude process the current process runs under: the nearest Claude
+/// ancestor within 20 levels, then up through any parents that are also Claude,
+/// so the result is the process enumeration keeps (DISC-003).
+// @spec DISC-026, DISC-027
+pub fn find_claude_ancestor() -> Option<u32> {
+    const SEARCH_DEPTH: usize = 20;
+    let sys = System::new_with_specifics(
+        RefreshKind::nothing()
+            .with_processes(ProcessRefreshKind::nothing().with_exe(UpdateKind::Always)),
+    );
+    let mut pid = sysinfo::get_current_pid().ok()?;
+    let mut found = None;
+    for _ in 0..SEARCH_DEPTH {
+        pid = sys.process(pid)?.parent()?;
+        let ancestor = sys.process(pid)?;
+        if is_claude_process(ancestor) {
+            found = Some(ancestor);
+            break;
+        }
+    }
+    let mut claude = found?;
+    while let Some(parent) = claude.parent().and_then(|ppid| sys.process(ppid)) {
+        if !is_claude_process(parent) {
+            break;
+        }
+        claude = parent;
+    }
+    Some(claude.pid().as_u32())
+}
+
 // @spec DISC-011
 pub fn discover_sessions() -> Vec<Session> {
     let claude_processes = enumerate_claude_processes();
@@ -203,7 +233,7 @@ pub fn discover_sessions() -> Vec<Session> {
     discover_sessions_with_processes(claude_processes, &pane_pid_map)
 }
 
-// @spec DISC-012, DISC-013, DISC-014, DISC-015, DISC-016, DISC-017, DISC-018, SESS-001, SESS-011
+// @spec DISC-012, DISC-013, DISC-014, DISC-015, DISC-016, DISC-017, DISC-018, DISC-028, DISC-029, SESS-001, SESS-011
 pub fn discover_sessions_with_processes(
     claude_processes: Vec<ProcessInfo>,
     pane_pid_map: &HashMap<u32, String>,
@@ -301,6 +331,26 @@ pub fn discover_sessions_with_processes(
 
     let dedup_results = deduplicate_sessions(&claude_processes, &candidate_sessions_per_process);
 
+    // A process is sure of its session only when no other process could claim
+    // any of its candidate transcripts; otherwise the recency match may be wrong.
+    let mut claimants: HashMap<&str, usize> = HashMap::new();
+    for candidates in &candidate_sessions_per_process {
+        let ids: HashSet<&str> = candidates.iter().map(|c| c.session_id.as_str()).collect();
+        for id in ids {
+            *claimants.entry(id).or_default() += 1;
+        }
+    }
+    let unambiguous_pids: HashSet<u32> = claude_processes
+        .iter()
+        .zip(&candidate_sessions_per_process)
+        .filter(|(_, candidates)| {
+            candidates
+                .iter()
+                .all(|c| claimants[c.session_id.as_str()] == 1)
+        })
+        .map(|(proc, _)| proc.pid)
+        .collect();
+
     dedup_results
         .into_iter()
         .filter_map(|r| {
@@ -353,6 +403,7 @@ pub fn discover_sessions_with_processes(
             Some(Session {
                 session_id,
                 cwd: Some(proc.cwd.clone()),
+                pid: unambiguous_pids.contains(&proc.pid).then_some(proc.pid),
                 transcript_path,
                 tmux_pane,
                 permission_mode,

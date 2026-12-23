@@ -1,18 +1,23 @@
 mod common;
 
-use botsignal::models::{Session, State};
+use botsignal::models::{AppState, Session, State};
 use botsignal::process_discovery::ProcessInfo;
-use botsignal::reaper::{check_session_liveness, run_sweep};
-use std::collections::HashMap;
+use botsignal::reaper::{resolve_cwds, run_sweep, run_sweep_shared};
+use serde_json::{Value, json};
 use std::sync::{Arc, Mutex};
 use std::time::SystemTime;
 
-/// Helper: create a Session with the given id and cwd.
+/// Helper: create a Session with the given id and cwd, and no pid.
 fn make_session(id: &str, cwd: &str) -> Session {
     Session {
         cwd: Some(cwd.to_string()),
         ..common::session(id)
     }
+}
+
+/// Helper: build a Session from its wire form, for records carrying a `pid`.
+fn session_from_json(record: Value) -> Session {
+    serde_json::from_value(record).unwrap()
 }
 
 /// Helper: create a ProcessInfo with the given pid and cwd.
@@ -25,79 +30,224 @@ fn make_process(pid: u32, cwd: &str) -> ProcessInfo {
     }
 }
 
-/// Helper: build a State pre-loaded with sessions.
-fn state_with_sessions(sessions: Vec<Session>) -> State {
+/// Helper: build shared state pre-loaded with sessions.
+fn state_with_sessions(sessions: Vec<Session>) -> AppState {
     let mut state = State::with_platform(botsignal::platform::NoopPlatform);
     for s in sessions {
         state.sessions.insert(s.session_id.clone(), s);
     }
-    state
+    Arc::new(Mutex::new(state))
+}
+
+/// Helper: run one sweep over the sessions and return the ids it found stale, sorted.
+fn stale_after_one_sweep(sessions: Vec<Session>, processes: &[ProcessInfo]) -> Vec<String> {
+    let state = state_with_sessions(sessions);
+    run_sweep_shared(&state, processes);
+    let mut stale: Vec<String> = state.lock().unwrap().stale_candidates.iter().cloned().collect();
+    stale.sort();
+    stale
 }
 
 // ---------------------------------------------------------------------------
-// Test 1: check_session_liveness identifies stale sessions by CWD
-// Sessions whose CWD doesn't match any running process should be stale.
+// Sessions with no pid: judged by working directory
 // ---------------------------------------------------------------------------
-// @spec REAP-004
+
+// @spec REAP-004, REAP-005
 #[test]
-fn check_session_liveness_detects_stale_sessions() {
-    let sessions: HashMap<String, Session> = [
-        make_session("sess-1", "/home/user/project-a"),
-        make_session("sess-2", "/home/user/project-b"),
-    ]
-    .into_iter()
-    .map(|s| (s.session_id.clone(), s))
-    .collect();
-
-    // Only one process running, in project-a. sess-2 should be stale.
-    let processes = vec![make_process(100, "/home/user/project-a")];
-
-    let stale_ids = check_session_liveness(&sessions, &processes);
-
-    assert!(stale_ids.contains(&"sess-2".to_string()));
-    assert!(!stale_ids.contains(&"sess-1".to_string()));
+fn pidless_session_is_alive_only_while_a_process_runs_in_its_directory() {
+    let stale = stale_after_one_sweep(
+        vec![
+            make_session("sess-1", "/home/user/project-a"),
+            make_session("sess-2", "/home/user/project-b"),
+        ],
+        &[make_process(100, "/home/user/project-a")],
+    );
+    assert_eq!(stale, ["sess-2"]);
 }
 
-// ---------------------------------------------------------------------------
-// Test 2: check_session_liveness retains sessions with matching CWD
-// ---------------------------------------------------------------------------
 // @spec REAP-005
 #[test]
-fn check_session_liveness_retains_live_sessions() {
-    let sessions: HashMap<String, Session> = [
-        make_session("sess-1", "/home/user/project-a"),
-        make_session("sess-2", "/home/user/project-b"),
-    ]
-    .into_iter()
-    .map(|s| (s.session_id.clone(), s))
-    .collect();
+fn pidless_sessions_are_all_alive_when_every_directory_has_a_process() {
+    let stale = stale_after_one_sweep(
+        vec![
+            make_session("sess-1", "/home/user/project-a"),
+            make_session("sess-2", "/home/user/project-b"),
+        ],
+        &[
+            make_process(100, "/home/user/project-a"),
+            make_process(101, "/home/user/project-b"),
+        ],
+    );
+    assert!(stale.is_empty(), "got stale: {stale:?}");
+}
 
-    // Both cwds have running processes — nothing should be stale.
-    let processes = vec![
-        make_process(100, "/home/user/project-a"),
-        make_process(101, "/home/user/project-b"),
-    ];
+// @spec REAP-005
+#[test]
+fn pidless_session_is_kept_alive_by_a_process_another_session_holds() {
+    let stale = stale_after_one_sweep(
+        vec![
+            make_session("pidless", "/home/user/project"),
+            session_from_json(json!({"session_id": "owner", "pid": 100, "cwd": "/elsewhere"})),
+        ],
+        &[make_process(100, "/home/user/project")],
+    );
+    assert!(stale.is_empty(), "got stale: {stale:?}");
+}
 
-    let stale_ids = check_session_liveness(&sessions, &processes);
-
-    assert!(stale_ids.is_empty(), "No sessions should be stale when all CWDs have matching processes");
+// @spec REAP-006
+#[test]
+fn session_with_neither_pid_nor_cwd_is_stale() {
+    let stale = stale_after_one_sweep(
+        vec![common::session("unidentified")],
+        &[make_process(100, "/home/user/project")],
+    );
+    assert_eq!(stale, ["unidentified"]);
 }
 
 // ---------------------------------------------------------------------------
-// Test 3: First stale detection does NOT remove session (grace period)
+// Sessions with a pid: the pid decides both ways
+// ---------------------------------------------------------------------------
+
+// @spec REAP-018
+#[test]
+fn session_whose_pid_is_running_is_alive_whatever_its_cwd() {
+    let stale = stale_after_one_sweep(
+        vec![
+            session_from_json(json!({"session_id": "other-cwd", "pid": 100, "cwd": "/not/here"})),
+            session_from_json(json!({"session_id": "no-cwd", "pid": 100})),
+        ],
+        &[make_process(100, "/home/user/project")],
+    );
+    assert!(stale.is_empty(), "got stale: {stale:?}");
+}
+
+// @spec REAP-018, REAP-019
+#[test]
+fn dead_session_is_reaped_while_its_sibling_in_the_same_directory_stays() {
+    let state = state_with_sessions(vec![
+        session_from_json(json!({"session_id": "dead", "pid": 100, "cwd": "/home/user/project"})),
+        session_from_json(json!({"session_id": "live", "pid": 200, "cwd": "/home/user/project"})),
+    ]);
+    let processes = [make_process(200, "/home/user/project")];
+    run_sweep_shared(&state, &processes);
+    run_sweep_shared(&state, &processes);
+
+    let state = state.lock().unwrap();
+    let remaining: Vec<&String> = state.sessions.keys().collect();
+    assert_eq!(remaining, ["live"]);
+}
+
+// ---------------------------------------------------------------------------
+// Comparing directories: canonical paths
+// ---------------------------------------------------------------------------
+
+// @spec REAP-020, REAP-022
+#[test]
+fn symlinked_cwd_matches_the_resolved_directory_and_is_not_rewritten() {
+    // The kernel reports /private/tmp for a process started in /tmp.
+    let state = state_with_sessions(vec![make_session("sess-1", "/tmp")]);
+    run_sweep_shared(&state, &[make_process(100, "/private/tmp")]);
+
+    let state = state.lock().unwrap();
+    assert!(state.stale_candidates.is_empty(), "/tmp is /private/tmp");
+    assert_eq!(state.sessions["sess-1"].cwd.as_deref(), Some("/tmp"));
+}
+
+// @spec REAP-020
+#[test]
+fn a_process_directory_is_canonicalized_too() {
+    let stale = stale_after_one_sweep(
+        vec![make_session("sess-1", "/private/tmp")],
+        &[make_process(100, "/tmp")],
+    );
+    assert!(stale.is_empty(), "got stale: {stale:?}");
+}
+
+// @spec REAP-020
+#[test]
+fn trailing_slash_does_not_prevent_a_match() {
+    let dir = tempfile::tempdir().unwrap();
+    let real = dir.path().canonicalize().unwrap();
+    let real = real.to_str().unwrap();
+    let stale = stale_after_one_sweep(
+        vec![make_session("sess-1", &format!("{real}/"))],
+        &[make_process(100, real)],
+    );
+    assert!(stale.is_empty(), "got stale: {stale:?}");
+}
+
+// @spec REAP-020
+#[test]
+fn letter_case_matches_exactly_when_the_filesystem_says_it_is_one_directory() {
+    let dir = tempfile::tempdir().unwrap();
+    let real = dir.path().canonicalize().unwrap().join("Project");
+    std::fs::create_dir(&real).unwrap();
+    let respelled = real.with_file_name("project");
+    let same_directory = respelled.exists(); // false on a case-sensitive volume
+
+    let stale = stale_after_one_sweep(
+        vec![make_session("sess-1", respelled.to_str().unwrap())],
+        &[make_process(100, real.to_str().unwrap())],
+    );
+    assert_eq!(stale.is_empty(), same_directory);
+}
+
+// @spec REAP-020
+#[test]
+fn unresolvable_paths_are_compared_as_recorded() {
+    let stale = stale_after_one_sweep(
+        vec![
+            make_session("same", "/no/such/dir"),
+            make_session("respelled", "/no/such/dir/"),
+        ],
+        &[make_process(100, "/no/such/dir")],
+    );
+    assert_eq!(stale, ["respelled"]);
+}
+
+// @spec REAP-020
+#[test]
+fn relative_cwd_is_not_resolved_against_the_daemons_directory() {
+    let here = std::env::current_dir().unwrap().canonicalize().unwrap();
+    let stale = stale_after_one_sweep(
+        vec![make_session("relative", ".")],
+        &[make_process(100, here.to_str().unwrap())],
+    );
+    assert_eq!(stale, ["relative"]);
+}
+
+/// The locked part of a sweep compares only the canonical paths it is handed, so
+/// all canonicalization happens in `resolve_cwds`, which runs unlocked.
+// @spec REAP-021
+#[test]
+fn the_locked_sweep_does_no_canonicalization_of_its_own() {
+    let processes = [make_process(100, "/private/tmp")];
+    let sweep_with = |resolved| {
+        let mut state = State::with_platform(botsignal::platform::NoopPlatform);
+        state.sessions.insert("sess-1".into(), make_session("sess-1", "/tmp"));
+        run_sweep(&mut state, &processes, &resolved);
+        state.stale_candidates.is_empty()
+    };
+    assert!(!sweep_with(Default::default()), "resolved /tmp by itself");
+    assert!(sweep_with(resolve_cwds(["/tmp", "/private/tmp"])));
+}
+
+// ---------------------------------------------------------------------------
+// First stale detection does NOT remove session (grace period)
 // The first sweep marks a session as a stale candidate but does not remove it.
 // ---------------------------------------------------------------------------
 // @spec REAP-008
 #[test]
 fn first_stale_detection_does_not_remove_session() {
-    let mut state = state_with_sessions(vec![
+    let state = state_with_sessions(vec![
         make_session("sess-1", "/home/user/project-a"),
     ]);
 
     // No running processes — sess-1 is stale
     let processes = vec![];
 
-    run_sweep(&mut state, &processes);
+    run_sweep_shared(&state, &processes);
+    let state = state.lock().unwrap();
 
     // Session should still exist (grace period)
     assert!(
@@ -112,21 +262,22 @@ fn first_stale_detection_does_not_remove_session() {
 }
 
 // ---------------------------------------------------------------------------
-// Test 4: Second consecutive stale detection removes session
+// Second consecutive stale detection removes session
 // ---------------------------------------------------------------------------
 // @spec REAP-009
 #[test]
 fn second_consecutive_stale_detection_removes_session() {
-    let mut state = state_with_sessions(vec![
+    let state = state_with_sessions(vec![
         make_session("sess-1", "/home/user/project-a"),
     ]);
     // Pre-seed stale_candidates as if first sweep already ran
-    state.stale_candidates.insert("sess-1".to_string());
+    state.lock().unwrap().stale_candidates.insert("sess-1".to_string());
 
     // Still no running processes — second consecutive detection
     let processes = vec![];
 
-    run_sweep(&mut state, &processes);
+    run_sweep_shared(&state, &processes);
+    let state = state.lock().unwrap();
 
     // Session should now be removed
     assert!(
@@ -141,21 +292,22 @@ fn second_consecutive_stale_detection_removes_session() {
 }
 
 // ---------------------------------------------------------------------------
-// Test 5: Session recovers between sweeps — clears stale candidate
+// Session recovers between sweeps — clears stale candidate
 // ---------------------------------------------------------------------------
 // @spec REAP-010
 #[test]
 fn session_recovery_clears_stale_candidate() {
-    let mut state = state_with_sessions(vec![
+    let state = state_with_sessions(vec![
         make_session("sess-1", "/home/user/project-a"),
     ]);
     // sess-1 was marked stale on the previous sweep
-    state.stale_candidates.insert("sess-1".to_string());
+    state.lock().unwrap().stale_candidates.insert("sess-1".to_string());
 
     // Now a matching process appears again
     let processes = vec![make_process(200, "/home/user/project-a")];
 
-    run_sweep(&mut state, &processes);
+    run_sweep_shared(&state, &processes);
+    let state = state.lock().unwrap();
 
     // Session should still be present
     assert!(
@@ -170,7 +322,7 @@ fn session_recovery_clears_stale_candidate() {
 }
 
 // ---------------------------------------------------------------------------
-// Test 6: Stale session removal is logged at info level
+// Stale session removal is logged at info level
 // Uses tracing's test support to capture log output.
 // ---------------------------------------------------------------------------
 // @spec REAP-013
@@ -188,17 +340,17 @@ fn stale_session_removal_is_logged_at_info_level() {
 
     let _guard = tracing::subscriber::set_default(subscriber);
 
-    let mut state = state_with_sessions(vec![
+    let state = state_with_sessions(vec![
         make_session("sess-logged", "/tmp/gone"),
     ]);
-    state.stale_candidates.insert("sess-logged".to_string());
+    state.lock().unwrap().stale_candidates.insert("sess-logged".to_string());
 
     let processes = vec![];
 
-    run_sweep(&mut state, &processes);
+    run_sweep_shared(&state, &processes);
 
     // The session should have been removed
-    assert!(!state.sessions.contains_key("sess-logged"));
+    assert!(!state.lock().unwrap().sessions.contains_key("sess-logged"));
 
     // Verify that an info-level log was emitted mentioning the session_id
     let captured = log_buffer.lock().unwrap();
@@ -208,6 +360,67 @@ fn stale_session_removal_is_logged_at_info_level() {
         "Info log should mention the removed session_id, got: {}",
         log_output
     );
+}
+
+/// Helper: run one sweep and return its debug log lines.
+fn debug_log_of_one_sweep(sessions: Vec<Session>, processes: &[ProcessInfo]) -> Vec<String> {
+    let buffer = Arc::new(Mutex::new(Vec::<u8>::new()));
+    let writer = buffer.clone();
+    let subscriber = tracing_subscriber::fmt()
+        .with_writer(move || LogCapture(writer.clone()))
+        .with_max_level(tracing::Level::DEBUG)
+        .with_ansi(false)
+        .finish();
+    let state = state_with_sessions(sessions);
+    tracing::subscriber::with_default(subscriber, || run_sweep_shared(&state, processes));
+    let bytes = buffer.lock().unwrap();
+    String::from_utf8_lossy(&bytes).lines().map(str::to_string).collect()
+}
+
+// @spec REAP-014
+#[test]
+fn each_sweep_logs_the_enumerated_processes_once_even_with_no_sessions() {
+    let processes = [make_process(4242, "/tmp"), make_process(4343, "/no/such/dir")];
+    for sessions in [vec![], vec![make_session("a", "/x"), make_session("b", "/y")]] {
+        let log = debug_log_of_one_sweep(sessions, &processes);
+        let snapshots: Vec<&String> = log
+            .iter()
+            .filter(|l| l.contains("4242") && l.contains("4343"))
+            .collect();
+        assert_eq!(snapshots.len(), 1, "expected one snapshot line in {log:#?}");
+        let line = snapshots[0];
+        assert!(line.contains("DEBUG"), "{line}");
+        assert!(line.contains("process_count=2"), "{line}");
+        assert!(line.contains("/private/tmp"), "canonical cwd missing: {line}");
+        assert!(line.contains("/no/such/dir"), "{line}");
+    }
+}
+
+// @spec REAP-016
+#[test]
+fn each_session_logs_what_decided_its_liveness() {
+    let log = debug_log_of_one_sweep(
+        vec![
+            session_from_json(json!({"session_id": "by-pid", "pid": 4242, "cwd": "/recorded"})),
+            make_session("by-cwd", "/gone"),
+            common::session("by-none"),
+        ],
+        &[make_process(4242, "/home/user/project")],
+    );
+    for (id, expected) in [
+        ("by-pid", vec!["4242", "/recorded", "decided_by=\"pid\"", "alive=true"]),
+        ("by-cwd", vec!["pid=None", "/gone", "decided_by=\"cwd\"", "alive=false"]),
+        ("by-none", vec!["pid=None", "cwd=None", "decided_by=\"none\"", "alive=false"]),
+    ] {
+        let line = log
+            .iter()
+            .find(|l| l.contains(&format!("session_id={id}")))
+            .unwrap_or_else(|| panic!("no line for {id} in {log:#?}"));
+        assert!(line.contains("DEBUG"), "{line}");
+        for part in expected {
+            assert!(line.contains(part), "missing {part}: {line}");
+        }
+    }
 }
 
 /// A simple writer that captures output into a shared buffer for log assertions.

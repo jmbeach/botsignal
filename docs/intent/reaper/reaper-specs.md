@@ -13,10 +13,14 @@ prefix: REAP
 
 ## Liveness detection
 
-- [x] **REAP-004**: When a reaper sweep evaluates a session whose `cwd` is not string-equal to the `cwd` of any enumerated Claude process, the system shall treat that session as stale for that sweep.
-- [x] **REAP-005**: When a reaper sweep evaluates a session whose `cwd` is string-equal to the `cwd` of an enumerated Claude process, the system shall treat that session as alive for that sweep.
-- [x] **REAP-006**: When a reaper sweep evaluates a session whose `cwd` is null, the system shall treat that session as stale for that sweep.
-- [ ] **REAP-007**: When a reaper sweep evaluates a session carrying a `tmux_pane` that is no longer present in `tmux list-panes`, the system shall treat that session as stale for that sweep.
+- [x] **REAP-004**: When a reaper sweep evaluates a session that has no `pid` and whose `cwd`, compared per REAP-020, equals the working directory of no Claude process enumerated per DISC-001 to DISC-003, the system shall treat that session as stale for that sweep.
+- [x] **REAP-005**: When a reaper sweep evaluates a session that has no `pid` and whose `cwd`, compared per REAP-020, equals the working directory of any Claude process enumerated per DISC-001 to DISC-003, the system shall treat that session as alive for that sweep, including when that process's pid is held by another session.
+- [x] **REAP-006**: When a reaper sweep evaluates a session whose `pid` and `cwd` are both null, the system shall treat that session as stale for that sweep.
+- [x] **REAP-018**: When a reaper sweep evaluates a session whose `pid` is the pid of a Claude process enumerated per DISC-001 to DISC-003, the system shall treat that session as alive for that sweep, whatever the session's `cwd`.
+- [x] **REAP-019**: When a reaper sweep evaluates a session whose `pid` is not the pid of any Claude process enumerated per DISC-001 to DISC-003, the system shall treat that session as stale for that sweep, even when one of those processes has the same working directory.
+- [x] **REAP-020**: When a reaper sweep compares a session's `cwd` with a process's working directory, the system shall compare their canonical paths (the filesystem's own path for the directory: symbolic links resolved, letter case as stored on disk, no trailing slash), using a path exactly as recorded when it is relative or cannot be canonicalized.
+- [x] **REAP-021**: When a reaper sweep canonicalizes paths, the system shall do so without holding the session-state lock.
+- [x] **REAP-022**: The reaper shall leave every session's stored `cwd` unchanged.
 
 ## Grace period and removal
 
@@ -29,7 +33,7 @@ prefix: REAP
 ## Logging
 
 - [x] **REAP-013**: When a reaper sweep removes a stale session, the system shall emit an `info`-level log containing that session's id and indicating removal due to stale-process detection.
-- [x] **REAP-014**: When a reaper sweep compares sessions against process working directories, the system shall emit a `debug`-level log containing the count of distinct process working directories and the directories themselves.
+- [x] **REAP-014**: When a reaper sweep runs, the system shall emit exactly one `debug`-level log, including when no sessions are tracked, containing the number of Claude processes enumerated per DISC-001 to DISC-003, their pids, and their canonical working directories.
 - [x] **REAP-015**: When the Claude-process enumeration a reaper sweep consumes returns no processes, the system shall emit a `debug`-level log stating explicitly that no Claude processes were found.
-- [x] **REAP-016**: When a reaper sweep evaluates a session's liveness, the system shall emit a `debug`-level log containing that session's id, its `cwd`, and whether it was found alive or flagged stale.
+- [x] **REAP-016**: When a reaper sweep evaluates a session's liveness, the system shall emit a `debug`-level log containing that session's id, its `pid`, its `cwd`, which of `pid`, `cwd`, or `none` decided the result, and whether it was found alive or stale.
 - [x] **REAP-017**: When a reaper sweep completes, the system shall emit a `debug`-level log containing the number of sessions checked, the number newly recorded as stale candidates, and the number removed.
