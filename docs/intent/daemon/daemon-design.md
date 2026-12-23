@@ -53,7 +53,7 @@ One wiring detail has a real consequence. The daemon calls `build_authenticated_
 
 `shutdown_signal()` awaits `tokio::signal::ctrl_c()`, prints `Shutting down gracefully...`, and resolves; axum then stops accepting connections, lets in-flight requests finish, and `serve` returns, ending `main` with status 0. Nothing else is torn down: the reaper task, the poller task, and the platform poll thread are all detached and simply die with the process. Since no state is persisted, there is nothing to flush — the next start rediscovers everything.
 
-Only SIGINT is handled. SIGTERM kills the process outright, so `systemd stop`, `docker stop`, and `kill` skip the drain entirely. In-flight requests at that moment are dropped mid-response; because every write goes to in-memory state and every consequential side effect (notifications, pane focus) is already complete or not started, the practical damage is a truncated HTTP response rather than corrupted state.
+Only SIGINT is handled. SIGTERM kills the process outright, so `launchctl stop` and `kill` skip the drain entirely. In-flight requests at that moment are dropped mid-response; because every write goes to in-memory state and every consequential side effect (notifications, pane focus) is already complete or not started, the practical damage is a truncated HTTP response rather than corrupted state.
 
 ## Segment boundaries
 
@@ -90,7 +90,7 @@ Only SIGINT is handled. SIGTERM kills the process outright, so `systemd stop`, `
 - `check_prerequisites()` is called while holding the state mutex, so an OS call runs inside the critical section.
 - Startup order does a full process scan and spawns two background loops before validating config permissions, so a misconfigured install pays that cost before exiting.
 - No test drives the real startup sequence beyond "the binary eventually answers `/status`" (`tests/cli_tests.rs`). `tests/daemon_tests.rs` covers the *scenarios* by re-implementing them against bare tokio and `build_router`: the port-in-use test asserts that `TcpListener::bind` fails, not that the daemon exits 1, and the graceful-shutdown test triggers a `Notify` rather than a signal, so `shutdown_signal()` itself is unexercised. Seeding, prerequisite checking, the permission gate, and the key-generation notice have no coverage at all.
-- The generated API key is printed to stderr, which lands in log files and journald for anyone running the daemon under a service manager.
+- The generated API key is printed to stderr, which lands in log files for anyone running the daemon under a service manager.
 - `State::default()` spawns the platform poll thread as a side effect of construction, so the daemon has a running thread before step 1 finishes and no way to stop it.
 
 ## Behavioral Quirks

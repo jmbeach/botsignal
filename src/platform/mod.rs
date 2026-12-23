@@ -46,7 +46,7 @@ pub fn unsupported_platform_warning(target_os: &str) -> Option<String> {
 
 // @spec PLAT-005
 impl Platform for NoopPlatform {
-    // @spec PLAT-010
+    // @spec PLAT-007, PLAT-010
     fn check_prerequisites(&self) {
         // stderr rather than `tracing`, so RUST_LOG cannot hide it.
         if let Some(warning) = unsupported_platform_warning(std::env::consts::OS) {

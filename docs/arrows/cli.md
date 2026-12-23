@@ -4,7 +4,7 @@ The `botsignal` subcommand surface — hook stdin parsing, notify-payload normal
 
 ## Status
 
-**MAPPED** - 2026-08-02. The LLD and 30 EARS specs were drafted from a line-by-line reading of the clap surface and the five client subcommands. One open gap (CLI-028) covers the segment's largest behavioural hole: four of the five clients discard the daemon's response entirely. Spec-to-test verification has not been run.
+**MAPPED** - 2026-12-23. The LLD and 30 EARS specs were drafted from a line-by-line reading of the clap surface and the five client subcommands. One open gap (CLI-028) covers the segment's largest behavioural hole: four of the five clients discard the daemon's response entirely. Spec-to-test verification has not been run.
 
 ## References
 
@@ -15,7 +15,7 @@ The `botsignal` subcommand surface — hook stdin parsing, notify-payload normal
 - `docs/intent/cli/cli-design.md`
 
 ### EARS
-- `docs/intent/cli/cli-specs.md` (28 specs)
+- `docs/intent/cli/cli-specs.md` (30 specs)
 
 ### Tests
 - `tests/cli_tests.rs` — spawns the real binary; eleven tests, four of which assert only the exit code

@@ -87,7 +87,7 @@ The design tree (`docs/intent/`) is flat: thirteen leaf segments under this HLD,
 | `cli` (CLI) | subcommand surface, stdin hook parsing, payload normalization, client config | `main.rs`, `lib.rs` |
 | `auth` (AUTH) | API key lifecycle, Bearer middleware, 0600 gate | `settings.rs`, `lib.rs` |
 | `settings` (CFG) | settings.toml schema, config-path resolution, precedence resolvers | `settings.rs` |
-| `session-registry` (REG) | Session model + serde, add/remove/status/pin, `last_updated`, context enrichment | `models.rs`, `routes.rs` |
+| `session-registry` (REG) | Session model + serde, add/remove/status/pin/navigate, `last_updated`, context enrichment | `models.rs`, `routes.rs` |
 | `session-state` (SESS) | state values, transitions, transcript inference rules, poller, state-change anchors | `routes.rs`, `state_poller.rs`, `process_discovery.rs` |
 | `activity-window` (MSGS) | messages-since-state-change endpoint | `routes.rs` |
 | `transcripts` (TRANS) | JSONL reading utilities (tail, last-uuid, permission-mode) | `process_discovery.rs` |

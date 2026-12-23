@@ -4,7 +4,7 @@ The in-process event bus and the `GET /ws` endpoint that streams state changes t
 
 ## Status
 
-**MAPPED** - 2026-08-02. The LLD and 28 EARS specs were drafted from a line-by-line reading of `src/routes.rs::ws_handler`, `src/models.rs` (`StateEvent`, `State::broadcast`), and the router wiring in `src/lib.rs`. Four specs are open gaps, one of which (`WS-028`) is blocked on the daemon segment's `DAEMON-012`. Spec-to-test verification has not been run.
+**MAPPED** - 2026-12-23. The LLD and 28 EARS specs were drafted from a line-by-line reading of `src/routes.rs::ws_handler`, `src/models.rs` (`StateEvent`, `State::broadcast`), and the router wiring in `src/lib.rs`. Four specs are open gaps, one of which (`WS-028`) is blocked on the daemon segment's `DAEMON-012`. Spec-to-test verification has not been run.
 
 ## References
 
@@ -60,11 +60,13 @@ The in-process event bus and the `GET /ws` endpoint that streams state changes t
 3. **Lag recovery has no test** — `WS-023` is open. The `Lagged(n)` branch, which sends a fresh snapshot instead of replaying missed events or disconnecting, is entirely unexercised; nothing pins that a client more than 100 events behind actually receives a resynchronizing snapshot rather than silently stalling or dropping.
 4. **IPv6 loopback is untested** — `tests/ws_loopback_tests.rs` covers `0.0.0.0` → `403` and `127.0.0.1` → snapshot only. `::1` and a LAN IP are inferred from `IpAddr::is_loopback`'s documented behavior rather than pinned by a test, even though `WS-010` explicitly claims IPv6 loopback support.
 5. **The `401` tests bypass the real upgrade handshake** — token-gate tests issue plain `GET`s rather than genuine WebSocket upgrade requests, so the interaction between the token gate and axum's upgrade rejection (`WS-012` vs. the fall-through in `WS-013`) is not covered end to end.
-6. **Token comparison is a plain `!=` on strings**, not constant-time, unlike the auth segment's Bearer-token comparison.
+6. **Token comparison is a plain `!=` on strings**, not constant-time — the same gap the auth segment records as `AUTH-018`.
 7. **No two-client or duplicate-event test exists** — each streaming test reads exactly one frame from one connection, so a duplicated or spurious event on the bus, or divergent behavior between two simultaneous subscribers, would pass unnoticed.
 8. **The wire contract is hand-duplicated** — the snapshot's `json!` construction and the lag-recovery snapshot's `json!` construction are two separate call sites in `ws_handler` that must be kept identical by hand; nothing enforces that they stay in sync.
 9. **The anchor fields' always-present guarantee is untested on this segment's frames** — existing tests pin it for `GET /status` only; the `/ws` `snapshot` and `session_added` payloads serialize the same `Session` struct but are not checked for the same invariant.
 10. **A `state_changed` frame does not imply the state changed** (documented behavioral quirk, not a gap) — idempotent `/notify` and `/state-update` calls still broadcast, and `/pin` broadcasts the session's unchanged current state on every toggle, so a client that renders transitions rather than values will show phantom activity.
+11. **Pings are probably never answered** — `WS-027` is marked implemented, but `tungstenite` queues a pong only while the socket is being read, and `ws_handler` never reads it (`WS-024`). Found by reading the library source; no test sends a ping.
+12. **`WS-016` and the code disagree on a missing transcript** — the spec says `last_lines` is `null`; `Session` skips the field when it is `None`, so the frame omits the key, as `REG-003` and `REG-019` require. No test covers a missing transcript on `/ws`.
 
 ## Work Required
 
@@ -78,8 +80,10 @@ The in-process event bus and the `GET /ws` endpoint that streams state changes t
 5. Replace the plain-`GET` `401` tests with real upgrade handshakes so the token gate is verified against the actual request shape `WS-012`/`WS-013` describe.
 6. Move token comparison to a constant-time comparison, consistent with treating the token as a credential.
 7. Add a two-client test to catch duplicated or divergent event delivery.
+8. `WS-027` — send a ping over a real socket in a test, then either read the socket so pongs go out or drop the spec.
+9. `WS-016` — settle whether an unavailable `last_lines` is omitted or `null`, together with `REG-019`.
 
 ### Nice to Have
-8. Factor the two hand-written `json!` snapshot sites in `ws_handler` into one function so the initial and lag-recovery snapshots cannot drift apart.
-9. Extend the anchor-fields-always-present test coverage to the `/ws` `snapshot` and `session_added` payloads.
-10. Revisit the open questions in the LLD: whether `SessionUpdated` and `StateChanged` should collapse into one event shape, whether pin toggles deserve their own event, and whether idempotent hook calls should broadcast at all.
+10. Factor the two hand-written `json!` snapshot sites in `ws_handler` into one function so the initial and lag-recovery snapshots cannot drift apart.
+11. Extend the anchor-fields-always-present test coverage to the `/ws` `snapshot` and `session_added` payloads.
+12. Revisit the open questions in the LLD: whether `SessionUpdated` and `StateChanged` should collapse into one event shape, whether pin toggles deserve their own event, and whether idempotent hook calls should broadcast at all.

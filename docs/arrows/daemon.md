@@ -4,7 +4,7 @@ The `botsignal start` startup sequence — seeding, background tasks, bind/port 
 
 ## Status
 
-**MAPPED** - 2026-08-02. The LLD and 15 EARS specs were drafted from a line-by-line reading of the startup path. Three specs are open gaps, one of which (DAEMON-012) blocks the websocket segment's loopback gate. Spec-to-test verification has not been run.
+**MAPPED** - 2026-12-23. The LLD and 15 EARS specs were drafted from a line-by-line reading of the startup path. Three specs are open gaps, one of which (DAEMON-012) blocks the websocket segment's loopback gate. Spec-to-test verification has not been run.
 
 ## References
 
@@ -55,7 +55,7 @@ The `botsignal start` startup sequence — seeding, background tasks, bind/port 
 5. **Startup order pays before it validates** — a full process scan runs and two background loops spawn before config permissions are checked, so a misconfigured install pays that cost before exiting.
 6. **`check_prerequisites()` runs inside the state mutex**, so a subprocess call executes in the critical section.
 7. **`State::default()` spawns the platform poll thread as a construction side effect**, so a thread is running before step 1 completes, with no handle to stop it.
-8. **The generated API key goes to stderr**, which lands in log files and journald under a service manager.
+8. **The generated API key goes to stderr**, which lands in log files under a service manager.
 
 ## Work Required
 

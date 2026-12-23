@@ -1,5 +1,5 @@
 schema_version: 1
-last_updated: 2026-08-02
+last_updated: 2026-12-23
 
 # Arrow overlay for botsignal. One arrow per leaf segment of the design tree
 # (docs/intent/<segment>/). Every segment is MAPPED: its code was read
@@ -14,7 +14,7 @@ last_updated: 2026-08-02
 arrows:
   daemon:
     status: MAPPED
-    sampled: 2026-08-02
+    sampled: 2026-12-23
     audited: null
     blocks:
       - websocket
@@ -25,7 +25,7 @@ arrows:
 
   cli:
     status: MAPPED
-    sampled: 2026-08-02
+    sampled: 2026-12-23
     audited: null
     blocks: []
     blockedBy:
@@ -57,7 +57,7 @@ arrows:
 
   session-registry:
     status: MAPPED
-    sampled: 2026-08-02
+    sampled: 2026-12-23
     audited: null
     blocks:
       - cli
@@ -66,17 +66,17 @@ arrows:
     blockedBy: []
     detail: session-registry.md
     next: "Revisit REG-028 (currently deferred): a duplicate POST /session-add resets pinned and both state-change anchors, which the LLD records as a real defect rather than an accepted behaviour."
-    drift: "REG-019 and the LLD disagree on the /status shape for a missing transcript: the spec says the last_lines key is omitted, the written contract elsewhere says null. The existing test cannot tell the two apart."
+    drift: "WS-016 says a /ws snapshot carries last_lines: null for a missing transcript, while REG-003, REG-019 and the code omit the key on every payload. The existing /status test cannot tell the two apart."
 
   session-state:
     status: MAPPED
-    sampled: 2026-08-02
+    sampled: 2026-12-23
     audited: null
     blocks: []
     blockedBy: []
     detail: session-state.md
     next: "No open gap specs. Decide the deferred staleness trio (SESS-020 to SESS-022) — an active session whose transcript has gone quiet stays active forever today, which is a listed falsification signal in the HLD."
-    drift: null
+    drift: "The LLD says the poller drops an update when any concurrent writer moved the state; apply_state_updates drops it only when the stored state already equals the inferred one."
 
   activity-window:
     status: MAPPED
@@ -90,7 +90,7 @@ arrows:
 
   transcripts:
     status: MAPPED
-    sampled: 2026-08-02
+    sampled: 2026-12-23
     audited: null
     blocks: []
     blockedBy: []
@@ -100,7 +100,7 @@ arrows:
 
   discovery:
     status: MAPPED
-    sampled: 2026-08-02
+    sampled: 2026-12-23
     audited: null
     blocks:
       - cli
@@ -147,11 +147,11 @@ arrows:
 
   websocket:
     status: MAPPED
-    sampled: 2026-08-02
+    sampled: 2026-12-23
     audited: null
     blocks: []
     blockedBy:
       - daemon
     detail: websocket.md
     next: "Blocked on DAEMON-012. Once the router carries the real bind address, WS-028 and WS-011 become reachable; independently, implement WS-021 (session_updated frame, never observed over a real socket) and WS-023 (lag recovery via a fresh snapshot)."
-    drift: "The loopback gate never fires in the running daemon — ws_handler reads a bind address the router hardcodes to 127.0.0.1 — so WS-011, the entire token-exposure mitigation for query-parameter auth, is unreachable in production."
+    drift: "The loopback gate never fires in the running daemon — ws_handler reads a bind address the router hardcodes to 127.0.0.1 — so WS-011, the entire token-exposure mitigation for query-parameter auth, is unreachable in production. WS-027 is marked implemented, but nothing reads the socket, which is what makes tungstenite answer pings. WS-016 promises last_lines: null where the code omits the key."

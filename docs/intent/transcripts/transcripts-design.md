@@ -40,7 +40,7 @@ The other three readers stream the whole file. Memory stays bounded — `BufRead
 
 | Reader | Called from | For |
 |---|---|---|
-| `read_last_lines` | `routes.rs` (`populate_last_lines`) | The `last_lines` preview on every session in `GET /status` |
+| `read_last_lines` | `routes.rs` (`populate_last_lines`) | The `last_lines` preview on every session in `GET /status` and on session-bearing `/ws` frames |
 | `read_last_message_uuid` | `routes.rs` (`session_add`, `notify`, `state_update`), `state_poller.rs`, discovery | Setting `last_state_change_message_uuid` on registration, discovery, and every transition |
 | `parse_permission_mode` | `routes.rs` (`session_add`), discovery | Filling `permission_mode` when the hook payload omits it |
 | `infer_session_state` | `routes.rs` (`session_add`), `state_poller.rs`, discovery | The session's `current_state` |

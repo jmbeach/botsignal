@@ -110,7 +110,7 @@ impl MacPlatform {
 }
 
 impl Platform for MacPlatform {
-    // @spec PLAT-MAC-024
+    // @spec PLAT-007, PLAT-MAC-024
     fn check_prerequisites(&self) {
         check_accessibility_permissions();
     }

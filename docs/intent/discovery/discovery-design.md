@@ -99,7 +99,7 @@ Any other `TERM_PROGRAM` value yields `None`. The resolved names are the canonic
 
 Inside tmux both layers fail by design: the server reparents panes away from the emulator and strips its variables, so the hosting emulator is genuinely not discoverable. That is the gap the settings segment's configured fallback exists to fill.
 
-Note that discovery itself calls `detect_terminal_from_env()`, not `detect_terminal_app()` — the process walk would climb the *daemon's* ancestors, which say nothing about a session discovered elsewhere on the machine. `detect_terminal_app()` is used by the daemon at startup to feed the settings resolver.
+Note that discovery itself calls `detect_terminal_from_env()`, not `detect_terminal_app()` — the process walk would climb the *daemon's* ancestors, which say nothing about a session discovered elsewhere on the machine. `detect_terminal_app()` is used by the `session-add` subcommand, which runs inside the session, to feed the settings resolver.
 
 ## Git branch resolution
 
@@ -158,7 +158,7 @@ The same function enriches sessions registered through `/session-add`, so branch
 - The post-dedup transcript lookup searches every process's candidate list flattened together rather than the claiming process's own list. It is harmless only because session ids are unique across the tree.
 - `enumerate_session_files` falls back from `sessions-index.json` to the encoded directory name silently: a malformed index is indistinguishable from an absent one, and the resulting "project path" is not a path at all, which quietly forces the lossy match branch.
 - Per discovered session, `parse_permission_mode` and `read_last_message_uuid` each scan the whole transcript file, while state inference reads a 128 KB tail — three passes over files that can be many megabytes, on the startup path.
-- Test coverage stops at the pure functions. `enumerate_claude_processes`, `is_claude_process`, the child-process pruning, `build_pane_pid_map`, and the pane/parent-pid join have no tests anywhere; `detect_terminal_from_env` is covered for the trigger variables `GHOSTTY_RESOURCES_DIR`, `ALACRITTY_LOG`, `KITTY_PID`, `WEZTERM_EXECUTABLE` and three `TERM_PROGRAM` values, leaving the alternate variables (`ALACRITTY_SOCKET`, `KITTY_WINDOW_ID`, `WEZTERM_PANE`), the unrecognized-`TERM_PROGRAM` case, the specific-over-`TERM_PROGRAM` precedence, and the entire process-tree walk unexercised.
+- Test coverage is thin outside the pure functions. `enumerate_claude_processes`, `is_claude_process`, and the child-process pruning are exercised only end to end, with a stand-in Claude binary (`tests/claude_ancestor_tests.rs`); `build_pane_pid_map` and the pane/parent-pid join have no tests anywhere; `detect_terminal_from_env` is covered for the trigger variables `GHOSTTY_RESOURCES_DIR`, `ALACRITTY_LOG`, `KITTY_PID`, `WEZTERM_EXECUTABLE` and three `TERM_PROGRAM` values, leaving the alternate variables (`ALACRITTY_SOCKET`, `KITTY_WINDOW_ID`, `WEZTERM_PANE`), the unrecognized-`TERM_PROGRAM` case, the specific-over-`TERM_PROGRAM` precedence, and the entire process-tree walk unexercised.
 - The `sessions-index.json` project-path test asserts only that the resulting path is non-empty, which the encoded-name fallback also satisfies — the behavior it is named for is not actually pinned.
 - The tie-break when two processes report identical start times is unspecified and untested; it falls out of the sort's stability.
 

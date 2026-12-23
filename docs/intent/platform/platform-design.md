@@ -109,7 +109,7 @@ The suppression decision itself (`should_suppress_notification_internal`) is a p
 ## Technical Debt & Inconsistencies
 
 - `MacPlatform`'s unit tests cover only its pure functions: the suppression decision and `evaluate_poll`, which decides what a `try_wait()` result means for its entry. `run_poll_loop` itself is untested. No FFI is tested: `MacPlatform` calls NSWorkspace and the AX API directly rather than through the injected `CommandRunner`, so those paths are not fakeable.
-- macOS swallows mutex poisoning at four sites with `eprintln!` + `into_inner()`, and mixes two logging systems: `eprintln!("[botsignal] …")` on the hot paths against `tracing` in the focus logic.
+- macOS swallows mutex poisoning at three sites with `eprintln!` + `into_inner()`, and mixes two logging systems: `eprintln!("[botsignal] …")` on the hot paths against `tracing` in the focus logic.
 - `InternalPendingNotification::handle` is `Option<NotificationHandle>` but is never `None`, leaving an unreachable branch.
 - Hardcoded FFI literals on macOS: `ON_SCREEN_ONLY = 1`, the CG event constants, and `FALLBACK_TITLE_BAR_CENTER_Y = 14.0`.
 - The `icon.rs` existence check is `!path.exists()` with no version or content comparison, so a user who cached an older logo keeps it forever; every failure collapses to `None` with nothing logged.

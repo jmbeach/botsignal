@@ -4,7 +4,7 @@ Process and session-file enumeration, matching a Claude process to its transcrip
 
 ## Status
 
-**MAPPED** - 2026-08-02. The LLD and 29 EARS specs were drafted from a line-by-line reading of `process_discovery.rs` and the tmux helpers. No open gaps and no deferred specs, but a large share of the specs describe code with no test coverage at all. Spec-to-test verification has not been run.
+**MAPPED** - 2026-12-23. The LLD and 29 EARS specs were drafted from a line-by-line reading of `process_discovery.rs` and the tmux helpers. No open gaps and no deferred specs, but a large share of the specs describe code with no test coverage at all. Spec-to-test verification has not been run.
 
 ## References
 
@@ -15,7 +15,7 @@ Process and session-file enumeration, matching a Claude process to its transcrip
 - `docs/intent/discovery/discovery-design.md`
 
 ### EARS
-- `docs/intent/discovery/discovery-specs.md` (25 specs)
+- `docs/intent/discovery/discovery-specs.md` (29 specs)
 
 ### Tests
 - `tests/process_discovery_tests.rs` — matching and session-file enumeration
