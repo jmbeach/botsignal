@@ -161,7 +161,12 @@ struct RecordedCall {
 impl RecordingPlatform {
     fn new() -> (Self, Arc<Mutex<Vec<RecordedCall>>>) {
         let calls = Arc::new(Mutex::new(Vec::new()));
-        (RecordingPlatform { calls: calls.clone() }, calls)
+        (
+            RecordingPlatform {
+                calls: calls.clone(),
+            },
+            calls,
+        )
     }
 }
 
@@ -202,10 +207,9 @@ impl Platform for RecordingPlatform {
 async fn start_recording_server() -> (String, Arc<Mutex<Vec<RecordedCall>>>) {
     let (platform, calls) = RecordingPlatform::new();
     let mut state_inner = State::with_platform(platform);
-    state_inner.sessions.insert(
-        "abc123".into(),
-        common::session("abc123"),
-    );
+    state_inner
+        .sessions
+        .insert("abc123".into(), common::session("abc123"));
     let state: AppState = Arc::new(Mutex::new(state_inner));
     let app = botsignal::build_router(state);
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();

@@ -1,13 +1,13 @@
 mod common;
 
-use botsignal::models::{
-    AppState, NotifyRequest, State, StatusResponse,
-};
+use botsignal::models::{AppState, NotifyRequest, State, StatusResponse};
 use std::sync::{Arc, Mutex};
 
 /// Spin up the daemon on a random port and return the base URL.
 async fn start_server() -> String {
-    let state: AppState = Arc::new(Mutex::new(State::with_platform(botsignal::platform::NoopPlatform)));
+    let state: AppState = Arc::new(Mutex::new(State::with_platform(
+        botsignal::platform::NoopPlatform,
+    )));
     let app = botsignal::build_router(state);
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();
@@ -57,10 +57,9 @@ async fn discovered_session_has_null_current_state() {
     // A session inserted directly into state (as process discovery would do)
     // should have current_state = None (null).
     let mut state_inner = State::with_platform(botsignal::platform::NoopPlatform);
-    state_inner.sessions.insert(
-        "discovered-1".into(),
-        common::session("discovered-1"),
-    );
+    state_inner
+        .sessions
+        .insert("discovered-1".into(), common::session("discovered-1"));
     let state: AppState = Arc::new(Mutex::new(state_inner));
     let app = botsignal::build_router(state);
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -114,7 +113,9 @@ async fn status_response_includes_current_state_field() {
         .await
         .unwrap();
 
-    let claudes = body["claudes"].as_array().expect("claudes should be an array");
+    let claudes = body["claudes"]
+        .as_array()
+        .expect("claudes should be an array");
     assert_eq!(claudes.len(), 1);
     let session_json = &claudes[0];
     assert!(

@@ -1,4 +1,4 @@
-use botsignal::process_discovery::{discover_sessions_with_processes, ProcessInfo};
+use botsignal::process_discovery::{ProcessInfo, discover_sessions_with_processes};
 use std::collections::HashMap;
 use std::fs;
 use std::time::{Duration, SystemTime};
@@ -10,10 +10,7 @@ use std::time::{Duration, SystemTime};
 #[test]
 fn anchors_initialized_on_session_discovery_with_uuid_entries() {
     // @spec SESS-001
-    let tmp = std::env::temp_dir().join(format!(
-        "botsignal_anchor_uuid_{}",
-        std::process::id()
-    ));
+    let tmp = std::env::temp_dir().join(format!("botsignal_anchor_uuid_{}", std::process::id()));
     let _ = fs::remove_dir_all(&tmp);
 
     let fake_project_cwd = tmp.join("fake-project");
@@ -48,11 +45,7 @@ fn anchors_initialized_on_session_discovery_with_uuid_entries() {
         .collect::<Vec<_>>()
         .join("\n")
         + "\n";
-    fs::write(
-        claude_dir.join(format!("{}.jsonl", session_id)),
-        content,
-    )
-    .unwrap();
+    fs::write(claude_dir.join(format!("{}.jsonl", session_id)), content).unwrap();
 
     let original_home = std::env::var("HOME").ok();
     unsafe { std::env::set_var("HOME", tmp.to_string_lossy().as_ref()) };
@@ -81,8 +74,7 @@ fn anchors_initialized_on_session_discovery_with_uuid_entries() {
         "last_state_change_message_uuid should be the uuid of the last uuid-bearing entry"
     );
     assert_eq!(
-        session.prev_state_change_message_uuid,
-        None,
+        session.prev_state_change_message_uuid, None,
         "prev_state_change_message_uuid should be None on initial discovery"
     );
 }
@@ -94,10 +86,7 @@ fn anchors_initialized_on_session_discovery_with_uuid_entries() {
 #[test]
 fn anchors_are_none_when_transcript_has_no_uuid_entries() {
     // @spec SESS-001
-    let tmp = std::env::temp_dir().join(format!(
-        "botsignal_anchor_no_uuid_{}",
-        std::process::id()
-    ));
+    let tmp = std::env::temp_dir().join(format!("botsignal_anchor_no_uuid_{}", std::process::id()));
     let _ = fs::remove_dir_all(&tmp);
 
     let fake_project_cwd = tmp.join("no-uuid-project");
@@ -130,11 +119,7 @@ fn anchors_are_none_when_transcript_has_no_uuid_entries() {
         .collect::<Vec<_>>()
         .join("\n")
         + "\n";
-    fs::write(
-        claude_dir.join(format!("{}.jsonl", session_id)),
-        content,
-    )
-    .unwrap();
+    fs::write(claude_dir.join(format!("{}.jsonl", session_id)), content).unwrap();
 
     let original_home = std::env::var("HOME").ok();
     unsafe { std::env::set_var("HOME", tmp.to_string_lossy().as_ref()) };
@@ -158,13 +143,11 @@ fn anchors_are_none_when_transcript_has_no_uuid_entries() {
 
     let session = &sessions[0];
     assert_eq!(
-        session.last_state_change_message_uuid,
-        None,
+        session.last_state_change_message_uuid, None,
         "last_state_change_message_uuid should be None when transcript has no uuid entries"
     );
     assert_eq!(
-        session.prev_state_change_message_uuid,
-        None,
+        session.prev_state_change_message_uuid, None,
         "prev_state_change_message_uuid should be None on initial discovery"
     );
 }

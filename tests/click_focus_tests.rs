@@ -31,7 +31,11 @@ impl CommandRunner for RecordingCommandRunner {
         Ok(())
     }
 
-    fn run_with_output(&self, program: &str, args: &[&str]) -> Result<std::process::Output, std::io::Error> {
+    fn run_with_output(
+        &self,
+        program: &str,
+        args: &[&str],
+    ) -> Result<std::process::Output, std::io::Error> {
         self.commands.lock().unwrap().push((
             program.to_string(),
             args.iter().map(|s| s.to_string()).collect(),
@@ -195,7 +199,11 @@ impl CommandRunner for FailingCommandRunner {
         }
     }
 
-    fn run_with_output(&self, program: &str, args: &[&str]) -> Result<std::process::Output, std::io::Error> {
+    fn run_with_output(
+        &self,
+        program: &str,
+        args: &[&str],
+    ) -> Result<std::process::Output, std::io::Error> {
         self.run(program, args)?;
         Ok(std::process::Output {
             status: std::process::ExitStatus::default(),
@@ -237,9 +245,17 @@ struct CapturingPlatform {
 }
 
 impl CapturingPlatform {
-    fn new() -> (Self, Arc<Mutex<Vec<(String, Option<String>, String, Option<String>, String)>>>) {
+    fn new() -> (
+        Self,
+        Arc<Mutex<Vec<(String, Option<String>, String, Option<String>, String)>>>,
+    ) {
         let calls = Arc::new(Mutex::new(Vec::new()));
-        (CapturingPlatform { calls: calls.clone() }, calls)
+        (
+            CapturingPlatform {
+                calls: calls.clone(),
+            },
+            calls,
+        )
     }
 }
 

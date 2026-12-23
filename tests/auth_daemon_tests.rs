@@ -2,12 +2,14 @@ mod common;
 
 use std::sync::{Arc, Mutex};
 
-use botsignal::models::{AppState, Session, State};
 use botsignal::build_authenticated_router;
+use botsignal::models::{AppState, Session, State};
 
 /// Helper: create a fresh AppState with no sessions.
 fn empty_state() -> AppState {
-    Arc::new(Mutex::new(State::with_platform(botsignal::platform::NoopPlatform)))
+    Arc::new(Mutex::new(State::with_platform(
+        botsignal::platform::NoopPlatform,
+    )))
 }
 
 /// Helper: create an AppState with one pre-existing session.
@@ -86,7 +88,9 @@ async fn get_status_with_valid_bearer_token_succeeds() {
     assert_eq!(resp.status(), 200);
 
     let body: serde_json::Value = resp.json().await.unwrap();
-    let claudes = body["claudes"].as_array().expect("claudes should be an array");
+    let claudes = body["claudes"]
+        .as_array()
+        .expect("claudes should be an array");
     assert_eq!(claudes.len(), 1, "should have one session");
 }
 

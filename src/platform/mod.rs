@@ -13,11 +13,7 @@ pub trait Platform: Send + Sync + 'static {
     );
     fn run_poll_loop(&self);
     fn navigate_to_pane(&self, app_name: &str, pane_id: &str) -> Result<(), std::io::Error>;
-    fn should_suppress_notification(
-        &self,
-        tmux_pane: Option<&str>,
-        terminal_app: &str,
-    ) -> bool;
+    fn should_suppress_notification(&self, tmux_pane: Option<&str>, terminal_app: &str) -> bool;
 }
 
 pub struct NoopPlatform;
@@ -72,11 +68,7 @@ impl Platform for NoopPlatform {
         Ok(())
     }
 
-    fn should_suppress_notification(
-        &self,
-        _tmux_pane: Option<&str>,
-        _terminal_app: &str,
-    ) -> bool {
+    fn should_suppress_notification(&self, _tmux_pane: Option<&str>, _terminal_app: &str) -> bool {
         false
     }
 }

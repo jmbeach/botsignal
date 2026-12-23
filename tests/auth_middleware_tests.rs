@@ -1,12 +1,14 @@
 use std::sync::{Arc, Mutex};
 
-use botsignal::models::{AppState, State};
 use botsignal::build_authenticated_router;
+use botsignal::models::{AppState, State};
 use tokio::net::TcpListener;
 
 /// Helper: create a fresh AppState with no sessions.
 fn empty_state() -> AppState {
-    Arc::new(Mutex::new(State::with_platform(botsignal::platform::NoopPlatform)))
+    Arc::new(Mutex::new(State::with_platform(
+        botsignal::platform::NoopPlatform,
+    )))
 }
 
 /// Helper: spawn an authenticated axum server on a random port and return the base URL.

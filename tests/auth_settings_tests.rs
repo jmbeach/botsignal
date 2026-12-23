@@ -1,8 +1,8 @@
 use std::io::Write;
 
-use botsignal::settings::{load_settings, ensure_api_key, get_bind_address};
 #[cfg(unix)]
 use botsignal::settings::check_config_permissions;
+use botsignal::settings::{ensure_api_key, get_bind_address, load_settings};
 
 // ---------------------------------------------------------------------------
 // Test Settings struct deserializes api_key and bind fields from TOML

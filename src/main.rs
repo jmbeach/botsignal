@@ -1,5 +1,5 @@
-use clap::{Parser, Subcommand};
 use botsignal::models::*;
+use clap::{Parser, Subcommand};
 use std::io::Read;
 use std::sync::{Arc, Mutex};
 use tracing_subscriber::EnvFilter;
@@ -57,7 +57,6 @@ enum DebugCommands {
     /// Enumerate claude processes visible to sysinfo and print what was found
     GetClaudeProcesses,
 }
-
 
 /// Load API key and bind address from settings for CLI subcommands.
 /// Precedence for API key: BOTSIGNAL_API_KEY env var > config file > auto-generate.
@@ -331,10 +330,7 @@ async fn main() {
                     if resp.status().is_success() {
                         eprintln!("Navigated to session {}", session_id);
                     } else {
-                        eprintln!(
-                            "Error: navigate failed with status {}",
-                            resp.status()
-                        );
+                        eprintln!("Error: navigate failed with status {}", resp.status());
                         std::process::exit(1);
                     }
                 }
@@ -367,11 +363,29 @@ async fn main() {
                 let matched = botsignal::process_discovery::enumerate_claude_processes();
                 let print_process = |p: &sysinfo::Process| {
                     let name = p.name().to_string_lossy().into_owned();
-                    let exe = p.exe().map(|e| e.display().to_string()).unwrap_or_else(|| "<none>".into());
-                    let cmd: Vec<String> = p.cmd().iter().map(|s| s.to_string_lossy().into_owned()).collect();
-                    let cwd = p.cwd().map(|c| c.display().to_string()).unwrap_or_else(|| "<none>".into());
-                    let parent = p.parent().map(|pp| pp.as_u32().to_string()).unwrap_or_else(|| "<none>".into());
-                    println!("  pid={}  parent={}  name={:?}", p.pid().as_u32(), parent, name);
+                    let exe = p
+                        .exe()
+                        .map(|e| e.display().to_string())
+                        .unwrap_or_else(|| "<none>".into());
+                    let cmd: Vec<String> = p
+                        .cmd()
+                        .iter()
+                        .map(|s| s.to_string_lossy().into_owned())
+                        .collect();
+                    let cwd = p
+                        .cwd()
+                        .map(|c| c.display().to_string())
+                        .unwrap_or_else(|| "<none>".into());
+                    let parent = p
+                        .parent()
+                        .map(|pp| pp.as_u32().to_string())
+                        .unwrap_or_else(|| "<none>".into());
+                    println!(
+                        "  pid={}  parent={}  name={:?}",
+                        p.pid().as_u32(),
+                        parent,
+                        name
+                    );
                     println!("  exe={:?}", exe);
                     println!("  cmd={:?}", cmd);
                     println!("  cwd={:?}", cwd);
@@ -384,9 +398,19 @@ async fn main() {
                     println!("Scanning all processes for anything named 'claude':");
                     for p in sys.processes().values() {
                         let name = p.name().to_string_lossy().into_owned();
-                        let exe = p.exe().map(|e| e.display().to_string()).unwrap_or_else(|| "<none>".into());
-                        let cmd0 = p.cmd().first().map(|s| s.to_string_lossy().into_owned()).unwrap_or_else(|| "<none>".into());
-                        if name.contains("claude") || exe.contains("claude") || cmd0.contains("claude") {
+                        let exe = p
+                            .exe()
+                            .map(|e| e.display().to_string())
+                            .unwrap_or_else(|| "<none>".into());
+                        let cmd0 = p
+                            .cmd()
+                            .first()
+                            .map(|s| s.to_string_lossy().into_owned())
+                            .unwrap_or_else(|| "<none>".into());
+                        if name.contains("claude")
+                            || exe.contains("claude")
+                            || cmd0.contains("claude")
+                        {
                             print_process(p);
                         }
                     }

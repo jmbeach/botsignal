@@ -7,7 +7,9 @@ use tokio::net::TcpListener;
 
 /// Helper: create a fresh AppState with no sessions.
 fn empty_state() -> AppState {
-    Arc::new(Mutex::new(State::with_platform(botsignal::platform::NoopPlatform)))
+    Arc::new(Mutex::new(State::with_platform(
+        botsignal::platform::NoopPlatform,
+    )))
 }
 
 /// Helper: spawn the axum server on a random available port and return the base URL.

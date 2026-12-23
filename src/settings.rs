@@ -18,10 +18,7 @@ pub fn config_path() -> PathBuf {
 
     // Check ~/.config/botsignal/settings.toml first (XDG-style, cross-platform convention)
     if let Some(home) = dirs::home_dir() {
-        let xdg_path = home
-            .join(".config")
-            .join("botsignal")
-            .join("settings.toml");
+        let xdg_path = home.join(".config").join("botsignal").join("settings.toml");
         if xdg_path.exists() {
             return xdg_path;
         }
@@ -81,8 +78,8 @@ impl Default for Settings {
 #[cfg(unix)]
 pub fn check_config_permissions(path: &Path) -> Result<(), String> {
     use std::os::unix::fs::PermissionsExt;
-    let metadata = std::fs::metadata(path)
-        .map_err(|e| format!("cannot stat {}: {}", path.display(), e))?;
+    let metadata =
+        std::fs::metadata(path).map_err(|e| format!("cannot stat {}: {}", path.display(), e))?;
     let mode = metadata.permissions().mode() & 0o777;
     if mode & 0o077 != 0 {
         Err(format!(

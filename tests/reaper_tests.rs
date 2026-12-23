@@ -43,7 +43,13 @@ fn state_with_sessions(sessions: Vec<Session>) -> AppState {
 fn stale_after_one_sweep(sessions: Vec<Session>, processes: &[ProcessInfo]) -> Vec<String> {
     let state = state_with_sessions(sessions);
     run_sweep_shared(&state, processes);
-    let mut stale: Vec<String> = state.lock().unwrap().stale_candidates.iter().cloned().collect();
+    let mut stale: Vec<String> = state
+        .lock()
+        .unwrap()
+        .stale_candidates
+        .iter()
+        .cloned()
+        .collect();
     stale.sort();
     stale
 }
@@ -224,7 +230,9 @@ fn the_locked_sweep_does_no_canonicalization_of_its_own() {
     let processes = [make_process(100, "/private/tmp")];
     let sweep_with = |resolved| {
         let mut state = State::with_platform(botsignal::platform::NoopPlatform);
-        state.sessions.insert("sess-1".into(), make_session("sess-1", "/tmp"));
+        state
+            .sessions
+            .insert("sess-1".into(), make_session("sess-1", "/tmp"));
         run_sweep(&mut state, &processes, &resolved);
         state.stale_candidates.is_empty()
     };
@@ -239,9 +247,7 @@ fn the_locked_sweep_does_no_canonicalization_of_its_own() {
 // @spec REAP-008
 #[test]
 fn first_stale_detection_does_not_remove_session() {
-    let state = state_with_sessions(vec![
-        make_session("sess-1", "/home/user/project-a"),
-    ]);
+    let state = state_with_sessions(vec![make_session("sess-1", "/home/user/project-a")]);
 
     // No running processes — sess-1 is stale
     let processes = vec![];
@@ -267,11 +273,13 @@ fn first_stale_detection_does_not_remove_session() {
 // @spec REAP-009
 #[test]
 fn second_consecutive_stale_detection_removes_session() {
-    let state = state_with_sessions(vec![
-        make_session("sess-1", "/home/user/project-a"),
-    ]);
+    let state = state_with_sessions(vec![make_session("sess-1", "/home/user/project-a")]);
     // Pre-seed stale_candidates as if first sweep already ran
-    state.lock().unwrap().stale_candidates.insert("sess-1".to_string());
+    state
+        .lock()
+        .unwrap()
+        .stale_candidates
+        .insert("sess-1".to_string());
 
     // Still no running processes — second consecutive detection
     let processes = vec![];
@@ -297,11 +305,13 @@ fn second_consecutive_stale_detection_removes_session() {
 // @spec REAP-010
 #[test]
 fn session_recovery_clears_stale_candidate() {
-    let state = state_with_sessions(vec![
-        make_session("sess-1", "/home/user/project-a"),
-    ]);
+    let state = state_with_sessions(vec![make_session("sess-1", "/home/user/project-a")]);
     // sess-1 was marked stale on the previous sweep
-    state.lock().unwrap().stale_candidates.insert("sess-1".to_string());
+    state
+        .lock()
+        .unwrap()
+        .stale_candidates
+        .insert("sess-1".to_string());
 
     // Now a matching process appears again
     let processes = vec![make_process(200, "/home/user/project-a")];
@@ -340,10 +350,12 @@ fn stale_session_removal_is_logged_at_info_level() {
 
     let _guard = tracing::subscriber::set_default(subscriber);
 
-    let state = state_with_sessions(vec![
-        make_session("sess-logged", "/tmp/gone"),
-    ]);
-    state.lock().unwrap().stale_candidates.insert("sess-logged".to_string());
+    let state = state_with_sessions(vec![make_session("sess-logged", "/tmp/gone")]);
+    state
+        .lock()
+        .unwrap()
+        .stale_candidates
+        .insert("sess-logged".to_string());
 
     let processes = vec![];
 
@@ -374,14 +386,23 @@ fn debug_log_of_one_sweep(sessions: Vec<Session>, processes: &[ProcessInfo]) -> 
     let state = state_with_sessions(sessions);
     tracing::subscriber::with_default(subscriber, || run_sweep_shared(&state, processes));
     let bytes = buffer.lock().unwrap();
-    String::from_utf8_lossy(&bytes).lines().map(str::to_string).collect()
+    String::from_utf8_lossy(&bytes)
+        .lines()
+        .map(str::to_string)
+        .collect()
 }
 
 // @spec REAP-014
 #[test]
 fn each_sweep_logs_the_enumerated_processes_once_even_with_no_sessions() {
-    let processes = [make_process(4242, "/tmp"), make_process(4343, "/no/such/dir")];
-    for sessions in [vec![], vec![make_session("a", "/x"), make_session("b", "/y")]] {
+    let processes = [
+        make_process(4242, "/tmp"),
+        make_process(4343, "/no/such/dir"),
+    ];
+    for sessions in [
+        vec![],
+        vec![make_session("a", "/x"), make_session("b", "/y")],
+    ] {
         let log = debug_log_of_one_sweep(sessions, &processes);
         let snapshots: Vec<&String> = log
             .iter()
@@ -391,7 +412,10 @@ fn each_sweep_logs_the_enumerated_processes_once_even_with_no_sessions() {
         let line = snapshots[0];
         assert!(line.contains("DEBUG"), "{line}");
         assert!(line.contains("process_count=2"), "{line}");
-        assert!(line.contains("/private/tmp"), "canonical cwd missing: {line}");
+        assert!(
+            line.contains("/private/tmp"),
+            "canonical cwd missing: {line}"
+        );
         assert!(line.contains("/no/such/dir"), "{line}");
     }
 }
@@ -408,9 +432,18 @@ fn each_session_logs_what_decided_its_liveness() {
         &[make_process(4242, "/home/user/project")],
     );
     for (id, expected) in [
-        ("by-pid", vec!["4242", "/recorded", "decided_by=\"pid\"", "alive=true"]),
-        ("by-cwd", vec!["pid=None", "/gone", "decided_by=\"cwd\"", "alive=false"]),
-        ("by-none", vec!["pid=None", "cwd=None", "decided_by=\"none\"", "alive=false"]),
+        (
+            "by-pid",
+            vec!["4242", "/recorded", "decided_by=\"pid\"", "alive=true"],
+        ),
+        (
+            "by-cwd",
+            vec!["pid=None", "/gone", "decided_by=\"cwd\"", "alive=false"],
+        ),
+        (
+            "by-none",
+            vec!["pid=None", "cwd=None", "decided_by=\"none\"", "alive=false"],
+        ),
     ] {
         let line = log
             .iter()

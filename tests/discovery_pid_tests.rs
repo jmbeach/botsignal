@@ -31,7 +31,10 @@ fn discovered_pids(
 ) -> BTreeMap<String, Option<Value>> {
     let home = tempfile::tempdir().unwrap();
     for (project, id, age_secs) in transcripts {
-        let dir = home.path().join(".claude/projects").join(project.replace('/', "-"));
+        let dir = home
+            .path()
+            .join(".claude/projects")
+            .join(project.replace('/', "-"));
         fs::create_dir_all(&dir).unwrap();
         fs::write(
             dir.join("sessions-index.json"),
@@ -72,7 +75,10 @@ fn expect(pairs: &[(&str, Value)]) -> BTreeMap<String, Option<Value>> {
 fn processes_with_their_own_transcripts_give_their_sessions_a_pid() {
     let pids = discovered_pids(
         &[("/work/alpha", "a", 10), ("/work/beta", "b", 10)],
-        vec![process(100, "/work/alpha", 60), process(200, "/work/beta", 60)],
+        vec![
+            process(100, "/work/alpha", 60),
+            process(200, "/work/beta", 60),
+        ],
     );
     assert_eq!(pids, expect(&[("a", json!(100)), ("b", json!(200))]));
 }
@@ -94,7 +100,10 @@ fn several_transcripts_for_one_process_are_not_ambiguous() {
 fn a_process_whose_candidates_were_all_filtered_out_causes_no_ambiguity() {
     let pids = discovered_pids(
         &[("/work/alpha", "a", 60)],
-        vec![process(100, "/work/alpha", 120), process(200, "/work/alpha", 10)],
+        vec![
+            process(100, "/work/alpha", 120),
+            process(200, "/work/alpha", 10),
+        ],
     );
     assert_eq!(pids, expect(&[("a", json!(100))]));
 }
@@ -104,7 +113,10 @@ fn a_process_whose_candidates_were_all_filtered_out_causes_no_ambiguity() {
 fn processes_sharing_a_directory_leave_the_pid_null() {
     let pids = discovered_pids(
         &[("/work/alpha", "a", 10), ("/work/alpha", "b", 20)],
-        vec![process(100, "/work/alpha", 60), process(200, "/work/alpha", 90)],
+        vec![
+            process(100, "/work/alpha", 60),
+            process(200, "/work/alpha", 90),
+        ],
     );
     assert_eq!(pids, expect(&[("a", Value::Null), ("b", Value::Null)]));
 }
@@ -114,7 +126,10 @@ fn processes_sharing_a_directory_leave_the_pid_null() {
 fn a_shared_transcript_that_only_one_process_can_claim_still_leaves_the_pid_null() {
     let pids = discovered_pids(
         &[("/work/alpha", "a", 10)],
-        vec![process(100, "/work/alpha", 60), process(200, "/work/alpha", 90)],
+        vec![
+            process(100, "/work/alpha", 60),
+            process(200, "/work/alpha", 90),
+        ],
     );
     assert_eq!(pids, expect(&[("a", Value::Null)]));
 }

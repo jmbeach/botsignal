@@ -7,7 +7,9 @@ use tokio::net::TcpListener;
 
 /// Helper: create a fresh AppState with no sessions.
 fn empty_state() -> AppState {
-    Arc::new(Mutex::new(State::with_platform(botsignal::platform::NoopPlatform)))
+    Arc::new(Mutex::new(State::with_platform(
+        botsignal::platform::NoopPlatform,
+    )))
 }
 
 /// Helper: spawn an authenticated axum server on a random port and return the base URL.
@@ -111,9 +113,7 @@ async fn ws_upgrade_succeeds_with_valid_token_on_loopback() {
         .expect("should receive at least one message")
         .expect("message should not be an error");
 
-    let text = msg
-        .to_text()
-        .expect("first message should be a text frame");
+    let text = msg.to_text().expect("first message should be a text frame");
     let json: serde_json::Value =
         serde_json::from_str(text).expect("first message should be valid JSON");
 

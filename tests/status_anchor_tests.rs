@@ -53,11 +53,17 @@ async fn status_response_includes_both_anchor_fields() {
 
     // Both keys must be present in the JSON — even if their value is null.
     assert!(
-        session_obj.as_object().unwrap().contains_key("last_state_change_message_uuid"),
+        session_obj
+            .as_object()
+            .unwrap()
+            .contains_key("last_state_change_message_uuid"),
         "session JSON must contain the key 'last_state_change_message_uuid'"
     );
     assert!(
-        session_obj.as_object().unwrap().contains_key("prev_state_change_message_uuid"),
+        session_obj
+            .as_object()
+            .unwrap()
+            .contains_key("prev_state_change_message_uuid"),
         "session JSON must contain the key 'prev_state_change_message_uuid'"
     );
 
@@ -113,11 +119,17 @@ async fn status_response_includes_anchor_fields_when_null() {
     // Both keys must be present even when null — requires #[serde(default)] without
     // skip_serializing_if, so the fields are always emitted in the JSON output.
     assert!(
-        session_obj.as_object().unwrap().contains_key("last_state_change_message_uuid"),
+        session_obj
+            .as_object()
+            .unwrap()
+            .contains_key("last_state_change_message_uuid"),
         "session JSON must always contain the key 'last_state_change_message_uuid' (even when null)"
     );
     assert!(
-        session_obj.as_object().unwrap().contains_key("prev_state_change_message_uuid"),
+        session_obj
+            .as_object()
+            .unwrap()
+            .contains_key("prev_state_change_message_uuid"),
         "session JSON must always contain the key 'prev_state_change_message_uuid' (even when null)"
     );
 

@@ -42,7 +42,10 @@ fn dep_names_in_table(table: &toml::Value) -> Vec<String> {
 #[test]
 fn alerter_rs_is_not_in_unconditional_dependencies() {
     let cargo = load_cargo_toml();
-    let deps = cargo.get("dependencies").cloned().unwrap_or(toml::Value::Table(Default::default()));
+    let deps = cargo
+        .get("dependencies")
+        .cloned()
+        .unwrap_or(toml::Value::Table(Default::default()));
     let names = dep_names_in_table(&deps);
     assert!(
         !names.contains(&"alerter_rs".to_string()),
@@ -60,7 +63,10 @@ fn alerter_rs_is_not_in_unconditional_dependencies() {
 #[test]
 fn objc2_is_not_in_unconditional_dependencies() {
     let cargo = load_cargo_toml();
-    let deps = cargo.get("dependencies").cloned().unwrap_or(toml::Value::Table(Default::default()));
+    let deps = cargo
+        .get("dependencies")
+        .cloned()
+        .unwrap_or(toml::Value::Table(Default::default()));
     let names = dep_names_in_table(&deps);
     assert!(
         !names.contains(&"objc2".to_string()),
@@ -77,7 +83,10 @@ fn objc2_is_not_in_unconditional_dependencies() {
 #[test]
 fn objc2_foundation_is_not_in_unconditional_dependencies() {
     let cargo = load_cargo_toml();
-    let deps = cargo.get("dependencies").cloned().unwrap_or(toml::Value::Table(Default::default()));
+    let deps = cargo
+        .get("dependencies")
+        .cloned()
+        .unwrap_or(toml::Value::Table(Default::default()));
     let names = dep_names_in_table(&deps);
     assert!(
         !names.contains(&"objc2-foundation".to_string()),
@@ -94,7 +103,10 @@ fn objc2_foundation_is_not_in_unconditional_dependencies() {
 #[test]
 fn objc2_app_kit_is_not_in_unconditional_dependencies() {
     let cargo = load_cargo_toml();
-    let deps = cargo.get("dependencies").cloned().unwrap_or(toml::Value::Table(Default::default()));
+    let deps = cargo
+        .get("dependencies")
+        .cloned()
+        .unwrap_or(toml::Value::Table(Default::default()));
     let names = dep_names_in_table(&deps);
     assert!(
         !names.contains(&"objc2-app-kit".to_string()),
@@ -111,7 +123,10 @@ fn objc2_app_kit_is_not_in_unconditional_dependencies() {
 #[test]
 fn accessibility_sys_is_not_in_unconditional_dependencies() {
     let cargo = load_cargo_toml();
-    let deps = cargo.get("dependencies").cloned().unwrap_or(toml::Value::Table(Default::default()));
+    let deps = cargo
+        .get("dependencies")
+        .cloned()
+        .unwrap_or(toml::Value::Table(Default::default()));
     let names = dep_names_in_table(&deps);
     assert!(
         !names.contains(&"accessibility-sys".to_string()),
@@ -128,7 +143,10 @@ fn accessibility_sys_is_not_in_unconditional_dependencies() {
 #[test]
 fn core_foundation_is_not_in_unconditional_dependencies() {
     let cargo = load_cargo_toml();
-    let deps = cargo.get("dependencies").cloned().unwrap_or(toml::Value::Table(Default::default()));
+    let deps = cargo
+        .get("dependencies")
+        .cloned()
+        .unwrap_or(toml::Value::Table(Default::default()));
     let names = dep_names_in_table(&deps);
     assert!(
         !names.contains(&"core-foundation".to_string()),

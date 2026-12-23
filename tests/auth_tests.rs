@@ -14,7 +14,8 @@ fn generate_api_key_returns_64_hex_chars() {
         "API key should be exactly 64 characters long"
     );
     assert!(
-        key.chars().all(|c| c.is_ascii_hexdigit() && !c.is_ascii_uppercase()),
+        key.chars()
+            .all(|c| c.is_ascii_hexdigit() && !c.is_ascii_uppercase()),
         "API key should contain only lowercase hex characters (0-9, a-f), got: {key}"
     );
 }

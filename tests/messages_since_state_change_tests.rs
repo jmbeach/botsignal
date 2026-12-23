@@ -134,8 +134,7 @@ async fn triggering_message_of_most_recent_transition_appears_in_response() {
     // Transcript: prev_msg, in_between, trigger_msg (=last), post_trigger_msg.
     // Response MUST include trigger_msg — it is not excluded.
 
-    let prev_msg =
-        serde_json::json!({"uuid": "uuid-PREV", "type": "user", "role": "user"});
+    let prev_msg = serde_json::json!({"uuid": "uuid-PREV", "type": "user", "role": "user"});
     let in_between =
         serde_json::json!({"uuid": "uuid-BETWEEN", "type": "assistant", "role": "assistant"});
     let trigger_msg =
@@ -174,10 +173,7 @@ async fn triggering_message_of_most_recent_transition_appears_in_response() {
 
     let messages: Vec<Value> = serde_json::from_value(body["messages"].clone()).unwrap();
 
-    let uuids: Vec<&str> = messages
-        .iter()
-        .filter_map(|m| m["uuid"].as_str())
-        .collect();
+    let uuids: Vec<&str> = messages.iter().filter_map(|m| m["uuid"].as_str()).collect();
 
     assert!(
         uuids.contains(&"uuid-TRIGGER"),
@@ -200,8 +196,7 @@ async fn response_includes_entries_appended_after_most_recent_transition() {
     // AFTER the trigger (e.g. a system away_summary entry).
     // Those post-transition entries must also appear in the response.
 
-    let prev_msg =
-        serde_json::json!({"uuid": "uuid-PREV2", "type": "user", "role": "user"});
+    let prev_msg = serde_json::json!({"uuid": "uuid-PREV2", "type": "user", "role": "user"});
     let trigger_msg =
         serde_json::json!({"uuid": "uuid-TRIGGER2", "type": "assistant", "role": "assistant"});
     let away_summary = serde_json::json!({
@@ -424,11 +419,10 @@ async fn response_includes_uuid_less_and_is_sidechain_entries() {
     //
     // All four must appear in messages, in file order.
 
-    let anchor_entry =
-        serde_json::json!({"uuid": "uuid-ANCHOR", "type": "user", "role": "user"});
-    let uuid_entry =
-        serde_json::json!({"uuid": "uuid-USER", "type": "user", "role": "user", "content": "hello"});
-    let permission_entry = serde_json::json!({"type": "permission-mode", "mode": "bypassPermissions"});
+    let anchor_entry = serde_json::json!({"uuid": "uuid-ANCHOR", "type": "user", "role": "user"});
+    let uuid_entry = serde_json::json!({"uuid": "uuid-USER", "type": "user", "role": "user", "content": "hello"});
+    let permission_entry =
+        serde_json::json!({"type": "permission-mode", "mode": "bypassPermissions"});
     let snapshot_entry = serde_json::json!({"type": "file-history-snapshot", "files": []});
     let sidechain_entry = serde_json::json!({
         "uuid": "uuid-SIDE",

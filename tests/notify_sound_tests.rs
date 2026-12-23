@@ -34,7 +34,12 @@ struct MockPlatform {
 impl MockPlatform {
     fn new() -> (Self, Arc<Mutex<Vec<RecordedCall>>>) {
         let calls = Arc::new(Mutex::new(Vec::new()));
-        (MockPlatform { calls: calls.clone() }, calls)
+        (
+            MockPlatform {
+                calls: calls.clone(),
+            },
+            calls,
+        )
     }
 }
 
@@ -81,10 +86,9 @@ impl Platform for MockPlatform {
 async fn start_server(platform: MockPlatform) -> (String, Arc<Mutex<Vec<RecordedCall>>>) {
     let calls = platform.calls.clone();
     let mut state_inner = State::with_platform(platform);
-    state_inner.sessions.insert(
-        "sess-sound-test".into(),
-        common::session("sess-sound-test"),
-    );
+    state_inner
+        .sessions
+        .insert("sess-sound-test".into(), common::session("sess-sound-test"));
     let state: AppState = Arc::new(Mutex::new(state_inner));
     let app = botsignal::build_router(state);
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -115,7 +119,9 @@ async fn notify_route_passes_configured_sound_to_platform() {
 
     // Point the route at our temp config via environment variable
     // (The implementation must read BOTSIGNAL_CONFIG or the settings path)
-    unsafe { std::env::set_var("BOTSIGNAL_CONFIG", config_path.to_str().unwrap()); }
+    unsafe {
+        std::env::set_var("BOTSIGNAL_CONFIG", config_path.to_str().unwrap());
+    }
 
     let (platform, calls) = MockPlatform::new();
     let (base, _calls) = start_server(platform).await;
@@ -151,7 +157,9 @@ async fn notify_route_passes_configured_sound_to_platform() {
     );
 
     // Cleanup
-    unsafe { std::env::remove_var("BOTSIGNAL_CONFIG"); }
+    unsafe {
+        std::env::remove_var("BOTSIGNAL_CONFIG");
+    }
     let _ = std::fs::remove_file(&config_path);
 }
 
@@ -173,7 +181,9 @@ async fn notify_route_passes_none_sound_when_not_configured() {
             .expect("failed to write config");
     }
 
-    unsafe { std::env::set_var("BOTSIGNAL_CONFIG", config_path.to_str().unwrap()); }
+    unsafe {
+        std::env::set_var("BOTSIGNAL_CONFIG", config_path.to_str().unwrap());
+    }
 
     let (platform, calls) = MockPlatform::new();
     let (base, _calls) = start_server(platform).await;
@@ -203,13 +213,14 @@ async fn notify_route_passes_none_sound_when_not_configured() {
 
     let call = &recorded[0];
     assert_eq!(
-        call.sound,
-        None,
+        call.sound, None,
         "/notify should pass sound = None when no sound is configured in settings"
     );
 
     // Cleanup
-    unsafe { std::env::remove_var("BOTSIGNAL_CONFIG"); }
+    unsafe {
+        std::env::remove_var("BOTSIGNAL_CONFIG");
+    }
     let _ = std::fs::remove_file(&config_path);
 }
 
@@ -230,8 +241,12 @@ async fn notify_route_uses_botsignal_sound_env_var() {
             .expect("failed to write config");
     }
 
-    unsafe { std::env::set_var("BOTSIGNAL_CONFIG", config_path.to_str().unwrap()); }
-    unsafe { std::env::set_var("BOTSIGNAL_SOUND", "Glass"); }
+    unsafe {
+        std::env::set_var("BOTSIGNAL_CONFIG", config_path.to_str().unwrap());
+    }
+    unsafe {
+        std::env::set_var("BOTSIGNAL_SOUND", "Glass");
+    }
 
     let (platform, calls) = MockPlatform::new();
     let (base, _calls) = start_server(platform).await;
@@ -267,8 +282,12 @@ async fn notify_route_uses_botsignal_sound_env_var() {
     );
 
     // Cleanup
-    unsafe { std::env::remove_var("BOTSIGNAL_SOUND"); }
-    unsafe { std::env::remove_var("BOTSIGNAL_CONFIG"); }
+    unsafe {
+        std::env::remove_var("BOTSIGNAL_SOUND");
+    }
+    unsafe {
+        std::env::remove_var("BOTSIGNAL_CONFIG");
+    }
     let _ = std::fs::remove_file(&config_path);
 }
 
@@ -281,8 +300,7 @@ async fn notify_route_uses_botsignal_sound_env_var() {
 async fn notify_route_uses_sound_override_for_notification_type() {
     let _lock = ENV_MUTEX.lock().unwrap();
     // Write a temp config file with a default sound and a per-type override
-    let config_path =
-        std::env::temp_dir().join("botsignal_sound_override_test_config.toml");
+    let config_path = std::env::temp_dir().join("botsignal_sound_override_test_config.toml");
     {
         let mut file =
             std::fs::File::create(&config_path).expect("failed to create temp config file");
@@ -294,7 +312,9 @@ async fn notify_route_uses_sound_override_for_notification_type() {
         .expect("failed to write config");
     }
 
-    unsafe { std::env::set_var("BOTSIGNAL_CONFIG", config_path.to_str().unwrap()); }
+    unsafe {
+        std::env::set_var("BOTSIGNAL_CONFIG", config_path.to_str().unwrap());
+    }
 
     let (platform, calls) = MockPlatform::new();
     let (base, _calls) = start_server(platform).await;
@@ -330,6 +350,8 @@ async fn notify_route_uses_sound_override_for_notification_type() {
     );
 
     // Cleanup
-    unsafe { std::env::remove_var("BOTSIGNAL_CONFIG"); }
+    unsafe {
+        std::env::remove_var("BOTSIGNAL_CONFIG");
+    }
     let _ = std::fs::remove_file(&config_path);
 }

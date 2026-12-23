@@ -9,11 +9,20 @@ use crate::platform::Platform;
 // @spec WS-002
 #[derive(Clone, Debug)]
 pub enum StateEvent {
-    SessionAdded { session: Session },
-    SessionRemoved { session_id: String },
-    StateChanged { session_id: String, state: String },
+    SessionAdded {
+        session: Session,
+    },
+    SessionRemoved {
+        session_id: String,
+    },
+    StateChanged {
+        session_id: String,
+        state: String,
+    },
     /// Full session update (e.g. from state poller) — includes all details.
-    SessionUpdated { session: Session },
+    SessionUpdated {
+        session: Session,
+    },
 }
 
 /// Function type for resolving tmux context from a pane ID.

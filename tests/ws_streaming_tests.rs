@@ -2,11 +2,11 @@ mod common;
 
 use std::sync::{Arc, Mutex};
 
-use botsignal::models::{
-    AppState, NotifyRequest, Session, SessionAddRequest, SessionRemoveRequest,
-    State, StateUpdateRequest,
-};
 use botsignal::build_authenticated_router;
+use botsignal::models::{
+    AppState, NotifyRequest, Session, SessionAddRequest, SessionRemoveRequest, State,
+    StateUpdateRequest,
+};
 use futures_util::StreamExt;
 use tokio::net::TcpListener;
 use tokio_tungstenite::connect_async;
@@ -15,7 +15,9 @@ const API_KEY: &str = "test-ws-streaming-key";
 
 /// Helper: create a fresh AppState with no sessions.
 fn empty_state() -> AppState {
-    Arc::new(Mutex::new(State::with_platform(botsignal::platform::NoopPlatform)))
+    Arc::new(Mutex::new(State::with_platform(
+        botsignal::platform::NoopPlatform,
+    )))
 }
 
 /// Helper: spawn an authenticated axum server on a random port and return the base URL.
@@ -96,18 +98,29 @@ async fn client_receives_snapshot_with_pre_populated_sessions() {
     let json = parse_ws_message(msg);
 
     // Assert the event type is "snapshot"
-    assert_eq!(json["event"], "snapshot", "first message should be a snapshot event");
+    assert_eq!(
+        json["event"], "snapshot",
+        "first message should be a snapshot event"
+    );
 
     // Assert the snapshot contains both pre-populated sessions
     let claudes = json["data"]["claudes"]
         .as_array()
         .expect("snapshot data should contain a 'claudes' array");
-    assert_eq!(claudes.len(), 2, "snapshot should contain both pre-populated sessions");
+    assert_eq!(
+        claudes.len(),
+        2,
+        "snapshot should contain both pre-populated sessions"
+    );
 
     // Verify session IDs are present (order may vary)
     let session_ids: Vec<&str> = claudes
         .iter()
-        .map(|s| s["session_id"].as_str().expect("session should have session_id"))
+        .map(|s| {
+            s["session_id"]
+                .as_str()
+                .expect("session should have session_id")
+        })
         .collect();
     assert!(
         session_ids.contains(&"session-alpha"),
