@@ -54,6 +54,10 @@ Because the fallback is `ensure_api_key` and not a read-only lookup, any hook su
 - **websocket** owns `/ws` authentication — the `?token=` query parameter and the loopback-bind refusal (`WS-*`). `/ws` is mounted outside `auth_middleware`; nothing in this segment applies to it.
 - **daemon** owns the startup sequence's ordering and shutdown; this segment specifies what the key and permission steps do, not where they sit relative to discovery or the background tasks.
 
+## Relies on
+
+- The key is stored in the settings file, at the path settings resolves, under the `api_key` key of its schema (`settings` § Config file location, § Schema and loading, CFG-004, CFG-005). Pinned by `a_fresh_install_creates_the_settings_file_under_dot_config` in `tests/config_path_tests.rs`.
+
 ## Decisions & Alternatives
 
 | Decision | Chosen | Alternatives Considered | Rationale |
@@ -81,7 +85,6 @@ Because the fallback is `ensure_api_key` and not a read-only lookup, any hook su
 - `check_config_permissions` is called only in the daemon's `start` branch, and only after `ensure_api_key` has already written the key. Hook subcommands read and create the key with no permission check at all.
 - Both `ensure_api_key` and `regenerate_api_key` `.expect()` on write failure, panicking a hook subcommand where every other failure path is a clean `exit(1)`.
 - `ensure_api_key` reads the file twice (once via `load_settings`, once to parse the TOML document for the write), leaving a TOCTOU window between the two.
-- `auth_settings_tests.rs` uses fixed temp filenames with no PID component and skips cleanup on panic, so concurrent or previously-failed runs can interfere.
 - `build_router` is `pub` and unauthenticated with nothing marking it test-only; production code could build an unguarded app by mistake.
 
 ## Behavioral Quirks

@@ -528,7 +528,7 @@ async fn cli_notify_respects_botsignal_port() {
 // The CLI must use the env var to find the server. If it ignores the var
 // and falls back to the default (3456), the request will fail.
 // ---------------------------------------------------------------------------
-// @spec CLI-024
+// @spec CLI-024, CFG-022
 #[tokio::test]
 async fn custom_port_via_env_var() {
     let (port, state, server_handle) = spawn_test_server().await;
@@ -560,7 +560,7 @@ async fn custom_port_via_env_var() {
 // path settings resolves (settings § Config file location, CFG-004), and the
 // daemon started afterwards must accept the key stored there and leave it alone.
 // ---------------------------------------------------------------------------
-// @spec CLI-026
+// @spec CLI-026, AUTH-009, AUTH-019
 #[tokio::test]
 async fn a_hook_run_before_the_daemon_creates_the_settings_file_the_daemon_reads() {
     let home = tempfile::tempdir().unwrap();
@@ -699,7 +699,7 @@ async fn session_remove_of_an_untracked_session_exits_zero_and_prints_nothing() 
 
 /// Runs against the authenticated router, so it also pins reliance on auth's
 /// Bearer middleware accepting the header the CLI sends.
-// @spec CLI-013, CLI-023, CLI-031
+// @spec CLI-013, CLI-023, CLI-031, AUTH-019, AUTH-020
 #[tokio::test]
 async fn accepted_hook_requests_exit_zero_and_print_nothing() {
     let (port, state, server_handle) = spawn_authenticated_server(TEST_KEY).await;

@@ -22,5 +22,5 @@ prefix: TRANS
 ## Read efficiency
 
 - [x] **TRANS-012**: When inferring session state from a transcript, the system shall read at most the last 128 KB of the file regardless of file size, and shall scan that window's lines in reverse so that a line truncated by the seek is skipped as malformed.
-- [ ] **TRANS-013**: When reading the newest transcript uuid for a state-change anchor, the system shall read a bounded tail of the transcript rather than scanning the entire file.
+- [ ] **TRANS-013**: When reading the newest transcript uuid for a state-change anchor, or the transcript tail for a session's `last_lines`, the system shall read a bounded tail of the transcript rather than scanning the entire file.
 - [x] **TRANS-014**: While reading any transcript, the system shall stream the file line by line and retain at most a bounded number of parsed entries, never buffering the whole file as parsed JSON.

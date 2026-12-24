@@ -82,7 +82,7 @@ Removal is not exclusive to this endpoint: the reaper deletes sessions whose bac
 
 Response is `200 OK` with `{"claudes": [ <session>, … ]}` — an empty array when nothing is tracked, never `404`. Field-by-field, each element is the `Session` record above under its wire policy.
 
-The handler clones every session, **drops the lock**, and only then reads transcripts to populate `last_lines` with up to the last five parsed JSON entries (the tail read itself belongs to the transcripts segment). This ordering is the point: transcript reads scale with session count and can block on cold cache or a slow filesystem, and `/status` is the most frequently polled endpoint in the system. Holding the session mutex across those reads would stall every hook request and both background loops.
+The handler clones every session, **drops the lock**, and only then reads transcripts to populate `last_lines` with up to the last five parsed JSON entries (the tail read itself belongs to the transcripts segment). `last_lines` always comes from the transcript, even for a session whose state is read from its tmux pane; pane text never appears in it. This ordering is the point: transcript reads scale with session count and can block on cold cache or a slow filesystem, and `/status` is the most frequently polled endpoint in the system. Holding the session mutex across those reads would stall every hook request and both background loops.
 
 Because `last_lines` is populated onto a clone, it is never stored in the map — its resting value is always `None` — and it is not part of any WebSocket payload derived from stored state except where that path populates it itself.
 
@@ -164,7 +164,6 @@ Mixing wall-clock and file-mtime into one field is intentional and load-bearing:
 - Status codes for unknown sessions are inconsistent across the registry: `session-remove` returns `200`, `pin` returns `404`.
 - Pinning is invisible to the reaper: a pinned session whose process has exited is removed like any other, and nothing tests the interaction.
 - `last_lines` is `#[serde(default)]`-deserializable despite never being read from the wire — it is a response-only field with a request-shaped declaration.
-- `/status` for a session whose transcript is missing omits the `last_lines` key entirely (`REG-019`), while the websocket segment specifies `null` for the same record in a snapshot (`WS-016`). The existing `/status` test asserts `is_null()` on an indexed lookup, which cannot distinguish an absent key from a null value, so neither reading is pinned.
 - All fields of `State` are public, so any module can mutate the session map directly; there are no invariant-preserving accessors, and nothing structurally prevents a writer from setting `current_state` to an unvalidated string.
 
 ## Behavioral Quirks

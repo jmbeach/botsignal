@@ -723,7 +723,7 @@ async fn a_state_update_starts_the_window() {
     assert_eq!(current(&state, "a").as_deref(), Some("active"));
 }
 
-// @spec SESS-025
+// @spec SESS-025, SESS-009
 #[tokio::test(flavor = "multi_thread")]
 async fn a_rejected_state_update_does_not_start_the_window() {
     let readings = Readings::default();

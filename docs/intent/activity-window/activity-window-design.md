@@ -83,6 +83,11 @@ Only the anchor line itself is excluded, and only lines that are empty or not va
 - **websocket** owns the real-time state feed this endpoint is designed to pair with: a client subscribes to `/ws` for transition events and calls this endpoint to fetch the window each event closed.
 - **auth** owns the Bearer requirement that gates this route along with every other.
 
+## Relies on
+
+- The window starts at the older of the two state-change anchors (`session-state` § State-change anchors, SESS-001). Unpinned: the endpoint's tests set the anchors themselves instead of driving transitions.
+- The transcript to read is the one named by the session record (`session-registry` § The `Session` record, REG-001). Pinned by `messages_since_reads_prev_anchor_not_last` in `tests/messages_since_state_change_tests.rs`.
+
 ## Decisions & Alternatives
 
 | Decision | Chosen | Alternatives Considered | Rationale |
@@ -105,7 +110,7 @@ Only the anchor line itself is excluded, and only lines that are empty or not va
 
 ## Technical Debt & Inconsistencies
 
-- The whole transcript is read and parsed into memory on every request, with no size cap and no pagination. This is the one unbounded read in the HTTP path.
+- The whole transcript is read and parsed into memory on every request, with no size cap and no pagination. The other transcript readers either read a bounded tail or stream the file and keep only a bounded number of entries.
 - `anchor_found: false` conflates three distinct conditions whose payloads differ (empty, empty, and the full transcript), so the flag alone does not tell a client what it received.
 - Malformed-line behavior is unspecified: `read_jsonl_entries` silently skips lines that fail to parse, and no test covers a transcript with malformed lines mixed into the window.
 - Authentication is never exercised for this route — the tests build the router without the auth layer, so the Bearer requirement is asserted only indirectly through the auth segment's own tests.

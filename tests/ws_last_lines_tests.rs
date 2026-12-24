@@ -134,6 +134,37 @@ async fn ws_snapshot_includes_last_lines() {
 }
 
 // ---------------------------------------------------------------------------
+// Test WebSocket snapshot omits last_lines for a missing transcript
+// WHEN a session's transcript_path points to a non-existent file
+// THEN the session in the snapshot SHALL have no last_lines key
+// Pins the registry's rule for absent values (REG-003) and the transcript
+// reader's missing-file result (TRANS-005).
+// ---------------------------------------------------------------------------
+// @spec WS-016
+#[tokio::test]
+async fn ws_snapshot_omits_last_lines_when_the_transcript_is_missing() {
+    let mut state_inner = State::with_platform(botsignal::platform::NoopPlatform);
+    state_inner.sessions.insert(
+        "missing-transcript".into(),
+        Session {
+            transcript_path: Some("/nonexistent/path/transcript.jsonl".into()),
+            ..common::session("missing-transcript")
+        },
+    );
+    let base_url = spawn_server(Arc::new(Mutex::new(state_inner))).await;
+
+    let (mut ws_stream, _response) = connect_async(ws_url(&base_url)).await.unwrap();
+    let json = parse_ws_message(ws_stream.next().await.unwrap().unwrap());
+
+    let session = &json["data"]["claudes"][0];
+    assert_eq!(session["session_id"], "missing-transcript");
+    assert!(
+        session.get("last_lines").is_none(),
+        "last_lines should be omitted, got: {session}"
+    );
+}
+
+// ---------------------------------------------------------------------------
 // Test WebSocket session_added event includes last_lines
 // WHEN a session is added via POST /session-add with a transcript file
 // THEN the session_added event SHALL include last_lines

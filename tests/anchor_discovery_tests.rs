@@ -8,7 +8,7 @@ static HOME_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
 // ---------------------------------------------------------------------------
 // Test: anchors initialized correctly on session discovery (transcript has UUIDs)
-// @spec SESS-001
+// @spec SESS-001, TRANS-006
 // ---------------------------------------------------------------------------
 #[test]
 fn anchors_initialized_on_session_discovery_with_uuid_entries() {
@@ -85,7 +85,7 @@ fn anchors_initialized_on_session_discovery_with_uuid_entries() {
 
 // ---------------------------------------------------------------------------
 // Test: anchors are None when transcript has no uuid-bearing entries
-// @spec SESS-001
+// @spec SESS-001, TRANS-007
 // ---------------------------------------------------------------------------
 #[test]
 fn anchors_are_none_when_transcript_has_no_uuid_entries() {

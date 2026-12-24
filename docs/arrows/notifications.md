@@ -21,11 +21,15 @@ The `POST /notify` contract, subtitle and sound resolution, and the dedup and su
 - `tests/notify_tests.rs` — the `/notify` contract and status codes
 - `tests/notify_dedup_tests.rs`, `tests/notify_dedup_isolation_tests.rs` — route-level dispatch behaviour
 - `tests/notify_sound_tests.rs` — sound resolution passed through to the platform
+- `tests/platform_notify_route_tests.rs`, `tests/settings_tests.rs` — what `/notify` passes to the platform
+- `tests/click_focus_tests.rs` — the pane and effective terminal `/notify` hands to the platform (`NOTIF-004`, `NOTIF-009`)
 - `tests/suppress_notification_tests.rs`, `tests/suppress_notify_integration_tests.rs` — suppression, against test doubles
 
 ### Code
 - `src/routes.rs` (`notify`)
+- `src/models.rs` (`NotifyRequest`)
 - `src/platform/mod.rs` (`Platform::send_notification`, `should_suppress_notification`)
+- `src/platform/macos.rs` (dedup and the suppression decision)
 - `src/tmux.rs` (`resolve_tmux_context`, `is_pane_focused`)
 - `src/settings.rs` (`get_sound_for_type`)
 
@@ -56,7 +60,7 @@ The `POST /notify` contract, subtitle and sound resolution, and the dedup and su
 
 ## Key Findings
 
-1. **Suppression bypasses dedup entirely.** Dedup lives inside `send_notification()`, and suppression skips that call, so a suppressed notification leaves the previous pending one in place (`NOTIF-020`). The fix has to reach into the platform segment, which is why this arrow is `blockedBy: [platform]`.
+1. **Suppression bypasses dedup entirely.** Dedup lives inside `send_notification()`, and suppression skips that call, so a suppressed notification leaves the previous pending one in place (`NOTIF-020`). The fix has to reach into the platform segment, so it waits on `platform`.
 2. **The dedup tests assert the opposite of their names.** `notify_dedup_tests` and `notify_dedup_isolation_tests` pin that the route dispatches once per request and does *not* dedup — which is `NOTIF-014`, a real requirement, but it means the dedup invariant of `NOTIF-012` and `NOTIF-013` is untested at any level.
 3. **Suppression tests exercise test doubles rather than decision rules.** `NoopPlatform` never suppresses and `SuppressingPlatform` always does, so the tests verify the doubles. Only the macOS pure decision function has direct unit coverage; `NOTIF-015` to `NOTIF-017` are not pinned as rules.
 4. **`get_sound_for_type` re-reads and re-parses `settings.toml` on every notification** — a disk read and a TOML parse per request, with no caching (see `settings.md`).
