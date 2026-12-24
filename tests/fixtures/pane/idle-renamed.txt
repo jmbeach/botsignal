@@ -1,0 +1,26 @@
+▝▜██████▀  Sonnet 5.6 with medium effort · Claude Max
+ ▝▝   ▝▝   ~/code/example-project
+
+▎ Debug mode enabled · logging to /Users/user/.claude/debug/0000000
+▎ 0-0000-0000-0000-000000000000.txt
+
+❯ /rename 
+  ⎿  Couldn't generate a name: no conversation yet. Usage: /rename
+     <name>
+
+❯ this is a test                                                    
+
+⏺ Got it. What would you like to do next?
+
+✻ Crunched for 1s · done 1:48 PM
+
+❯ /rename 
+  ⎿  Session renamed to: test-message-greeting
+
+──────────────────────────────────────────── test-message-greeting ─
+❯ 
+────────────────────────────────────────────────────────────────────
+  [  Sonnet 5.6 ] | [  main ] | [ 󰾆 █░░░░░░░…
+  ⏵⏵ auto mode on (shift+tab to cycle) · PR #1               
+                                                             Debug
+

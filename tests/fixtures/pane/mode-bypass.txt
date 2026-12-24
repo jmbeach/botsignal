@@ -1,0 +1,28 @@
+────────────────────────────────────────────────────────────────────
+  ❯ /exit                      Exit the CLI                       
+    /context                   Show what fills the context        
+    /usage-credits             Configure usage credits or request 
+                               them from your admin when you hit …
+
+
+
+
+
+
+
+
+
+
+~/code/example-project 
+  claude --dangerously-skip-permissions
+ ▐▛███▛█   Claude Code v2.1.357
+▝▜██████▀  Opus 5.6 with medium effort · Claude Max
+ ▝▝   ▝▝   ~/code/example-project
+
+
+────────────────────────────────────────────────────────────────────
+❯ 
+────────────────────────────────────────────────────────────────────
+  [  Opus 5.6 ] | [  main ] | [ 0a1b2c3d ] |…
+  ⏵⏵ bypass permissions on (shift+tab to cycle) · ← for agents
+

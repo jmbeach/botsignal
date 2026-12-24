@@ -1,0 +1,28 @@
+ ▐▛███▛█   Claude Code v2.1.357
+▝▜██████▀  Opus 5.5 with medium effort · Claude Max
+ ▝▝   ▝▝   ~/code/example-project
+
+  [✻] [✻] [✻] [✻] · Share Claude Code and earn $10 in usage credits
+  · /passes
+
+❯ Hello, this is just a test                                        
+
+⏺ Got it, this is working. Tell me when you have something for me to
+  do.
+
+✻ Cogitated for 2s · done 7:45 PM                                   
+
+────────────────────────────────────────────────────────────────────
+❯                                                                   
+────────────────────────────────────────────────────────────────────
+  [  Opus 5.5 ] | [  main ] | [ 󰾆 █░░░░░░░░░…  
+  ⏵⏵ auto mode on (shift+tab to cycle)                            
+
+
+
+
+
+
+
+
+

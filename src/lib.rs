@@ -1,6 +1,7 @@
 pub mod daemon;
 pub mod icon;
 pub mod models;
+pub mod pane;
 pub mod platform;
 pub mod process_discovery;
 pub mod reaper;

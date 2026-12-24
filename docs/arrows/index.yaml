@@ -83,11 +83,11 @@ arrows:
       - pane-reading
       - platform
     detail: session-state.md
-    next: "Implement the pane-primary state source (bts-2p0): SESS-003, SESS-011, SESS-018, SESS-019, SESS-023 to SESS-037 and REG-025, after pane-reading's PANE specs and PLAT-TMUX-009."
+    next: "Implement the pane-primary state source (bts-2p0): SESS-003, SESS-011, SESS-018, SESS-019, SESS-023 to SESS-037 and REG-025, now that pane-reading and PLAT-TMUX-009 are in."
     drift: "The LLD says the poller drops an update when any concurrent writer moved the state; apply_state_updates drops it only when the stored state already equals the inferred one."
 
   pane-reading:
-    status: PARTIAL
+    status: MAPPED
     sampled: 2026-12-24
     audited: null
     blocks:
@@ -97,7 +97,7 @@ arrows:
     blockedBy:
       - platform
     detail: pane-reading.md
-    next: "Implement PANE-001 to PANE-021 (bts-2p0), tests first against the captures in tests/fixtures/pane/."
+    next: "No open gap specs. Session-state does not use the readings yet (SESS-023 and the rest of bts-2p0)."
     drift: null
 
   activity-window:

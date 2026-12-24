@@ -1,0 +1,27 @@
+     Green / Blue)
+     · Which toppings would you put on a pizza? (Sample question 2,
+     multi-select) (Mushrooms / Peppers / Olives / Onions)          
+     · Which season do you prefer? (Sample question 3) (Spring /  
+     Summer / Autumn / Winter)                           
+
+────────────────────────────────────────────────────────────────────
+❯                         
+────────────────────────────────────────────────────────────────────
+  [  Opus 5.6 ] | [  main ] | [ 󰾆 █░░░░░░░░░…
+  ctrl+c again to exit                           
+
+Resume this session with:
+claude --permission-mode default --resume 00000000-0000-0000-0000-000000000000
+~/code/example-project 
+  claude --permission-mode default
+ ▐▛███▛█   Claude Code v2.1.357
+▝▜██████▀  Opus 5.6 with medium effort · Claude Max
+ ▝▝   ▝▝   ~/code/example-project
+
+
+────────────────────────────────────────────────────────────────────
+❯ 
+────────────────────────────────────────────────────────────────────
+  [  Opus 5.6 ] | [  main ] | [ 0a1b2c3d ] |…
+  ⏵⏵ accept edits on (shift+tab to cycle)
+

@@ -23,7 +23,7 @@ The captured text is normalized before classification:
 2. Empty lines at the bottom are dropped. A fresh or short session leaves the lower part of the screen blank.
 3. The **window** is the last 40 remaining lines.
 
-A capture that fails (tmux missing, the pane gone, a non-zero exit) or does not finish within 1 second yields an **unreadable** reading, not a state. A capture that runs past the second is killed. The timeout keeps a hung tmux server from stalling every session's polling. A pane id that is not `%<digits>` (`platform`, PLAT-TMUX-001) is unreadable without running tmux, since `-t` also accepts session and window targets and a malformed id could read some other pane. An unreadable reading carries its reason (invalid pane id, failed to start, exited non-zero, timed out) so session-state can name it when it logs a switch to the fallback. Session-state decides what an unreadable reading means.
+A capture that fails (tmux missing, the pane gone, its output unreadable, a non-zero exit) or does not finish within 1 second yields an **unreadable** reading, not a state. A capture that runs past the second is killed. The timeout keeps a hung tmux server from stalling every session's polling. A pane id that is not `%<digits>` (`platform`, PLAT-TMUX-001) is unreadable without running tmux, since `-t` also accepts session and window targets and a malformed id could read some other pane. An unreadable reading carries its reason (invalid pane id, capture failed, exited non-zero, timed out) so session-state can name it when it logs a switch to the fallback. Session-state decides what an unreadable reading means.
 
 ## Screen landmarks
 
@@ -32,7 +32,7 @@ Classification names five parts of the window:
 - **Rule line:** a horizontal rule, a line that is only `─` (U+2500) characters once surrounding whitespace is removed. After the session is named with `/rename`, Claude Code labels the input box's top border with the name (`──── my-session ─`); a line of three or more `─`, a space, a label with no `─`, a space and more `─` is a rule line too. Blank lines are not rule lines.
 - **Footer:** the window's last line.
 - **Bottom region:** every line below the last rule line. With no dialog open it is the status bar: the permission-mode line (`⏵⏵ auto mode on (shift+tab to cycle)`) and, while Claude works, `esc to interrupt`. With a dialog open, Claude Code draws the dialog there instead, below a single rule line, and the input box and status bar are gone.
-- **Input box:** Claude Code draws its prompt between two rule lines; the input box is the region between the last two. A window with fewer than two rule lines has none.
+- **Input box:** Claude Code draws its prompt between two rule lines, and the prompt line starts with `❯`, or with `!` in shell mode. The input box is the region between the last two rule lines when the first line inside starts with one of those; otherwise the window has none. Checking the prompt character matters when Claude Code is restarted in the same pane: the old session's input box stays on screen, and a dialog the new session opens draws only one rule line, so the last two rule lines would otherwise enclose old output rather than a prompt.
 - **Latest block:** the last paragraph (run of lines that are neither blank nor rule lines) above the input box's upper rule; above the only rule line when there is one; anywhere in the window when there is none. While Claude works, its first line is the spinner line.
 
 Every match is case-sensitive: the markers are Claude Code's own fixed strings.
@@ -121,4 +121,5 @@ Real captures of Claude Code screens are this segment's test fixtures, kept unde
 - `pane-reading-specs.md` — this segment's EARS specs (`PANE-*`).
 - `docs/decisions/pane-output-drives-session-state.md` — why the pane is the primary source.
 - `docs/intent/session-state/` — when readings are taken and how they combine with hooks and transcripts.
-- `src/tmux.rs` (capture), a new pane classifier module.
+- `src/pane.rs` (capture and classification), `src/tmux.rs` (`run_with_output_timeout`).
+- `tests/pane_reading_tests.rs`, `tests/fixtures/pane/`.
