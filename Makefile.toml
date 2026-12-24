@@ -1,11 +1,12 @@
+# The `-w` flags match the files each check covers in scripts/checks.py.
 [tasks.watch]
-script = ["RUST_LOG=debug cargo watch -w src -- sh -c 'cargo clippy 2>&1 | tee watch.log; cargo run --color never start 2>&1 | tee -a watch.log'"]
+script = ["cargo watch -w src -w assets -w Cargo.toml -w Cargo.lock -s './scripts/checks.py build; RUST_LOG=debug exec ./scripts/checks.py daemon'"]
 
 [tasks.watch-tests]
-script = ["cargo watch -w tests -w src -- sh -c 'cargo nextest run 2>&1 | tee watch-tests.log && echo \"Test run finished at $(date +%Y-%m-%dT%H:%M:%S)\" >> watch-tests.log'"]
+script = ["cargo watch -w src -w tests -w assets -w scripts -w .config -w Cargo.toml -w Cargo.lock -s './scripts/checks.py tests'"]
 
 [tasks.lint]
 script = ["./scripts/lint.sh"]
 
 [tasks.watch-lint]
-script = ["cargo watch -w src -w tests -w Cargo.toml -w Cargo.lock -s ./scripts/lint.sh"]
+script = ["cargo watch -w src -w tests -w assets -w Cargo.toml -w Cargo.lock -s ./scripts/lint.sh"]
