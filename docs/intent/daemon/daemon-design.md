@@ -7,9 +7,9 @@ prefix: DAEMON
 
 ## Context and Current State
 
-This segment owns the process lifecycle of `botsignal start`: everything between the user typing the command and a serving HTTP listener, and everything between Ctrl-C and process exit. It is the only subcommand that does work in-process — the rest of the CLI is thin HTTP clients — so it is where the three mechanisms of the HLD (hooks, transcript inference, discovery) are actually assembled into a running system.
+This segment owns the process lifecycle of `botsignal start`: everything between the user typing the command and a serving HTTP listener, and everything between a stop signal (SIGINT or SIGTERM) and process exit. It is the only subcommand that does work in-process — the rest of the CLI is thin HTTP clients — so it is where the three mechanisms of the HLD (hooks, transcript inference, discovery) are actually assembled into a running system.
 
-The whole sequence is the `Commands::Start` arm of `src/main.rs`, roughly fifty lines: build state, seed it from discovery, check platform prerequisites, spawn the two background loops, resolve the API key and gate on config permissions, resolve bind address and port, bind, and serve with a Ctrl-C shutdown future. It owns no data structures of its own; it is ordering, failure handling, and the choice of which builder to hand the router.
+The whole sequence is the `Commands::Start` arm of `src/main.rs`, roughly seventy lines, with stop-signal handling and failure reporting in `src/daemon.rs`: build state, seed it from discovery, check platform prerequisites, spawn the two background loops, resolve the API key and gate on config permissions, resolve bind address and port, install the stop-signal handlers, bind, and serve until a stop signal arrives. It owns no data structures of its own; it is ordering, failure handling, and the choice of which builder to hand the router.
 
 Two constants live here in spirit and in `lib.rs` in code: `DEFAULT_PORT = 3456`, and the loopback default bind `127.0.0.1` that `settings::get_bind_address` falls back to. Per the HLD's local-only tenet, both defaults keep a fresh install off the network.
 
@@ -27,12 +27,13 @@ The steps run in this fixed order. The ordering is load-bearing in places and in
 | 6 | `ensure_api_key(config_path)`; print the key to stderr when the config had none | — |
 | 7 | `check_config_permissions(config_path)` | prints the error and `exit(1)` |
 | 8 | resolve bind address and port; print `botsignal listening on <addr>` to stderr | — |
-| 9 | `TcpListener::bind(addr)` | prints the error and `exit(1)` |
-| 10 | `axum::serve(...).with_graceful_shutdown(shutdown_signal())` | serve errors `unwrap()` (panic) |
+| 9 | install the SIGINT and SIGTERM handlers | prints the error and `exit(1)` |
+| 10 | `TcpListener::bind(addr)` | prints the error and `exit(1)` |
+| 11 | `axum::serve(...)` with graceful shutdown on either stop signal | prints the error and `exit(1)` |
 
 Step 2 is the "rebuild, don't persist" tenet in practice: the daemon starts with the machine's real sessions already in the map, so `GET /status` is correct on the first request rather than after the first reaper sweep. The merge uses `or_insert` rather than a plain insert, which is defensive rather than necessary — the map is empty at this point.
 
-Step 3 runs while the state mutex is held, purely because the platform lives inside `State`. The check calls into the OS (the Accessibility trust query on macOS), so a slow or hanging check stalls a lock nothing else is contending for yet. It is a lock held across an OS call, and the only reason it is harmless today is that no request can arrive before step 9.
+Step 3 runs while the state mutex is held, purely because the platform lives inside `State`. The check calls into the OS (the Accessibility trust query on macOS), so a slow or hanging check stalls a lock nothing else is contending for yet. It is a lock held across an OS call, and the only reason it is harmless today is that no request can arrive before step 10.
 
 Steps 4 and 5 are only the spawn responsibility: the reaper's sweep cadence and grace policy belong to the reaper segment, the poller's cycle to session-state. What matters here is that both are started before the listener binds, and that neither is joined or held — they are detached tasks with no shutdown handle. Both sleep before their first iteration (the poller before its first poll, the reaper before its first sweep), so there is a short window after startup in which only discovery-seeded state exists.
 
@@ -51,9 +52,15 @@ One wiring detail has a real consequence. The daemon calls `build_authenticated_
 
 ## Shutdown
 
-`shutdown_signal()` awaits `tokio::signal::ctrl_c()`, prints `Shutting down gracefully...`, and resolves; axum then stops accepting connections, lets in-flight requests finish, and `serve` returns, ending `main` with status 0. Nothing else is torn down: the reaper task, the poller task, and the platform poll thread are all detached and simply die with the process. Since no state is persisted, there is nothing to flush — the next start rediscovers everything.
+SIGINT (Ctrl-C) and SIGTERM (`kill`, `launchctl stop`, any service manager) are equivalent: whichever arrives first prints `Shutting down gracefully...` to stderr and starts the drain. axum stops accepting connections, closes idle ones, lets in-flight requests finish, and `serve` returns, ending the process with status 0. The handlers use Unix signals, so the daemon builds only for Unix targets.
 
-Only SIGINT is handled. SIGTERM kills the process outright, so `launchctl stop` and `kill` skip the drain entirely. In-flight requests at that moment are dropped mid-response; because every write goes to in-memory state and every consequential side effect (notifications, pane focus) is already complete or not started, the practical damage is a truncated HTTP response rather than corrupted state.
+Both handlers are installed before the listener binds, so any client that can reach the daemon can also stop it gracefully. A signal that arrives earlier in startup gets the OS default and kills the process, which is harmless because nothing is being served. Failing to install a handler is a startup failure like a failed bind: the error goes to stderr and the process exits 1.
+
+The drain has no time limit, and once the handlers are installed a further SIGINT or SIGTERM has no effect. A client that stalls mid-request can therefore hold the process open until it disconnects or the process receives SIGKILL, which service managers send after their own timeout.
+
+Nothing else is torn down. The reaper task, the poller task, and the platform poll thread are detached and die with the process. Upgraded `/ws` connections are not in-flight requests: they do not delay the drain, and they are dropped without a close frame when the process exits. Since no state is persisted, there is nothing to flush — the next start rediscovers everything.
+
+If `serve` returns an error, the daemon prints it to stderr and exits 1. axum 0.8 documents that `serve` never returns one (it retries accept errors internally), so this path is a guard on the `io::Result` in its signature rather than a failure seen in practice. Turning a handler-installation or serve result into a message and exit status is a separate function (`report_failure`), so it can be tested without provoking either failure.
 
 ## Segment boundaries
 
@@ -72,24 +79,25 @@ Only SIGINT is handled. SIGTERM kills the process outright, so `launchctl stop` 
 | Default bind | `127.0.0.1`, configurable | Bind all interfaces; loopback only, no override | The HLD's local-only tenet: loopback by default, and the override exists but leaves the user responsible. |
 | Default port | 3456, env > config > default | Ephemeral port plus a discovery file | [inferred] Clients (hooks, curl, dashboards) need a fixed address they can hardcode; a well-known port avoids a rendezvous mechanism. |
 | Seed state by discovery before serving | Discovery runs at startup, results merged into an empty map | Start empty and let the reaper/poller fill in; persist the previous run's map | Rebuild-don't-persist: `/status` should be correct on the first request after a restart, and a persisted map would outlive the processes it describes. |
-| Startup failure handling | `exit(1)` with a stderr message for permission and bind failures | Retry the bind; fall back to another port | [inferred] A daemon on an unexpected port is worse than no daemon — clients would silently fail to reach it. Failing loudly keeps the address contract. |
+| Startup failure handling | `exit(1)` with a stderr message for permission, signal-handler, bind, and serve failures | Retry the bind; fall back to another port | [inferred] A daemon on an unexpected port is worse than no daemon — clients would silently fail to reach it. Failing loudly keeps the address contract. |
+| Stop signals | SIGINT and SIGTERM share one graceful path | SIGINT only; exit immediately on SIGTERM | Service managers and `kill` send SIGTERM, and a routine stop from either should not truncate responses. |
+| When handlers are installed | Before the listener binds, failure exits 1 | Lazily, when the server first polls its shutdown future | Lazy installation leaves a window in which the daemon answers requests but a stop signal kills it, and an installation failure would surface only as a panic in a task axum spawns. |
 | Background loops are detached | `tokio::spawn`, no handles retained | Keep `JoinHandle`s and abort on shutdown | [inferred] Both loops only touch in-memory state; process exit is a complete teardown, so join handles would add lifecycle code with no observable benefit. |
 | Prerequisite check never blocks startup | Warn and continue | Exit when Accessibility permission is not granted or the platform is unsupported | Missing prerequisites degrade only notifications and click-to-focus; the rest of the daemon is still useful, so a hard failure would be disproportionate. |
 | API key auto-generated at startup | `ensure_api_key` generates and persists when absent, printing the key to stderr | Require `botsignal keygen` before first start | [inferred] First-run friction: `botsignal start` should work on a fresh machine, and the key is only useful to someone who can already read the config file. |
 
 ## Open Questions & Future Decisions
 
-1. **Should SIGTERM be handled alongside SIGINT?** Any service manager stopping the daemon uses SIGTERM today and gets no drain. The fix is a `tokio::signal::unix` branch selected against `ctrl_c`, gated to Unix.
+1. **Should a stalled drain be cut short?** A second stop signal could exit immediately, or the drain could have a deadline. Today only SIGKILL ends a drain that a client is holding open.
 2. **Should the permission and key checks move ahead of discovery?** Doing the cheap config validation first would fail fast, but it would also mean the API key is created before the platform and discovery layers have proven they work. The current order is not obviously wrong, just unconsidered.
 3. **Should a non-loopback bind require an explicit acknowledgement?** Setting `bind = "0.0.0.0"` today exposes every REST endpoint to the network behind only the bearer key, with no warning at startup — while the HLD explicitly scopes remote access out.
 
 ## Technical Debt & Inconsistencies
 
-- `axum::serve(...).await.unwrap()` panics on a serve error, inconsistent with the deliberate `exit(1)` used for every other startup failure. A panic here prints a backtrace instead of a message.
 - The daemon builds its router with `build_authenticated_router`, which hardcodes `127.0.0.1` as the advertised bind address, so the `/ws` loopback gate does not reflect a configured non-loopback bind.
 - `check_prerequisites()` is called while holding the state mutex, so an OS call runs inside the critical section.
 - Startup order does a full process scan and spawns two background loops before validating config permissions, so a misconfigured install pays that cost before exiting.
-- No test drives the real startup sequence beyond "the binary eventually answers `/status`" (`tests/cli_tests.rs`). `tests/daemon_tests.rs` covers the *scenarios* by re-implementing them against bare tokio and `build_router`: the port-in-use test asserts that `TcpListener::bind` fails, not that the daemon exits 1, and the graceful-shutdown test triggers a `Notify` rather than a signal, so `shutdown_signal()` itself is unexercised. Seeding, prerequisite checking, the permission gate, and the key-generation notice have no coverage at all.
+- Tests drive the real binary only for "it eventually answers `/status`" (`tests/cli_tests.rs`) and for shutdown (`tests/daemon_shutdown_tests.rs`). `tests/daemon_tests.rs` covers other *scenarios* by re-implementing them against bare tokio and `build_router`: the port-in-use test asserts that `TcpListener::bind` fails, not that the daemon exits 1. Handler-installation and serve failures cannot be provoked from outside, so only the function that reports them is tested, not its call sites. Seeding, prerequisite checking, the permission gate, and the key-generation notice have no coverage at all.
 - The generated API key is printed to stderr, which lands in log files for anyone running the daemon under a service manager.
 - `State::default()` spawns the platform poll thread as a side effect of construction, so the daemon has a running thread before step 1 finishes and no way to stop it.
 
@@ -98,7 +106,7 @@ Only SIGINT is handled. SIGTERM kills the process outright, so `launchctl stop` 
 - **Startup is silent about what it discovered.** The only startup output is the listening address (and the API key on first run); a machine with ten pre-existing sessions and one with none look identical on stderr.
 - **The daemon writes its own config on first start.** `ensure_api_key` creates `settings.toml` when absent, so a "read-only" startup is not read-only — and the permission gate immediately afterwards is checking a file the daemon just created.
 - **A stale `settings.toml` mode stops the daemon, not the CLI.** The 0600 gate runs only in `start`; hook subcommands call `ensure_api_key` without it, so they keep working against a world-readable config.
-- **Ctrl-C in the foreground drains; every other stop signal does not.** The graceful path is reachable only from an interactive terminal.
+- **Only the first stop signal counts.** Pressing Ctrl-C again, or sending `kill` again, does not hurry a drain that is waiting on a slow client.
 - **There is a quiet window right after bind.** The listener accepts requests immediately, but the poller's first pass and the reaper's first sweep are both still pending, so for the first few seconds the map holds exactly what discovery found — including sessions that died moments before startup.
 
 ## References
@@ -106,5 +114,5 @@ Only SIGINT is handled. SIGTERM kills the process outright, so `launchctl stop` 
 - `daemon-specs.md` — this segment's EARS specs (`DAEMON-*`).
 - `docs/intent/settings/`, `docs/intent/auth/`, `docs/intent/discovery/`, `docs/intent/reaper/`, `docs/intent/session-state/`, `docs/intent/websocket/` — the segments startup wires together.
 - `docs/high-level-design.md` — tenets (rebuild-don't-persist; local-only by default).
-- `src/main.rs` (`Commands::Start`, `shutdown_signal`), `src/lib.rs` (`DEFAULT_PORT`, `get_port`, router builders), `src/settings.rs` (`get_bind_address`, `check_config_permissions`, `ensure_api_key`).
+- `src/main.rs` (`Commands::Start`), `src/daemon.rs` (`StopSignals`, `report_failure`), `src/lib.rs` (`DEFAULT_PORT`, `get_port`, router builders), `src/settings.rs` (`get_bind_address`, `check_config_permissions`, `ensure_api_key`).
 - `README.md` — Quick Start.
