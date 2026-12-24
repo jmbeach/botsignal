@@ -112,10 +112,24 @@ pub fn build_pane_pid_map() -> HashMap<u32, String> {
 }
 
 /// Trait for running shell commands, mockable in tests.
-// @spec PLAT-TMUX-006
+// @spec PLAT-TMUX-006, PLAT-TMUX-009
 pub trait CommandRunner: Send + Sync {
     fn run(&self, program: &str, args: &[&str]) -> Result<(), std::io::Error>;
     fn run_with_output(&self, program: &str, args: &[&str]) -> Result<std::process::Output, std::io::Error>;
+
+    /// Like `run_with_output`, but a command still running after `timeout` is
+    /// killed and reported as an `ErrorKind::TimedOut` error.
+    ///
+    /// The default ignores the timeout and delegates to `run_with_output`,
+    /// which is right for fakes that return at once.
+    fn run_with_output_timeout(
+        &self,
+        program: &str,
+        args: &[&str],
+        _timeout: std::time::Duration,
+    ) -> Result<std::process::Output, std::io::Error> {
+        self.run_with_output(program, args)
+    }
 }
 
 /// Real command runner that executes via std::process::Command.
@@ -134,6 +148,62 @@ impl CommandRunner for RealCommandRunner {
 
     fn run_with_output(&self, program: &str, args: &[&str]) -> Result<std::process::Output, std::io::Error> {
         Command::new(program).args(args).output()
+    }
+
+    // @spec PLAT-TMUX-009
+    fn run_with_output_timeout(
+        &self,
+        program: &str,
+        args: &[&str],
+        timeout: std::time::Duration,
+    ) -> Result<std::process::Output, std::io::Error> {
+        use std::io::Read;
+        use std::process::Stdio;
+        use std::time::Instant;
+
+        let mut child = Command::new(program)
+            .args(args)
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()?;
+
+        // Drain both pipes on their own threads so a chatty command can't
+        // block on a full pipe while we wait. On timeout the readers are left
+        // to finish on their own: a grandchild may hold the pipe open.
+        let drain = |pipe: Option<Box<dyn Read + Send>>| {
+            std::thread::spawn(move || {
+                let mut buf = Vec::new();
+                if let Some(mut p) = pipe {
+                    let _ = p.read_to_end(&mut buf);
+                }
+                buf
+            })
+        };
+        let stdout = drain(child.stdout.take().map(|p| Box::new(p) as Box<dyn Read + Send>));
+        let stderr = drain(child.stderr.take().map(|p| Box::new(p) as Box<dyn Read + Send>));
+
+        let deadline = Instant::now() + timeout;
+        let status = loop {
+            if let Some(status) = child.try_wait()? {
+                break status;
+            }
+            if Instant::now() >= deadline {
+                let _ = child.kill();
+                let _ = child.wait();
+                return Err(std::io::Error::new(
+                    std::io::ErrorKind::TimedOut,
+                    format!("{} {:?} timed out after {:?}", program, args, timeout),
+                ));
+            }
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        };
+
+        Ok(std::process::Output {
+            status,
+            stdout: stdout.join().unwrap_or_default(),
+            stderr: stderr.join().unwrap_or_default(),
+        })
     }
 }
 

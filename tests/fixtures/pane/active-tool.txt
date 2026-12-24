@@ -1,0 +1,28 @@
+  claude                                          
+ ▐▛███▛█   Claude Code v2.1.357
+▝▜██████▀  Opus 5.6 with medium effort · Claude Max
+ ▝▝   ▝▝   ~/code/example-project
+
+  [✻] [✻] [✻] [✻] · Share Claude Code and earn $10 in usage credits
+  · /passes
+
+❯ run sleep 30                                                      
+
+⏺ Bash(sleep 30)                                                    
+  ⎿  Running… (14s)
+     (ctrl+b twice to run in background)
+
+✽ Baking… (16s · ↓ 80 tokens)
+
+────────────────────────────────────────────────────────────────────
+❯                                                                   
+────────────────────────────────────────────────────────────────────
+  [  Opus 5.6 ] | [  main ] | [ 󰾆 █░░░░░░░░░…
+  ⏵⏵ auto mode on (shift+tab to cycle) · esc to interrupt
+
+
+
+
+
+
+

@@ -286,7 +286,8 @@ pub async fn navigate(
     StatusCode::OK
 }
 
-const VALID_STATES: &[&str] = &["active", "idle", "waiting_for_user", "waiting_for_permission"];
+/// The values `current_state` may take (SESS-002).
+pub const VALID_STATES: &[&str] = &["active", "idle", "waiting_for_user", "waiting_for_permission"];
 
 // @spec SESS-001, SESS-008, SESS-009, SESS-010, REG-024, WS-006
 pub async fn state_update(

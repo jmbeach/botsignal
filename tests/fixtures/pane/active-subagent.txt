@@ -1,0 +1,28 @@
+ ▐▛███▛█   Claude Code v2.1.357
+▝▜██████▀  Opus 5.6 with medium effort · Claude Max
+ ▝▝   ▝▝   ~/code/example-project
+
+  [✻] [✻] [✻] [✻] · Share Claude Code and earn $10 in usage credits
+  · /passes
+
+❯ start a subagent and have it run sleep 30                         
+
+⏺ Agent(Run sleep 30)                                               
+  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)
+
+⏺ The subagent is running sleep 30 in the background. I'll let you 
+  know when it finishes.                                            
+
+✻ Waiting for 1 background agent to finish                   
+
+────────────────────────────────────────────────────────────────────
+❯                                                                   
+────────────────────────────────────────────────────────────────────
+  [  Opus 5.6 ] | [  main ] | [ 󰾆 █░░░░░░░░░…
+  ⏵⏵ auto mode on (shift+tab to cycle) · ↓ to manage              
+
+  ⏺ main                                                          
+  ◯ general-purpose  Run sleep 30             10s · ↓ 35.7k tokens
+
+
+

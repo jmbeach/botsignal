@@ -4,7 +4,7 @@ Capturing a session's tmux pane and classifying what it shows into a state and a
 
 ## Status
 
-**PARTIAL** - 2026-12-24. The LLD and 19 EARS specs are drafted from captures of real Claude Code screens; no code or tests exist yet (bts-2p0).
+**MAPPED** - 2026-12-24. The LLD and 19 EARS specs were drafted from captures of real Claude Code screens and are implemented, each with a test. Spec-to-test verification by an audit has not been run. The segment's readings are not yet used by session-state (bts-2p0).
 
 ## References
 
@@ -19,10 +19,13 @@ Capturing a session's tmux pane and classifying what it shows into a state and a
 - `docs/intent/pane-reading/pane-reading-specs.md` (19 specs)
 
 ### Tests
-- None yet. Fixtures will live in `tests/fixtures/pane/`.
+- `tests/pane_reading_tests.rs` — classification against the fixtures and synthetic screens, and reading through a fake `CommandRunner`
+- `tests/fixtures/pane/` — 19 Claude Code screen captures, conversation text replaced with filler
+- `tests/command_runner_timeout_tests.rs` — the platform seam's timeout this segment relies on (PLAT-TMUX-009)
 
 ### Code
-- None yet. Capture in `src/tmux.rs`; classification in a new module.
+- `src/pane.rs` (`read_pane`, `classify`)
+- `src/tmux.rs` (`run_with_output_timeout`)
 
 ## Architecture
 
@@ -37,14 +40,14 @@ Capturing a session's tmux pane and classifying what it shows into a state and a
 
 | Category | Spec IDs | Implemented | Deferred | Gaps |
 |----------|----------|-------------|----------|------|
-| Capture | PANE-001 to PANE-005 | 0 | 0 | 5 |
-| Screen landmarks | PANE-006 to PANE-009 | 0 | 0 | 4 |
-| State classification | PANE-010 to PANE-017 | 0 | 0 | 8 |
-| Permission mode | PANE-020 to PANE-021 | 0 | 0 | 2 |
+| Capture | PANE-001 to PANE-005 | 5 | 0 | 0 |
+| Screen landmarks | PANE-006 to PANE-009 | 4 | 0 | 0 |
+| State classification | PANE-010 to PANE-017 | 8 | 0 | 0 |
+| Permission mode | PANE-020 to PANE-021 | 2 | 0 | 0 |
 
-**Summary:** 0 of 19 specs implemented; 19 open gaps.
+**Summary:** 19 of 19 specs implemented; no open gaps.
 
 ## Work Required
 
 ### Must Fix
-1. Implement PANE-001 to PANE-021, tests first against the fixture captures.
+1. None. Session-state's use of these readings is tracked in `session-state.md`.

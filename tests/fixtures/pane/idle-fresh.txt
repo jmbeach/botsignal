@@ -1,0 +1,28 @@
+  claude                                          
+ ▐▛███▛█   Claude Code v2.1.357
+▝▜██████▀  Opus 5.6 with medium effort · Claude Max
+ ▝▝   ▝▝   ~/code/example-project
+
+  [✻] [✻] [✻] [✻] · Share Claude Code and earn $10 in usage credits
+  · /passes
+
+────────────────────────────────────────────────────────────────────
+❯ 
+────────────────────────────────────────────────────────────────────
+  [  Opus 5.6 ] | [  main ] | [ 0a1b2c3d ] |…
+  ⏵⏵ auto mode on (shift+tab to cycle)               
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+

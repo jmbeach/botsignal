@@ -1,0 +1,437 @@
+//! Pane reading: classifying a captured tmux pane into a state and a
+//! permission mode, and taking a reading through the `CommandRunner` seam.
+//!
+//! Fixtures in `tests/fixtures/pane/` are real Claude Code screens with the
+//! conversation text, paths and ids replaced by filler. Every marker line is
+//! as captured.
+
+use std::sync::Mutex;
+use std::time::Duration;
+
+use botsignal::pane::{classify, read_pane, Classification, PaneReading, CAPTURE_TIMEOUT};
+use botsignal::routes::VALID_STATES;
+use botsignal::tmux::CommandRunner;
+
+fn fixture(name: &str) -> String {
+    let path = format!("{}/tests/fixtures/pane/{}.txt", env!("CARGO_MANIFEST_DIR"), name);
+    std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("reading {path}: {e}"))
+}
+
+fn state_of(text: &str) -> &'static str {
+    classify(text).state
+}
+
+fn mode_of(text: &str) -> Option<&'static str> {
+    classify(text).permission_mode
+}
+
+const RULE: &str = "────────────────────────────────────────────────────────────────────";
+
+/// A screen with an input box and a status bar, the shape Claude Code draws
+/// when no dialog is open.
+fn screen(above_input: &[&str], input: &str, status: &[&str]) -> String {
+    let mut lines: Vec<String> = above_input.iter().map(|s| s.to_string()).collect();
+    lines.push(String::new());
+    lines.push(RULE.into());
+    lines.push(format!("❯ {input}"));
+    lines.push(RULE.into());
+    lines.extend(status.iter().map(|s| s.to_string()));
+    lines.join("\n")
+}
+
+// ---------------------------------------------------------------------------
+// Every fixture reads as the state its name says
+// ---------------------------------------------------------------------------
+
+const FIXTURES: &[(&str, &str, Option<&str>)] = &[
+    ("active-compacting", "active", Some("auto")),
+    ("active-subagent", "active", Some("auto")),
+    ("active-thinking", "active", Some("auto")),
+    ("active-tool", "active", Some("auto")),
+    ("ask-multi", "waiting_for_user", None),
+    ("ask-single", "waiting_for_user", None),
+    ("idle-compacted", "idle", Some("auto")),
+    ("idle-done", "idle", Some("auto")),
+    ("idle-fresh", "idle", Some("auto")),
+    ("idle-interrupted", "idle", Some("auto")),
+    ("idle-typing", "idle", Some("auto")),
+    ("mode-accept-edits", "idle", Some("acceptEdits")),
+    ("mode-auto", "idle", Some("auto")),
+    ("mode-bypass", "idle", Some("bypassPermissions")),
+    ("mode-default", "idle", Some("default")),
+    ("mode-plan", "idle", Some("plan")),
+    ("perm-bash", "waiting_for_permission", None),
+    ("perm-edit", "waiting_for_permission", None),
+    ("perm-plan", "waiting_for_user", None),
+];
+
+#[test]
+fn every_fixture_reads_as_its_named_state_and_mode() {
+    for (name, state, mode) in FIXTURES {
+        let got = classify(&fixture(name));
+        assert_eq!(got.state, *state, "state of {name}");
+        assert_eq!(got.permission_mode, *mode, "permission mode of {name}");
+    }
+}
+
+// Relies on session-state § Context and Current State (SESS-002): the values
+// a reading reports are session-state's state values.
+// @spec PANE-010, PANE-011, PANE-012, PANE-013, PANE-014, PANE-015, PANE-016
+#[test]
+fn every_reported_state_is_a_session_state_value() {
+    for (name, _, _) in FIXTURES {
+        let state = classify(&fixture(name)).state;
+        assert!(VALID_STATES.contains(&state), "{name} reported {state}, not a session state");
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Normalizing the capture
+// ---------------------------------------------------------------------------
+
+// @spec PANE-002
+#[test]
+fn blank_lines_at_the_bottom_do_not_change_the_reading() {
+    for name in ["active-tool", "perm-bash", "ask-single", "idle-done"] {
+        let base = fixture(name);
+        let padded = format!("{base}\n{}", "   \n".repeat(60));
+        assert_eq!(classify(&padded), classify(&base), "{name} with blank lines appended");
+    }
+}
+
+// @spec PANE-002
+#[test]
+fn only_the_last_forty_lines_are_classified() {
+    // A rule line with `esc to interrupt` below it would read active, but it
+    // sits more than 40 lines above the bottom, outside the window.
+    let mut lines = vec![RULE.to_string(), "  esc to interrupt".to_string()];
+    lines.extend((0..45).map(|i| format!("plain output line {i}")));
+    assert_eq!(state_of(&lines.join("\n")), "idle");
+}
+
+// @spec PANE-002
+#[test]
+fn trailing_whitespace_does_not_hide_a_rule_line() {
+    let text = screen(&["✽ Baking… (3s)"], "", &["  ⏵⏵ auto mode on (shift+tab to cycle)"])
+        .replace(RULE, &format!("{RULE}      "));
+    assert_eq!(state_of(&text), "active");
+    assert_eq!(mode_of(&text), Some("auto"));
+}
+
+// ---------------------------------------------------------------------------
+// Landmarks
+// ---------------------------------------------------------------------------
+
+// @spec PANE-006
+#[test]
+fn an_indented_rule_line_counts_and_a_blank_line_does_not() {
+    // Indented rules still mark the bottom region.
+    let indented = screen(&["done"], "", &["  esc to interrupt"]).replace(RULE, &format!("   {RULE}"));
+    assert_eq!(state_of(&indented), "active");
+
+    // A blank line between the status bar lines is not a rule line, so the
+    // bottom region still holds `esc to interrupt`.
+    let with_blank = screen(&["done"], "", &["", "  esc to interrupt"]);
+    assert_eq!(state_of(&with_blank), "active");
+}
+
+// @spec PANE-007
+#[test]
+fn text_above_the_last_rule_line_is_not_the_bottom_region() {
+    // `esc to interrupt` in old output above the input box does not count.
+    let text = screen(&["  esc to interrupt", "", "⏺ All done."], "", &["  ⏵⏵ auto mode on (shift+tab to cycle)"]);
+    assert_eq!(state_of(&text), "idle");
+}
+
+// @spec PANE-008
+#[test]
+fn the_latest_block_is_the_paragraph_directly_above_the_input_box() {
+    let spinner_latest = screen(&["⏺ Earlier reply.", "", "✻ Pondering… (2s)"], "", &[]);
+    assert_eq!(state_of(&spinner_latest), "active");
+
+    // A spinner line in an earlier paragraph is not the latest block.
+    let spinner_earlier = screen(&["✻ Pondering… (2s)", "", "⏺ Finished reply."], "", &[]);
+    assert_eq!(state_of(&spinner_earlier), "idle");
+}
+
+// @spec PANE-008
+#[test]
+fn with_one_rule_line_the_latest_block_is_above_it() {
+    let text = ["⏺ Earlier reply.", "", "✢ Thinking… (1s)", "", RULE, "  something below the rule"].join("\n");
+    assert_eq!(state_of(&text), "active");
+}
+
+// @spec PANE-008
+#[test]
+fn with_no_rule_line_the_latest_block_is_the_windows_last_paragraph() {
+    let text = ["⏺ Earlier reply.", "", "✳ Wandering… (4s)"].join("\n");
+    assert_eq!(state_of(&text), "active");
+}
+
+// @spec PANE-009
+#[test]
+fn matching_is_case_sensitive() {
+    let wrong_case = screen(&["done"], "", &["  Esc To Interrupt"]);
+    assert_eq!(state_of(&wrong_case), "idle");
+
+    let mode_wrong_case = screen(&["done"], "", &["  ⏵⏵ Auto Mode On"]);
+    assert_eq!(mode_of(&mode_wrong_case), None);
+}
+
+// ---------------------------------------------------------------------------
+// Waiting
+// ---------------------------------------------------------------------------
+
+// @spec PANE-010
+#[test]
+fn a_question_menu_reads_waiting_for_user() {
+    assert_eq!(state_of(&fixture("ask-single")), "waiting_for_user");
+    assert_eq!(state_of(&fixture("ask-multi")), "waiting_for_user");
+}
+
+// @spec PANE-011
+#[test]
+fn plan_approval_reads_waiting_for_user() {
+    assert_eq!(state_of(&fixture("perm-plan")), "waiting_for_user");
+}
+
+// @spec PANE-012
+#[test]
+fn a_permission_dialog_reads_waiting_for_permission() {
+    assert_eq!(state_of(&fixture("perm-bash")), "waiting_for_permission");
+    assert_eq!(state_of(&fixture("perm-edit")), "waiting_for_permission");
+}
+
+// @spec PANE-012
+#[test]
+fn a_question_in_earlier_output_does_not_make_a_dialog() {
+    // "Do you want to continue?" in prose above the rule, with a footer that
+    // ends in `esc to cancel`, is not a permission dialog: the question is
+    // not in the bottom region.
+    let text = [
+        "⏺ Do you want to continue?",
+        "",
+        RULE,
+        " Pick a model",
+        " ❯ 1. Opus",
+        "   2. Sonnet",
+        "",
+        " ↑/↓ to choose · esc to cancel",
+    ]
+    .join("\n");
+    assert_eq!(state_of(&text), "idle");
+}
+
+// @spec PANE-016
+#[test]
+fn an_unrecognized_esc_to_cancel_dialog_reads_idle() {
+    let text = [RULE, " Select a session to resume", " ❯ 1. yesterday", "   2. last week", "", " ↑/↓ to choose · esc to cancel"].join("\n");
+    assert_eq!(state_of(&text), "idle");
+}
+
+// ---------------------------------------------------------------------------
+// Active
+// ---------------------------------------------------------------------------
+
+// @spec PANE-013
+#[test]
+fn esc_to_interrupt_in_the_status_bar_reads_active() {
+    // No spinner line: only the status bar says Claude is working.
+    let text = screen(&["⏺ Reply in progress."], "", &["  ⏵⏵ auto mode on (shift+tab to cycle) · esc to interrupt"]);
+    assert_eq!(state_of(&text), "active");
+}
+
+// @spec PANE-014
+#[test]
+fn a_spinner_line_reads_active_without_esc_to_interrupt() {
+    for line in [
+        "· Fermenting… (10s · ↓ 656 tokens · thinking)",
+        "✽ Baking… (16s · ↓ 80 tokens)",
+        "✶ Compacting conversation… (1s)",
+        "✻  Thinking… (2s)",
+        "  ✢ Moseying…",
+    ] {
+        let text = screen(&["⏺ Earlier.", "", line, "  ⎿  Tip: something"], "", &["  ⏵⏵ auto mode on (shift+tab to cycle)"]);
+        assert_eq!(state_of(&text), "active", "spinner line {line:?}");
+    }
+}
+
+// @spec PANE-014
+#[test]
+fn lines_that_only_look_like_a_spinner_do_not_read_active() {
+    for line in [
+        "✻ Brewed for 1m 47s · done 6:48 PM",
+        "✻ Thinking... (2s)",
+        "Thinking… (2s)",
+        "✻ …",
+    ] {
+        let text = screen(&["⏺ Earlier.", "", line], "", &["  ⏵⏵ auto mode on (shift+tab to cycle)"]);
+        assert_eq!(state_of(&text), "idle", "line {line:?}");
+    }
+}
+
+// @spec PANE-015
+#[test]
+fn a_background_agent_line_reads_active() {
+    assert_eq!(state_of(&fixture("active-subagent")), "active");
+
+    let text = screen(&["⏺ Started two agents.", "", "✻ Waiting for 2 background agents to finish"], "", &[]);
+    assert_eq!(state_of(&text), "active");
+}
+
+// ---------------------------------------------------------------------------
+// Idle and the input box
+// ---------------------------------------------------------------------------
+
+// @spec PANE-016
+#[test]
+fn a_screen_with_no_marker_reads_idle() {
+    for name in ["idle-fresh", "idle-done", "idle-interrupted", "idle-compacted"] {
+        assert_eq!(state_of(&fixture(name)), "idle", "{name}");
+    }
+}
+
+// @spec PANE-017
+#[test]
+fn input_box_text_does_not_change_the_state() {
+    assert_eq!(state_of(&fixture("idle-typing")), "idle");
+
+    for typed in ["esc to interrupt", "Do you want to proceed?", "✻ Pondering… (2s)", "enter to select · esc to cancel"] {
+        let text = screen(&["⏺ All done."], typed, &["  ⏵⏵ auto mode on (shift+tab to cycle)"]);
+        assert_eq!(state_of(&text), "idle", "typed {typed:?}");
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Permission mode
+// ---------------------------------------------------------------------------
+
+// @spec PANE-020
+#[test]
+fn the_status_bar_phrase_maps_to_the_hook_permission_mode() {
+    for (phrase, mode) in [
+        ("⏸ manual mode on", "default"),
+        ("⏵⏵ accept edits on (shift+tab to cycle)", "acceptEdits"),
+        ("⏸ plan mode on (shift+tab to cycle)", "plan"),
+        ("⏵⏵ auto mode on (shift+tab to cycle)", "auto"),
+        ("⏵⏵ bypass permissions on (shift+tab to cycle) · ← for agents", "bypassPermissions"),
+    ] {
+        let text = screen(&["done"], "", &[&format!("  {phrase}")]);
+        assert_eq!(mode_of(&text), Some(mode), "phrase {phrase:?}");
+    }
+}
+
+// @spec PANE-020
+#[test]
+fn the_lowest_mode_phrase_wins() {
+    let text = screen(&["done"], "", &["  ⏸ plan mode on", "  ⏵⏵ auto mode on"]);
+    assert_eq!(mode_of(&text), Some("auto"));
+}
+
+// @spec PANE-021
+#[test]
+fn no_mode_when_a_dialog_hides_the_status_bar() {
+    for name in ["perm-bash", "perm-edit", "perm-plan", "ask-single", "ask-multi"] {
+        assert_eq!(mode_of(&fixture(name)), None, "{name}");
+    }
+    let no_rule = "just some output\nand more";
+    assert_eq!(mode_of(no_rule), None);
+}
+
+// ---------------------------------------------------------------------------
+// Taking a reading through the CommandRunner seam
+// ---------------------------------------------------------------------------
+
+/// What the fake runner returns for `run_with_output_timeout`.
+enum Reply {
+    Output { code: i32, stdout: String },
+    Error(std::io::ErrorKind),
+}
+
+struct FakeRunner {
+    reply: Reply,
+    calls: Mutex<Vec<(String, Vec<String>, Duration)>>,
+}
+
+impl FakeRunner {
+    fn new(reply: Reply) -> Self {
+        Self { reply, calls: Mutex::new(Vec::new()) }
+    }
+}
+
+fn exit_status(code: i32) -> std::process::ExitStatus {
+    use std::os::unix::process::ExitStatusExt;
+    std::process::ExitStatus::from_raw(code << 8)
+}
+
+impl CommandRunner for FakeRunner {
+    fn run(&self, _program: &str, _args: &[&str]) -> Result<(), std::io::Error> {
+        panic!("pane reading must use run_with_output_timeout");
+    }
+
+    fn run_with_output(&self, _program: &str, _args: &[&str]) -> Result<std::process::Output, std::io::Error> {
+        panic!("pane reading must use run_with_output_timeout");
+    }
+
+    fn run_with_output_timeout(
+        &self,
+        program: &str,
+        args: &[&str],
+        timeout: Duration,
+    ) -> Result<std::process::Output, std::io::Error> {
+        self.calls.lock().unwrap().push((
+            program.to_string(),
+            args.iter().map(|a| a.to_string()).collect(),
+            timeout,
+        ));
+        match &self.reply {
+            Reply::Output { code, stdout } => Ok(std::process::Output {
+                status: exit_status(*code),
+                stdout: stdout.clone().into_bytes(),
+                stderr: Vec::new(),
+            }),
+            Reply::Error(kind) => Err(std::io::Error::from(*kind)),
+        }
+    }
+}
+
+// @spec PANE-001
+#[test]
+fn a_reading_captures_the_visible_screen_with_a_one_second_timeout() {
+    let runner = FakeRunner::new(Reply::Output { code: 0, stdout: fixture("active-tool") });
+    let reading = read_pane("%42", &runner);
+
+    let calls = runner.calls.lock().unwrap();
+    assert_eq!(calls.len(), 1);
+    let (program, args, timeout) = &calls[0];
+    assert_eq!(program, "tmux");
+    assert_eq!(args, &["capture-pane", "-p", "-J", "-t", "%42"]);
+    assert_eq!(*timeout, Duration::from_secs(1));
+    assert_eq!(CAPTURE_TIMEOUT, Duration::from_secs(1));
+
+    assert_eq!(reading, PaneReading::Readable(Classification { state: "active", permission_mode: Some("auto") }));
+}
+
+// @spec PANE-003
+#[test]
+fn a_capture_that_exits_non_zero_is_unreadable() {
+    let runner = FakeRunner::new(Reply::Output { code: 1, stdout: fixture("active-tool") });
+    assert_eq!(read_pane("%42", &runner), PaneReading::Unreadable);
+}
+
+// @spec PANE-003
+#[test]
+fn a_capture_that_cannot_start_is_unreadable() {
+    let runner = FakeRunner::new(Reply::Error(std::io::ErrorKind::NotFound));
+    assert_eq!(read_pane("%42", &runner), PaneReading::Unreadable);
+}
+
+// @spec PANE-004, PANE-005
+#[test]
+fn a_capture_that_times_out_is_unreadable_with_no_state_or_mode() {
+    let runner = FakeRunner::new(Reply::Error(std::io::ErrorKind::TimedOut));
+    let reading = read_pane("%42", &runner);
+    assert_eq!(reading, PaneReading::Unreadable);
+    assert_eq!(reading.state(), None);
+    assert_eq!(reading.permission_mode(), None);
+}

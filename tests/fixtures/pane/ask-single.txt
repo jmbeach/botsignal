@@ -1,0 +1,28 @@
+ ▐▛███▛█   Claude Code v2.1.357
+▝▜██████▀  Opus 5.6 with medium effort · Claude Max
+ ▝▝   ▝▝   ~/code/example-project
+
+
+❯ Use the askuserquestion tool to ask me something. I'm just        
+  getting sample pane output                                        
+
+────────────────────────────────────────────────────────────────────
+  Ask · Sample
+
+  │ Which color do you like best? (Sample question for capturing
+  │ pane output)                                                    
+  ❯ 1. Red                                                        
+       A warm, bold color                                
+    2. Green
+       A calm, natural color
+    3. Blue
+       A cool, quiet color
+    4. Type something else
+
+  ↑/↓ to navigate · enter to select · esc to cancel
+
+
+
+
+
+

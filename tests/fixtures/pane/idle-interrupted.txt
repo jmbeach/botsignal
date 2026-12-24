@@ -1,0 +1,28 @@
+  · /passes
+
+❯ Hello, this is just a test                                        
+
+⏺ Got it, this is working. Tell me when you have something for me to
+  do.
+
+✻ Cogitated for 2s · done 7:45 PM
+
+❯ This is a test too                                                
+
+⏺ Got that one too. Ready when you are.
+
+✻ Brewed for 1s · done 7:45 PM
+
+❯ run sleep 30                                                      
+
+⏺ Bash(sleep 30)                                                    
+  ⎿  Interrupted · What should Claude do instead?
+
+────────────────────────────────────────────────────────────────────
+❯ 
+────────────────────────────────────────────────────────────────────
+  [  Opus 5.5 ] | [  main ] | [ 󰾆 █░░░░░░░░░…
+  ⏵⏵ auto mode on (shift+tab to cycle)                              
+
+
+

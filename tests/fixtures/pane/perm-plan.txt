@@ -1,0 +1,28 @@
+
+ Context
+
+ This is a placeholder plan. Its only purpose is to bring up the
+ plan approval prompt so its tmux pane output can be captured as a
+ sample.
+
+ Approach
+
+ 1. Capture the pane while the approval prompt is showing.
+ 2. Make no code changes. No files are modified.
+
+ Verification
+
+ The captured text contains the plan approval prompt and its
+ options.
+╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌
+
+────────────────────────────────────────────────────────────────────
+ Would you like to proceed?
+
+ ❯ 1. Yes, and use auto mode
+   2. Yes, manually approve edits
+   3. Tell Claude what to change
+      shift+tab to approve with this feedback
+ ↑ 6 more lines
+ ctrl+g to edit in Nvim · …fb0-a612-0b7ec0077831.md · esc to cancel
+

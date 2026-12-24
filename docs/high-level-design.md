@@ -91,7 +91,7 @@ The design tree (`docs/intent/`) is flat: fourteen leaf segments under this HLD,
 | `settings` (CFG) | settings.toml schema, config-path resolution, precedence resolvers | `settings.rs` |
 | `session-registry` (REG) | Session model + serde, add/remove/status/pin/navigate, `last_updated`, context enrichment | `models.rs`, `routes.rs` |
 | `session-state` (SESS) | state values, transitions, choosing pane or transcript per session, pane ownership, fallback transcript inference rules, poller, state-change anchors | `routes.rs`, `state_poller.rs`, `process_discovery.rs` |
-| `pane-reading` (PANE) | tmux pane capture, classifying the screen into a state, permission mode from the status bar | `tmux.rs`, a pane classifier module |
+| `pane-reading` (PANE) | tmux pane capture, classifying the screen into a state, permission mode from the status bar | `pane.rs`, `tmux.rs` |
 | `activity-window` (MSGS) | messages-since-state-change endpoint | `routes.rs` |
 | `transcripts` (TRANS) | JSONL reading utilities (tail, last-uuid, inference tail read) | `process_discovery.rs` |
 | `discovery` (DISC) | process/session-file discovery, matching, dedup, terminal detection | `process_discovery.rs`, `tmux.rs` |

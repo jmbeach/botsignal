@@ -115,4 +115,5 @@ Real captures of Claude Code screens are this segment's test fixtures, kept unde
 - `pane-reading-specs.md` — this segment's EARS specs (`PANE-*`).
 - `docs/decisions/pane-output-drives-session-state.md` — why the pane is the primary source.
 - `docs/intent/session-state/` — when readings are taken and how they combine with hooks and transcripts.
-- `src/tmux.rs` (capture), a new pane classifier module.
+- `src/pane.rs` (capture and classification), `src/tmux.rs` (`run_with_output_timeout`).
+- `tests/pane_reading_tests.rs`, `tests/fixtures/pane/`.
