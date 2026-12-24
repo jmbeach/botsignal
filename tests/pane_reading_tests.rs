@@ -62,6 +62,7 @@ const FIXTURES: &[(&str, &str, Option<&str>)] = &[
     ("idle-fresh", "idle", Some("auto")),
     ("idle-interrupted", "idle", Some("auto")),
     ("idle-renamed", "idle", Some("auto")),
+    ("idle-shell-mode", "idle", None),
     ("idle-typing", "idle", Some("auto")),
     ("mode-accept-edits", "idle", Some("acceptEdits")),
     ("mode-auto", "idle", Some("auto")),
@@ -333,6 +334,56 @@ fn a_permission_question_wrapped_over_lines_still_matches() {
     // A blank line ends it too.
     let broken = dialog(&[" Do you want to create a_module_", "", " name.rs?"]);
     assert_ne!(state_of(&broken), "waiting_for_permission");
+}
+
+// @spec PANE-007, PANE-016
+#[test]
+fn a_shell_mode_prompt_is_an_input_box() {
+    assert_eq!(state_of(&fixture("idle-shell-mode")), "idle");
+}
+
+// @spec PANE-007, PANE-018
+#[test]
+fn an_old_input_box_above_an_unknown_dialog_is_not_the_input_box() {
+    // Claude was restarted in the same pane: the previous session's box and
+    // status bar are still on screen when the new session opens a dialog
+    // with one rule line and a footer the rules don't know.
+    let text = [
+        "⏺ Earlier reply.",
+        "",
+        RULE,
+        "❯ ",
+        RULE,
+        "  ⏵⏵ auto mode on (shift+tab to cycle)",
+        "",
+        "$ claude",
+        "",
+        RULE,
+        " Pick a theme",
+        " ❯ 1. Dark",
+        "   2. Light",
+        "",
+        " ↑/↓ to choose · enter to confirm",
+    ]
+    .join("\n");
+    assert_eq!(state_of(&text), "unrecognised");
+}
+
+// @spec PANE-008
+#[test]
+fn without_an_input_box_the_latest_block_is_above_the_last_rule_line() {
+    let text = [
+        RULE,
+        "❯ ",
+        RULE,
+        "",
+        "✽ Baking… (3s)",
+        "",
+        RULE,
+        " some panel",
+    ]
+    .join("\n");
+    assert_eq!(state_of(&text), "active");
 }
 
 // @spec PANE-018

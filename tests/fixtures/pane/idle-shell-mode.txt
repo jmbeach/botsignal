@@ -1,0 +1,13 @@
+ ▐▛███▛█   Claude Code v2.1.358
+▝▜██████▀  Opus 5.6 with medium effort · Claude Max
+ ▝▝   ▝▝   ~/code/example-project
+
+▎ Debug mode enabled · logging to
+▎ /Users/user/.claude/debug/00000000-0000-0000-0000-000000000000.txt
+
+──────────────────────────────────────────────────────────────────────────────────
+! sleep
+──────────────────────────────────────────────────────────────────────────────────
+  [  Opus 5.6 ] | [  main ] | [ 00000000 ] | [ 󰒃 sandbox ]               Debug
+  ! for shell mode                                   
+

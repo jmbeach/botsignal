@@ -156,14 +156,26 @@ impl<'a> Window<'a> {
         }
     }
 
+    /// The upper rule line of the input box: the second-to-last rule line,
+    /// when the first line below it is a prompt (`❯`, or `!` in shell mode).
+    fn input_box_top(&self) -> Option<usize> {
+        let n = self.rules.len();
+        if n < 2 {
+            return None;
+        }
+        let (top, bottom) = (self.rules[n - 2], self.rules[n - 1]);
+        let first = self.lines[top + 1..bottom].first()?.trim_start();
+        (first.starts_with('❯') || first.starts_with('!')).then_some(top)
+    }
+
     /// The first line of the last paragraph above the input box (or above
-    /// the only rule line, or anywhere when there is none).
+    /// the last rule line when there is no input box, or anywhere when there
+    /// is no rule line).
     fn latest_block_first_line(&self) -> Option<&'a str> {
-        let limit = match self.rules.len() {
-            0 => self.lines.len(),
-            1 => self.rules[0],
-            n => self.rules[n - 2],
-        };
+        let limit = self
+            .input_box_top()
+            .or(self.rules.last().copied())
+            .unwrap_or(self.lines.len());
         let above = &self.lines[..limit];
         let is_text = |l: &&str| !l.is_empty() && !is_rule_line(l);
         let end = above.iter().rposition(is_text)? + 1;
@@ -205,7 +217,7 @@ impl<'a> Window<'a> {
         }
         // `idle` needs the input box Claude Code draws while it waits for a
         // prompt; anything else is unrecognised.
-        (self.rules.len() >= 2 && !cancellable).then_some("idle")
+        (self.input_box_top().is_some() && !cancellable).then_some("idle")
     }
 
     fn permission_mode(&self) -> Option<&'static str> {

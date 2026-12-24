@@ -20,7 +20,7 @@ Capturing a session's tmux pane and classifying what it shows into a state and a
 
 ### Tests
 - `tests/pane_reading_tests.rs` — classification against the fixtures and synthetic screens, and reading through a fake `CommandRunner`
-- `tests/fixtures/pane/` — 20 Claude Code screen captures, conversation text replaced with filler
+- `tests/fixtures/pane/` — 21 Claude Code screen captures, conversation text replaced with filler
 - `tests/command_runner_timeout_tests.rs` — the platform seam's timeout this segment relies on (PLAT-TMUX-009)
 
 ### Code

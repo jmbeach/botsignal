@@ -16,8 +16,8 @@ prefix: PANE
 ## Screen landmarks
 
 - [x] **PANE-006**: When classifying a pane window, the system shall treat as a rule line any line that, once surrounding whitespace is removed, is either made only of `─` (U+2500) characters, or is three or more `─` characters, a space, a label containing no `─`, a space, and one or more `─` characters (the input box's top border after the session is named with `/rename`).
-- [x] **PANE-007**: When classifying a pane window, the system shall treat as the bottom region every line below the window's last rule line (none when the window has no rule line), and as the input box the lines between the window's last two rule lines (none when the window has fewer than two rule lines).
-- [x] **PANE-008**: When classifying a pane window, the system shall take as the latest block the last run of consecutive lines that are neither empty nor rule lines, found above the window's second-to-last rule line when the window has two or more rule lines, above its only rule line when it has one, and anywhere in the window when it has none.
+- [x] **PANE-007**: When classifying a pane window, the system shall treat as the bottom region every line below the window's last rule line (none when the window has no rule line), and as the input box the lines between the window's last two rule lines, provided the first of those lines, once leading whitespace is removed, begins with `❯` or `!`; otherwise the window has no input box.
+- [x] **PANE-008**: When classifying a pane window, the system shall take as the latest block the last run of consecutive lines that are neither empty nor rule lines, found above the input box's upper rule line when the window has an input box (PANE-007), above the window's last rule line when it has rule lines but no input box, and anywhere in the window when it has no rule line.
 - [x] **PANE-009**: Every text match in pane classification shall be case-sensitive.
 
 ## State classification
