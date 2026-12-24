@@ -52,7 +52,7 @@ One wiring detail has a real consequence. The daemon calls `build_authenticated_
 
 ## Shutdown
 
-SIGINT (Ctrl-C) and SIGTERM (`kill`, `launchctl stop`, any service manager) are equivalent: whichever arrives first prints `Shutting down gracefully...` to stderr and starts the drain. axum stops accepting connections, closes idle ones, lets in-flight requests finish, and `serve` returns, ending the process with status 0. SIGTERM exists only on Unix; on other targets only Ctrl-C is handled.
+SIGINT (Ctrl-C) and SIGTERM (`kill`, `launchctl stop`, any service manager) are equivalent: whichever arrives first prints `Shutting down gracefully...` to stderr and starts the drain. axum stops accepting connections, closes idle ones, lets in-flight requests finish, and `serve` returns, ending the process with status 0. The handlers use Unix signals, so the daemon builds only for Unix targets.
 
 Both handlers are installed before the listener binds, so any client that can reach the daemon can also stop it gracefully. A signal that arrives earlier in startup gets the OS default and kills the process, which is harmless because nothing is being served. Failing to install a handler is a startup failure like a failed bind: the error goes to stderr and the process exits 1.
 
