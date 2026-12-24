@@ -200,7 +200,7 @@ impl State {
             platform: Arc::new(platform),
             tmux_resolver: Arc::new(|_| None),
             pane_reader: Arc::new(|_| {
-                crate::pane::PaneReading::Unreadable(crate::pane::UnreadableReason::FailedToStart)
+                crate::pane::PaneReading::Unreadable(crate::pane::UnreadableReason::CaptureFailed)
             }),
             process_alive: Arc::new(|_| false),
             tracking: SessionTracking::default(),

@@ -197,7 +197,7 @@ fn read_panes(reader: &crate::models::PaneReader, infos: &[PollInfo]) -> Vec<Opt
             .map(|h| {
                 h.map(|h| {
                     h.join()
-                        .unwrap_or(PaneReading::Unreadable(UnreadableReason::FailedToStart))
+                        .unwrap_or(PaneReading::Unreadable(UnreadableReason::CaptureFailed))
                 })
             })
             .collect()
@@ -488,7 +488,7 @@ pub fn register_discovered(state: &AppState, sessions: Vec<Session>) {
             .map(|h| {
                 h.map(|h| {
                     h.join()
-                        .unwrap_or(PaneReading::Unreadable(UnreadableReason::FailedToStart))
+                        .unwrap_or(PaneReading::Unreadable(UnreadableReason::CaptureFailed))
                 })
             })
             .collect()

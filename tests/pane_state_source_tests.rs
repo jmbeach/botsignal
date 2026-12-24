@@ -43,7 +43,7 @@ impl Readings {
                 .unwrap()
                 .get(pane)
                 .copied()
-                .unwrap_or(PaneReading::Unreadable(UnreadableReason::FailedToStart))
+                .unwrap_or(PaneReading::Unreadable(UnreadableReason::CaptureFailed))
         })
     }
 }
