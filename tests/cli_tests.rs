@@ -221,7 +221,7 @@ async fn start_subcommand_begins_listening() {
             .env("BOTSIGNAL_CONFIG", config)
             .env("BOTSIGNAL_PORT", port.to_string())
             .env_remove("TMUX")
-            .stderr(Stdio::null())
+            .stderr(Stdio::inherit())
             .stdout(Stdio::null())
             .spawn()
             .expect("failed to spawn start")
@@ -233,7 +233,7 @@ async fn start_subcommand_begins_listening() {
     let url = format!("http://127.0.0.1:{}/status", port);
     while reqwest::get(&url).await.is_err() {
         let exited = child.try_wait().unwrap();
-        assert!(exited.is_none(), "daemon exited before listening on {port}");
+        assert_eq!(exited, None, "daemon exited before listening on {port}");
         tokio::time::sleep(std::time::Duration::from_millis(50)).await;
     }
 
@@ -583,7 +583,7 @@ async fn a_hook_run_before_the_daemon_creates_the_settings_file_the_daemon_reads
 
     let mut daemon = command(&["start"])
         .stdout(Stdio::null())
-        .stderr(Stdio::null())
+        .stderr(Stdio::inherit())
         .spawn()
         .expect("failed to spawn start");
     // Poll until the daemon answers, however long a busy machine takes.
@@ -596,7 +596,7 @@ async fn a_hook_run_before_the_daemon_creates_the_settings_file_the_daemon_reads
             break response.status();
         }
         let exited = daemon.try_wait().unwrap();
-        assert!(exited.is_none(), "daemon exited before listening on {port}");
+        assert_eq!(exited, None, "daemon exited before listening on {port}");
         tokio::time::sleep(std::time::Duration::from_millis(50)).await;
     };
     daemon.kill().expect("failed to kill daemon");

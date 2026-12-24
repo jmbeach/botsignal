@@ -235,9 +235,11 @@ class Run:
         for thread in pumps:
             thread.start()
         try:
-            if self.expected and datetime.now() < self.expected:
+            if self.expected:
                 try:
-                    process.wait((self.expected - datetime.now()).total_seconds())
+                    # The time may have passed since `start` wrote the signal.
+                    left = (self.expected - datetime.now()).total_seconds()
+                    process.wait(max(0, left))
                 except subprocess.TimeoutExpired:
                     # Don't ask the clock again: it can differ slightly from the one
                     # `wait` uses, and this is the only update.
