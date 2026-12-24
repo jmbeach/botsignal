@@ -11,7 +11,7 @@ prefix: CLI
 
 The design follows from the HLD decision that hooks call a thin CLI rather than curling the API directly: stdin parsing, tmux-pane capture, payload normalization, and API-key handling all live in one binary, so a user's `settings.json` needs only one short command per hook event and payload-format changes never require users to re-edit hook config.
 
-Implementation lives in `src/main.rs` (clap definitions, the client subcommand bodies, `load_client_config`) and `src/lib.rs` (`build_notify_request`, `truncate_message`, `get_port`). Every client subcommand is a one-shot process: resolve config, read stdin to EOF, build a request struct, POST it, exit.
+Implementation lives in `src/main.rs` (clap definitions, the client subcommand bodies, `load_client_config`, `post_to_daemon`) and `src/lib.rs` (`build_notify_request`, `truncate_message`, `get_port`). Every client subcommand is a one-shot process: resolve config, read stdin to EOF, build a request struct, POST it, check the response status, exit.
 
 ## Subcommand surface
 
@@ -32,7 +32,7 @@ The pane argument is positional and optional because hook commands are written a
 
 Three subcommands cover seven hook events, because several events collapse onto the same daemon effect. `notify` is deliberately the busiest: it absorbs `Notification` (permission prompts and idle prompts), `Stop` (Claude finished a response), and `PreToolUse` filtered to `AskUserQuestion` (Claude is about to ask something) — three payload shapes that all become "tell the user, and move the session's state accordingly". `state-active` covers both ends of the return-to-work path: `UserPromptSubmit` when the user types, and `PostToolUse`/`AskUserQuestion` when the user answers a question. `PreToolUse` and `PostToolUse` must carry `"matcher": "AskUserQuestion"` in hook config; without it every tool call in the session would produce a notification.
 
-The daemon must already be running when a hook fires — a hook subcommand that cannot reach it prints an error and exits non-zero, which Claude Code surfaces as a failed hook.
+The daemon must already be running when a hook fires — a hook subcommand that cannot reach it, or whose request it rejects, prints an error and exits 1, which Claude Code surfaces as a failed hook.
 
 ## Hook payload normalization
 
@@ -67,9 +67,13 @@ Because the client and the daemon read the same three resolvers from the same en
 
 ## Exit codes and error reporting
 
-All errors are written to stderr with an `Error: ` prefix; nothing diagnostic goes to stdout, which is reserved for `keygen`'s key and the debug dump. A client subcommand exits 1 when stdin cannot be read, when stdin is not valid JSON, or when the HTTP request fails at the transport layer (daemon not running). It exits 0 otherwise.
+All errors are written to stderr with an `Error: ` prefix; apart from logging enabled through `RUST_LOG`, nothing diagnostic goes to stdout, which is reserved for `keygen`'s key and the debug dump. A client subcommand exits 1 when stdin cannot be read, when stdin is not valid JSON, when the HTTP request fails at the transport layer (daemon not running), or when the daemon answers with any status outside 2xx. It exits 0 otherwise.
 
-"Otherwise" is broader than it looks. Only `navigate` inspects the HTTP response status; the four hook subcommands match `Ok(_)` and discard the response, so a `401` from a stale key or a `404` for an unknown session is indistinguishable from success. `navigate` prints `Navigated to session {id}` on 2xx and exits 1 with the status code otherwise. Surfacing daemon-side failures from the hook subcommands is specified as a gap (`CLI-028`).
+All five client subcommands send through one function, `post_to_daemon`, so they treat the response alike. A rejected request prints `Error: {subcommand} failed with status {status}`, for example `Error: state-active failed with status 404 Not Found`, and nothing else about the response: the status alone tells a wrong key from an unknown session. On 2xx the four hook subcommands print nothing about the response, and their stdout stays empty because Claude Code can add a hook's stdout to the conversation. Debug logging is the exception: when `RUST_LOG` enables it, every subcommand writes its log lines to stdout. `navigate` prints `Navigated to session {id}`.
+
+No status is exempt. A `401` means the client's key is not the one the running daemon holds, usually because the key was rotated without restarting the daemon, and every hook fails until it is restarted. A `404` from `notify` or `state-active` means the daemon is not tracking the session, so the notification or state change was lost. That can happen in ordinary use, when the daemon has already reaped a session that is still sending hooks.
+
+The exit code for a rejected request is 1 and never 2. Claude Code reports a hook that exits 1 and carries on, but treats exit 2 as an instruction to block: on `UserPromptSubmit` it would discard the user's prompt. A monitoring failure must not stop the session being monitored.
 
 ## Segment boundaries
 
@@ -86,6 +90,11 @@ All errors are written to stderr with an `Error: ` prefix; nothing diagnostic go
 
 - `session-add` sends the pid that discovery identifies as the session's process (`discovery` § Process identity, DISC-026, DISC-027). Pinned by `a_hook_registered_session_lives_exactly_as_long_as_its_claude_process` in `tests/claude_ancestor_tests.rs`.
 - The pid travels in the registration request's field for it (`session-registry` § Registration: `POST /session-add`, REG-032). Pinned by `sends_the_pid_of_the_claude_process_above_an_intermediate_shell` in the same file.
+- Every client subcommand sends the header the daemon's middleware requires, and reports the middleware's rejection when its key is wrong (`auth` § Bearer middleware, AUTH-012, AUTH-013, AUTH-016). Pinned by `accepted_hook_requests_exit_zero_and_print_nothing` and `every_hook_subcommand_reports_a_rejected_key` in `tests/cli_tests.rs`.
+- `notify` reports the daemon's answer for a session it does not track (`notifications` § The `/notify` contract, NOTIF-003). Pinned by `notify_and_state_active_report_an_untracked_session` in `tests/cli_tests.rs`.
+- `state-active` does the same (`session-state` § State transition sources, SESS-008). Pinned by the same test.
+- `session-remove` stays silent for a session the daemon does not track (`session-registry` § Deregistration: `POST /session-remove`, REG-014). Pinned by `session_remove_of_an_untracked_session_exits_zero_and_prints_nothing` in `tests/cli_tests.rs`.
+- Client subcommands find the daemon, and `session-add` names the terminal, through the settings resolvers (`settings` § Precedence resolvers, CFG-012 to CFG-016, CFG-022 to CFG-024). The port from the environment is pinned by `custom_port_via_env_var` in `tests/cli_tests.rs`; the rest is unpinned.
 
 ## Decisions & Alternatives
 
@@ -96,6 +105,8 @@ All errors are written to stderr with an `Error: ` prefix; nothing diagnostic go
 | Source of the session's pid | `session-add` climbs its own process ancestors | A `$PPID` argument in hook config; the daemon infers it from the connection | Hook configs keep working unchanged, and the immediate parent may be a shell or a nested Claude child rather than the session's process. |
 | One `notify` subcommand for three hook events | Branch on `hook_event_name` inside `build_notify_request` | `notify`, `notify-stop`, `notify-question` subcommands | All three produce the same daemon call; branching in code keeps hook config uniform and lets a new hook event be absorbed without users re-editing `settings.json`. |
 | Ignored `PreToolUse` events | Return `None` and exit 0 silently | Exit non-zero; send nothing but log | A `PreToolUse` hook without a matcher fires on every tool call; a loud failure per tool call would be worse than silence. Exit 0 keeps Claude Code from reporting a hook error. |
+| Which response statuses are errors | Every status outside 2xx, `404` included | Report only `401`; exempt `404` from `notify` and `state-active` | A `404` means the daemon dropped the event, and staying silent hides an untracked session. The cost is a visible hook error for a session the daemon has reaped. |
+| Exit code for a rejected request | 1 | 2; a distinct code per status | Claude Code treats exit 2 from a hook as a request to block the prompt or tool call. Hooks cannot act on finer codes, and the status is already on stderr. |
 | Truncation limits 80 / 200 | Title 80, body 200, char-aware with `...` | No truncation; single shared limit | [inferred] Notification titles are elided by the OS well before 200 chars, so a separate, tighter title budget keeps the question readable; the body limit bounds an arbitrarily long assistant message. |
 | `"tmux"` as `terminal_app` when a pane is given | Sentinel string resolved daemon-side | Detect the real terminal even inside tmux; send `None` | [inferred] Inside tmux the client cannot know which terminal emulator is drawing the pane, and the daemon already holds a configured default; the sentinel defers the decision to where the answer exists. |
 | Key resolution generates on demand | `BOTSIGNAL_API_KEY` else `ensure_api_key` | Fail with "run `botsignal keygen`" when no key exists | [inferred] A hook that fails because the key file does not exist yet is a confusing first-run experience; generating matches what the daemon does on startup. The cost is a hook writing config (see Quirks). |
@@ -104,28 +115,26 @@ All errors are written to stderr with an `Error: ` prefix; nothing diagnostic go
 
 ## Open Questions & Future Decisions
 
-1. **Should hook subcommands fail on daemon-side errors?** (`CLI-028`) Exiting non-zero on `401`/`404` would surface a stale key or an unregistered session, but it also makes every hook a potential source of visible errors during normal churn (e.g. `state-active` for a session the daemon already reaped). The threshold — which statuses are worth failing on — is undecided.
-2. **Should the ignored pane argument be removed from `session-remove` and `state-active`?** Removing it would break every existing hook config that passes `$TMUX_PANE` uniformly; keeping it is free but misleading.
-3. **Should `navigate` grow the inverse of the hook subcommands** — a `status` or `list` subcommand — so operators can use the CLI without curl? Nothing today reads from the daemon via the CLI.
+1. **Should the ignored pane argument be removed from `session-remove` and `state-active`?** Removing it would break every existing hook config that passes `$TMUX_PANE` uniformly; keeping it is free but misleading.
+2. **Should `navigate` grow the inverse of the hook subcommands** — a `status` or `list` subcommand — so operators can use the CLI without curl? Nothing today reads from the daemon via the CLI.
 
 ## Technical Debt & Inconsistencies
 
-- The five client subcommand bodies are near-verbatim copies of each other (~30 lines each: read stdin, parse, build URL, POST, match). Any change to error handling, headers, or timeouts must be made five times, and `navigate`'s status check exists in only one of them.
+- The four hook subcommands each carry their own copy of the stdin handling (read to EOF, parse, report the error), so a change to how payload errors are reported must be made in each.
 - `session-remove` and `state-active` declare a `tmux_pane` positional argument and bind it to `_`. It is parsed and discarded.
-- Four of the five client subcommands discard the HTTP response entirely, so authentication failures and unknown-session responses are invisible. Exit code 1 signals only transport failure.
 - `build_notify_request` folds two unrelated outcomes into `None`: "this `PreToolUse` was intentionally ignored" and "this payload failed to deserialize". The caller treats both as silent success, so a malformed non-hook payload produces a stderr line and exit 0.
 - The `Stop` and `PreToolUse` arms index `raw["session_id"]`, which panics if `raw` is not a JSON object, while every other field access uses the safe `.get()` form.
 - `truncate_message` computes `max - 3`; a caller passing `max < 3` with a longer string panics in debug builds and silently returns the whole string plus `...` in release. Nothing enforces a floor.
-- `tracing_subscriber` is initialized for every subcommand including the one-shot clients, which then report exclusively through `eprintln!` and never emit a tracing event.
+- `tracing_subscriber` is initialized for every subcommand, but the one-shot clients report exclusively through `eprintln!`; the only log lines they produce are debug-level ones, mostly from the HTTP library.
 - `debug get-claude-processes` builds its own `System` *and* calls `enumerate_claude_processes`, which builds another one internally. The process table is sampled twice, so a process that exits between samples is counted but not printed.
 - `navigate` hand-rolls its body as `serde_json::json!({"session_id": …})` instead of using a request struct, so the client and the route's `NavigateRequest` can drift without a compile error.
-- CLI coverage in `tests/cli_tests.rs` spawns the real binary but four of eleven tests assert only the exit code; the notify-forwarding tests bind the daemon's state and never inspect it, so the `tmux_pane` plumbing they are named for is not actually asserted. Malformed stdin is untested for every subcommand, and `build_notify_request`'s `Stop`, ignored-`PreToolUse`, and fallthrough arms are untested (`tests/question_preview_tests.rs` covers only the AskUserQuestion title).
+- CLI coverage in `tests/cli_tests.rs` spawns the real binary, but the notify-forwarding tests bind the daemon's state and never inspect it, so the `tmux_pane` plumbing they are named for is not actually asserted. Malformed stdin is untested for every subcommand, and `build_notify_request`'s `Stop`, ignored-`PreToolUse`, and fallthrough arms are untested (`tests/question_preview_tests.rs` covers only the AskUserQuestion title).
 
 ## Behavioral Quirks
 
 - **A hook can create your config.** Any hook subcommand run before the daemon has ever started calls `ensure_api_key`, which creates `~/.config/botsignal/settings.toml` with a freshly generated key. The daemon started later adopts that key, so it works — but the file's author is a hook, not `keygen` or `start`.
 - **An empty `BOTSIGNAL_API_KEY` is not a key.** The env var is honored only when non-empty; setting it to `""` falls through to the config file rather than sending an empty bearer token. `BOTSIGNAL_BIND` behaves the same way.
-- **Exit 0 does not mean the daemon accepted it.** Only `navigate` reports daemon-side failure. A session-add against a daemon with a rotated key exits 0 and registers nothing.
+- **A session the daemon does not know makes hooks fail visibly.** `notify` and `state-active` exit 1 on the `404` for every event until the session is tracked again. `session-remove` does not, because `/session-remove` answers `200` for an unknown session (`REG-014`).
 - **`notify` exits 0 when it sends nothing.** A non-`AskUserQuestion` `PreToolUse` — the common case if the hook's `matcher` is missing — returns before any HTTP call. This is indistinguishable from a successful notification by exit code alone.
 - **`terminal_app` is `"tmux"`, which is not a terminal app.** `session-add` sends the literal string as a sentinel; the daemon filters it out when it needs a real application name.
 - **The pane argument is meaningful for exactly two subcommands.** Hook configs pass `$TMUX_PANE` to all four hook subcommands for uniformity, but only `session-add` and `notify` do anything with it.
@@ -136,5 +145,5 @@ All errors are written to stderr with an `Error: ` prefix; nothing diagnostic go
 - `docs/intent/daemon/` — what `start` does after launch (`DAEMON-*`).
 - `docs/intent/notifications/` — the `/notify` server contract this segment's `notify` feeds (`NOTIF-*`).
 - `docs/high-level-design.md` — tenets; the hook fast path this segment implements the client half of.
-- `src/main.rs` (clap surface, client subcommands, `load_client_config`), `src/lib.rs` (`build_notify_request`, `truncate_message`, `get_port`).
+- `src/main.rs` (clap surface, client subcommands, `load_client_config`, `post_to_daemon`), `src/lib.rs` (`build_notify_request`, `truncate_message`, `get_port`).
 - `tests/cli_tests.rs`, `tests/question_preview_tests.rs`, `tests/claude_ancestor_tests.rs`.

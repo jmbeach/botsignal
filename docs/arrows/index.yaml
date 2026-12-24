@@ -29,10 +29,14 @@ arrows:
     audited: null
     blocks: []
     blockedBy:
+      - auth
       - discovery
+      - notifications
       - session-registry
+      - session-state
+      - settings
     detail: cli.md
-    next: "Implement CLI-028 — the four hook subcommands must report a non-success daemon response instead of exiting 0 — then factor the five near-identical client bodies into one helper so error handling lives in a single place."
+    next: "Factor the four hook subcommands' copies of the stdin handling into one helper, then test malformed stdin for each subcommand."
     drift: null
 
   auth:
