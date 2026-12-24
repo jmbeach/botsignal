@@ -79,7 +79,7 @@ arrows:
       - pane-reading
       - platform
     detail: session-state.md
-    next: "Implement the pane-primary state source (bts-2p0): SESS-003, SESS-011, SESS-018, SESS-019 and SESS-023 to SESS-032, after pane-reading's PANE specs."
+    next: "Implement the pane-primary state source (bts-2p0): SESS-003, SESS-011, SESS-018, SESS-019 and SESS-023 to SESS-035, after pane-reading's PANE specs and PLAT-TMUX-009."
     drift: "The LLD says the poller drops an update when any concurrent writer moved the state; apply_state_updates drops it only when the stored state already equals the inferred one."
 
   pane-reading:

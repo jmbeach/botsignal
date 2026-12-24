@@ -51,7 +51,7 @@ prefix: REG
 ## `last_updated`
 
 - [x] **REG-024**: When a hook-driven request (`POST /session-add`, `POST /notify`, or `POST /state-update`) mutates a session, the system shall set that session's `last_updated` to the current UTC time in RFC3339 format, including when the request resolves to the session's existing state (`SESS-010`).
-- [x] **REG-025**: When the state poller or startup discovery writes a session's `last_updated`, the system shall set it to that session's transcript file modification time rather than to the current time.
+- [x] **REG-025**: When the state poller or startup discovery writes a session's `last_updated` (the poller does not write it for a permission-mode change alone, SESS-031), the system shall set it to that session's transcript file modification time rather than to the current time.
 - [x] **REG-026**: If a session is discovered at startup and its transcript modification time cannot be read, then the system shall leave that session's `last_updated` unset.
 - [x] **REG-027**: When a `POST /pin` request mutates a session, the system shall leave that session's `last_updated` unchanged.
 

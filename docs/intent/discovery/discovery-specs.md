@@ -39,7 +39,7 @@ prefix: DISC
 - [x] **DISC-014**: When building a discovered session, the system shall set `tmux_pane` to the tmux pane whose shell pid equals the Claude process's parent pid, and to null when no pane matches.
 - [x] **DISC-015**: When a discovered session has a tmux pane, the system shall populate `tmux_session_name` and `tmux_window_name` by resolving that pane's tmux context, and shall leave both null otherwise.
 - [x] **DISC-016**: When a discovered session has a tmux pane, the system shall set its `terminal_app` to the literal `"tmux"`; otherwise the system shall set `terminal_app` from environment-variable terminal detection, which may be null.
-- [ ] **DISC-017**: When building a discovered session, the system shall set `branch` by resolving the git branch of the process's working directory and `permission_mode` from a pane reading of the session's tmux pane when it has one and the reading reports a permission mode (PANE-020), leaving it null otherwise.
+- [ ] **DISC-017**: When building a discovered session, the system shall set `branch` by resolving the git branch of the process's working directory and `permission_mode` from the same pane reading that sets its `current_state` (SESS-011) when the reading reports a permission mode (PANE-020), leaving it null otherwise.
 - [x] **DISC-018**: When building a discovered session, the system shall set `last_updated` to the transcript file's modification time in RFC 3339 form, and to null when that modification time cannot be read.
 
 ## Git branch resolution

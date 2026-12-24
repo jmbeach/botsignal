@@ -62,7 +62,7 @@ The suppression decision itself (`should_suppress_notification_internal`) is a p
 
 `src/tmux.rs` contains no OS-specific code and is compiled into every build.
 
-- `CommandRunner` — the injection seam for every subprocess. `run` converts a non-zero exit into an `io::Error`; `run_with_output` returns the raw `Output` without status conversion. `RealCommandRunner` and `NoopCommandRunner` are the two shipped impls.
+- `CommandRunner` — the injection seam for every subprocess. `run` converts a non-zero exit into an `io::Error`; `run_with_output` returns the raw `Output` without status conversion; `run_with_output_timeout` does the same but kills the process and returns a timeout error when it runs past the given time, so a hung `tmux` server cannot pile up stuck processes behind a caller that polls (the pane-reading segment's capture). `RealCommandRunner` and `NoopCommandRunner` are the two shipped impls.
 - `validate_pane_id` — accepts only `%<digits>`; the guard against a pane ID reaching a shell argument list as anything else.
 - `validate_app_name` — rejects empty names and leading `-`.
 - `focus_tmux_pane` — validate, then `switch-client`, `select-window`, `select-pane`, all targeting the pane ID, aborting on the first failure.

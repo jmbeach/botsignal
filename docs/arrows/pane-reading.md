@@ -4,7 +4,7 @@ Capturing a session's tmux pane and classifying what it shows into a state and a
 
 ## Status
 
-**PARTIAL** - 2026-12-24. The LLD and 17 EARS specs are drafted from captures of real Claude Code screens; no code or tests exist yet (bts-2p0).
+**PARTIAL** - 2026-12-24. The LLD and 19 EARS specs are drafted from captures of real Claude Code screens; no code or tests exist yet (bts-2p0).
 
 ## References
 
@@ -16,7 +16,7 @@ Capturing a session's tmux pane and classifying what it shows into a state and a
 - `docs/intent/pane-reading/pane-reading-design.md`
 
 ### EARS
-- `docs/intent/pane-reading/pane-reading-specs.md` (17 specs)
+- `docs/intent/pane-reading/pane-reading-specs.md` (19 specs)
 
 ### Tests
 - None yet. Fixtures will live in `tests/fixtures/pane/`.
@@ -29,7 +29,7 @@ Capturing a session's tmux pane and classifying what it shows into a state and a
 **Purpose:** Decide a tmux session's current state from the latest output Claude Code draws for the user, so state no longer depends on the transcript's internal shape.
 
 **Key Components:**
-1. Capture — visible screen via `tmux capture-pane -p -J`, 1-second timeout, last 40 lines once blank lines at the bottom are dropped.
+1. Capture — visible screen via `tmux capture-pane -p -J`, killed after 1 second, last 40 lines once blank lines at the bottom are dropped.
 2. Classification — dialogs first (question menu, plan approval, permission dialog), then active markers (`esc to interrupt`, spinner line, background-agent line), then idle.
 3. Permission mode — the status bar's mode phrase mapped to the hook's `permission_mode` values.
 
@@ -38,11 +38,11 @@ Capturing a session's tmux pane and classifying what it shows into a state and a
 | Category | Spec IDs | Implemented | Deferred | Gaps |
 |----------|----------|-------------|----------|------|
 | Capture | PANE-001 to PANE-005 | 0 | 0 | 5 |
-| Screen landmarks | PANE-006 to PANE-007 | 0 | 0 | 2 |
+| Screen landmarks | PANE-006 to PANE-009 | 0 | 0 | 4 |
 | State classification | PANE-010 to PANE-017 | 0 | 0 | 8 |
 | Permission mode | PANE-020 to PANE-021 | 0 | 0 | 2 |
 
-**Summary:** 0 of 17 specs implemented; 17 open gaps.
+**Summary:** 0 of 19 specs implemented; 19 open gaps.
 
 ## Work Required
 

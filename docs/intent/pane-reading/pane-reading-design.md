@@ -23,18 +23,19 @@ The captured text is normalized before classification:
 2. Empty lines at the bottom are dropped. A fresh or short session leaves the lower part of the screen blank.
 3. The **window** is the last 40 remaining lines.
 
-A capture that fails (tmux missing, the pane gone, a non-zero exit) or does not finish within 1 second yields an **unreadable** reading, not a state. The timeout keeps a hung tmux server from stalling every session's polling. Session-state decides what an unreadable reading means.
+A capture that fails (tmux missing, the pane gone, a non-zero exit) or does not finish within 1 second yields an **unreadable** reading, not a state. A capture that runs past the second is killed. The timeout keeps a hung tmux server from stalling every session's polling. Session-state decides what an unreadable reading means.
 
 ## Screen landmarks
 
-Classification names four parts of the window:
+Classification names five parts of the window:
 
+- **Rule line:** a horizontal rule, a line that is only `─` (U+2500) characters once surrounding whitespace is removed. Blank lines are not rule lines.
 - **Footer:** the window's last line.
-- **Input box:** Claude Code draws its prompt between two horizontal rules, each a line made only of `─` (U+2500) characters. The input box is the region between the last two such rules.
-- **Status bar:** every line below the last rule. It holds the permission-mode line (`⏵⏵ auto mode on (shift+tab to cycle)`) and, while Claude works, `esc to interrupt`.
-- **Latest block:** the last paragraph (run of non-empty lines) above the input box's upper rule, or the window's last paragraph when there is no input box. While Claude works, its first line is the spinner line.
+- **Bottom region:** every line below the last rule line. With no dialog open it is the status bar: the permission-mode line (`⏵⏵ auto mode on (shift+tab to cycle)`) and, while Claude works, `esc to interrupt`. With a dialog open, Claude Code draws the dialog there instead, below a single rule line, and the input box and status bar are gone.
+- **Input box:** Claude Code draws its prompt between two rule lines; the input box is the region between the last two. A window with fewer than two rule lines has none.
+- **Latest block:** the last paragraph (run of lines that are neither blank nor rule lines) above the input box's upper rule; above the only rule line when there is one; anywhere in the window when there is none. While Claude works, its first line is the spinner line.
 
-While a dialog is open, Claude Code replaces the input box and status bar with the dialog, so a screen showing a dialog has neither.
+Every match is case-sensitive: the markers are Claude Code's own fixed strings.
 
 ## Classification
 
@@ -43,22 +44,22 @@ Rules are checked in this order; the first that matches decides.
 | # | State | Matches when |
 |---|---|---|
 | 1 | `waiting_for_user` | **Question menu.** The footer contains both `enter to select` and `esc to cancel`. |
-| 2 | `waiting_for_user` | **Plan approval.** The footer contains `esc to cancel` and the window contains the line `Would you like to proceed?`. |
-| 3 | `waiting_for_permission` | **Permission dialog.** The footer contains `esc to cancel` and the window contains a line that begins `Do you want to` and ends with `?` (`Do you want to proceed?`, `Do you want to create tmp.txt?`). |
-| 4 | `active` | **Working.** Any of: the status bar contains `esc to interrupt`; the latest block's first line is a **spinner line**; the latest block's first line is a **background-agent line**. |
+| 2 | `waiting_for_user` | **Plan approval.** The footer contains `esc to cancel` and the bottom region contains the line `Would you like to proceed?`. |
+| 3 | `waiting_for_permission` | **Permission dialog.** The footer contains `esc to cancel` and the bottom region contains a line that begins `Do you want to` and ends with `?` (`Do you want to proceed?`, `Do you want to create tmp.txt?`). |
+| 4 | `active` | **Working.** Any of: the bottom region contains `esc to interrupt`; the latest block's first line is a **spinner line**; the latest block's first line is a **background-agent line**. |
 | 5 | `idle` | None of the above. |
 
-- A **spinner line** begins (after indentation) with a spinner glyph, then a space, then text in which a word is immediately followed by the ellipsis character `…` (U+2026, not three periods). Examples: `· Fermenting… (10s · ↓ 656 tokens · thinking)`, `✽ Baking… (16s · ↓ 80 tokens)`, `✶ Compacting conversation… (1s)`. A finished turn's summary line (`✻ Brewed for 1m 47s · done 6:48 PM`) has the glyph but no ellipsis and does not match.
+- A **spinner line** begins (after indentation) with a spinner glyph, then one or more spaces, then text in which a word is immediately followed by the ellipsis character `…` (U+2026, not three periods). Examples: `· Fermenting… (10s · ↓ 656 tokens · thinking)`, `✽ Baking… (16s · ↓ 80 tokens)`, `✶ Compacting conversation… (1s)`. A finished turn's summary line (`✻ Brewed for 1m 47s · done 6:48 PM`) has the glyph but no ellipsis and does not match.
 - The **spinner glyphs** are `·` `✢` `✳` `✶` `✻` `✽`. The glyph alone is not a marker: it also appears in finished-turn lines and in the startup banner.
 - A **background-agent line** begins with a spinner glyph and contains `background agent` (`✻ Waiting for 1 background agent to finish`). The main session has ended its turn, but it resumes by itself when the agent finishes.
 
-Waiting rules come first because a dialog hides the input box and status bar, so no active marker can show beside it. A dialog whose footer has `esc to cancel` but matches none of rules 1–3 (a slash-command picker the user opened, for example) is not a waiting state and falls through to rules 4–5.
+Waiting rules come first because a dialog hides the input box and status bar, so no active marker can show beside it. Dialog text is looked for only in the bottom region, where every dialog is drawn, so an earlier line of conversation (Claude asking "Do you want to continue?" in prose) or text typed in the input box can't make a screen read as waiting. A dialog whose footer has `esc to cancel` but matches none of rules 1–3 (a slash-command picker the user opened, for example) is not a waiting state and falls through to rules 4–5.
 
 Nothing typed into the input box affects the result.
 
 ## Permission mode from the status bar
 
-When the window has a status bar, the reading also reports the permission mode its mode line shows:
+When the window has a bottom region, the reading also reports the permission mode its mode line shows; if more than one phrase ever appears, the lowest line decides:
 
 | Status bar shows | Permission mode |
 |---|---|
@@ -68,7 +69,7 @@ When the window has a status bar, the reading also reports the permission mode i
 | `auto mode on` | `auto` |
 | `bypass permissions on` | `bypassPermissions` |
 
-The values are the ones Claude Code's hooks report as `permission_mode`, so a pane-read mode and a hook-reported mode are interchangeable. With no status bar (a dialog is open) or no recognized phrase, the reading reports no mode.
+The values are the ones Claude Code's hooks report as `permission_mode`, so a pane-read mode and a hook-reported mode are interchangeable. With no recognized phrase (for example while a dialog is open) the reading reports no mode, and a reading with no mode never clears a mode the session already has.
 
 ## The reading
 
@@ -90,9 +91,10 @@ Real captures of Claude Code screens are this segment's test fixtures, kept unde
 | Active markers | `esc to interrupt` in the status bar, or a spinner line, or a background-agent line | Spinner glyph alone; `esc to interrupt` alone | The glyph alone also appears in finished-turn lines and the startup banner. Requiring a word followed by `…` separates the live spinner from the finished-turn line. Either marker alone survives a narrow pane truncating the other. |
 | Background agent running | `active` | `idle` (the main turn has ended) | The session resumes by itself when the agent finishes; reading it idle would notify the user to come back to a session that is not done. |
 | Plan approval | `waiting_for_user` | `waiting_for_permission` | It asks the user to decide how to proceed with a plan, not to approve one tool call. |
+| Where dialog text is looked for | The bottom region only | The whole window | Every captured dialog sits below the window's last rule line. Searching the whole window would let a question Claude asked in prose, or text typed in the input box, read as a dialog. |
 | Unrecognized `esc to cancel` dialog | Falls through to active/idle | Treat as `waiting_for_permission` | Pickers the user opens themselves also end in `esc to cancel`; reading them as waiting would notify the user about their own menu. |
 | Flicker | One reading decides | Require two matching readings | Claude Code's markers are stable while a state lasts; smoothing would add a poll interval of latency to every change for no observed benefit. |
-| Capture timeout | 1 second, then unreadable | No timeout | A capture normally returns in milliseconds; one that hangs would otherwise stall the poller for every session. Unreadable hands the session to the transcript fallback for that tick. |
+| Capture timeout | 1 second, then kill the process and report unreadable | No timeout; abandon the process without killing it | A capture normally returns in milliseconds; one that hangs would otherwise stall the poller, and an abandoned process would pile up behind a hung tmux server at one per pane per tick. |
 | Capture flags | `-p -J`, visible screen | `-e` (escape sequences); `-S -` (scrollback) | Markers are plain text; joining wrapped lines keeps a footer or spinner line whole in a narrow pane. |
 
 ## Open Questions & Future Decisions
@@ -106,7 +108,7 @@ Real captures of Claude Code screens are this segment's test fixtures, kept unde
 ## Relies on
 
 - The four state values this segment reports are session-state's (`session-state` § Context and Current State, SESS-002). Pinned by the fixture tests, which check every verdict is one of them.
-- Captures run through the platform segment's subprocess seam (`platform` § tmux utilities, PLAT-TMUX-006). Pinned by the fixture tests, which substitute a fake runner.
+- Captures run through the platform segment's subprocess seam and its timeout (`platform` § tmux utilities, PLAT-TMUX-006, PLAT-TMUX-009). Pinned by the fixture tests, which substitute a fake runner.
 
 ## References
 
