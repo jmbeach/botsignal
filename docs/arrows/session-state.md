@@ -15,7 +15,7 @@ The `current_state` values, the hook and poller transitions that write them, cho
 - `docs/intent/session-state/session-state-design.md`
 
 ### EARS
-- `docs/intent/session-state/session-state-specs.md` (34 specs)
+- `docs/intent/session-state/session-state-specs.md` (36 specs)
 
 ### Tests
 - `tests/infer_session_state_tests.rs` — the inference rules, the largest test file in the segment
@@ -50,13 +50,13 @@ The `current_state` values, the hook and poller transitions that write them, cho
 | Hook-driven transitions | SESS-005 to SESS-010 | 6 | 0 | 0 |
 | Transcript inference (fallback) | SESS-004, SESS-012 to SESS-017 | 7 | 0 | 0 |
 | State poller | SESS-018, SESS-019, SESS-033 | 3 | 0 | 0 |
-| State source selection | SESS-023 to SESS-027, SESS-034, SESS-036, SESS-037 | 8 | 0 | 0 |
-| Pane ownership | SESS-028 to SESS-030 | 3 | 0 | 0 |
+| State source selection | SESS-023 to SESS-027, SESS-034, SESS-036 to SESS-038 | 9 | 0 | 0 |
+| Pane ownership | SESS-028 to SESS-030, SESS-039 | 4 | 0 | 0 |
 | Permission mode from the pane | SESS-031, SESS-035 | 2 | 0 | 0 |
 | Bookkeeping | SESS-032 | 1 | 0 | 0 |
 | State-change anchors | SESS-001 | 1 | 0 | 0 |
 
-**Summary:** 34 of 34 specs implemented; no open gaps.
+**Summary:** 36 of 36 specs implemented; no open gaps.
 
 ## Key Findings
 
@@ -70,7 +70,6 @@ The `current_state` values, the hook and poller transitions that write them, cho
 8. **`last_updated` means "last hook or poll touched me", not "last state change"** — idempotent same-state calls refresh it and still broadcast a `StateChanged` (`SESS-010`), and the poller writes the transcript mtime rather than wall-clock now (`REG-025`).
 9. **Two producers, two event types** — hook transitions broadcast `StateChanged`, poller transitions broadcast `SessionUpdated` with the full session. A client must handle both shapes.
 10. **The doc comment on `infer_session_state` claims a 16 KB tail; the code reads 128 KB** — and `TRANS-012` documents the 128 KB figure.
-11. **The LLD and the code disagree on when the poller drops an update.** The LLD says the apply phase compares `current_state` with the phase-1 snapshot and drops the update if any concurrent writer moved it. `apply_decisions` drops it only when the stored state already equals the inferred one, so a hook that moved the session to a third state is overwritten. No spec settles which is intended.
 
 ## Work Required
 
@@ -79,7 +78,6 @@ The `current_state` values, the hook and poller transitions that write them, cho
 3. Log poller failures — mtime errors and vanished sessions are currently indistinguishable from a healthy quiet tick.
 4. Carry the computed mtime through a dropped apply so the next tick does not redo the inference.
 5. Correct the `infer_session_state` doc comment to 128 KB.
-6. Decide the poller's apply-phase drop rule, specify it, and align the LLD or the code.
 
 ### Nice to Have
 8. Consider renaming the anchor pair, or documenting the naming prominently at every consumer, since reading the wrong field fails silently.

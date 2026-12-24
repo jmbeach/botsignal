@@ -86,8 +86,7 @@ arrows:
       - pane-reading
       - platform
     detail: session-state.md
-    next: "Decide the poller's apply-phase drop rule, specify it, and align the LLD or the code."
-    drift: "The LLD says the poller drops an update when any concurrent writer moved the state; apply_decisions drops it only when the stored state already equals the inferred one."
+    next: "Carry the computed mtime through a dropped apply so the next tick does not redo the inference."
 
   pane-reading:
     status: MAPPED

@@ -103,6 +103,7 @@ pub async fn session_add(
     };
     let mut s = lock_state(&state);
     s.stale_candidates.remove(&req.session_id);
+    s.tracking.record_write(&req.session_id);
     s.sessions.insert(req.session_id, session.clone());
     s.broadcast(StateEvent::SessionAdded { session });
     StatusCode::OK

@@ -593,6 +593,87 @@ fn a_reading_is_dropped_when_the_session_moves_to_another_pane_mid_cycle() {
     assert_eq!(current(&state, "a").as_deref(), Some("idle"));
 }
 
+// @spec SESS-038
+#[test]
+fn a_reading_is_dropped_when_the_session_re_registers_mid_cycle() {
+    let readings = Readings::default();
+    let state = app_state(&readings, vec![session("a", Some("%1"), None, "idle")]);
+    own(&state, "%1", "a");
+    // `/session-add` for the same session on the same pane lands while the
+    // capture runs: a fresh record, still owning the pane.
+    let during = state.clone();
+    state.lock().unwrap().pane_reader = Arc::new(move |_pane: &str| {
+        let mut guard = during.lock().unwrap();
+        let mut fresh = session("a", Some("%1"), None, "waiting_for_user");
+        fresh.permission_mode = Some("auto".into());
+        guard.sessions.insert("a".into(), fresh);
+        guard.tracking.record_write("a");
+        readable("active", Some("plan"))
+    });
+
+    poll_state_shared(&state);
+
+    assert_eq!(
+        current(&state, "a").as_deref(),
+        Some("waiting_for_user"),
+        "the reading predates the fresh record"
+    );
+    assert_eq!(mode(&state, "a").as_deref(), Some("auto"));
+}
+
+// @spec SESS-038
+#[test]
+fn a_transcript_update_is_dropped_when_a_request_wrote_the_session_mid_cycle() {
+    let dir = tempfile::tempdir().unwrap();
+    let t = idle_transcript(&dir, "a.jsonl");
+    let readings = Readings::default();
+    let state = app_state(&readings, vec![session("a", None, Some(&t), "active")]);
+    // Another session's pane read gives the test a hook into mid-cycle.
+    let mut other = session("b", Some("%2"), None, "idle");
+    other.transcript_path = None;
+    state.lock().unwrap().sessions.insert("b".into(), other);
+    own(&state, "%2", "b");
+    let during = state.clone();
+    state.lock().unwrap().pane_reader = Arc::new(move |_pane: &str| {
+        during.lock().unwrap().tracking.record_write("a");
+        readable("idle", None)
+    });
+
+    poll_state_shared(&state);
+
+    assert_eq!(current(&state, "a").as_deref(), Some("active"));
+}
+
+// @spec SESS-038
+#[tokio::test(flavor = "multi_thread")]
+async fn accepted_requests_record_a_write() {
+    let state = app_state(&Readings::default(), vec![]);
+    let base = start_server(state.clone()).await;
+    let client = reqwest::Client::new();
+    let written = |state: &AppState| state.lock().unwrap().tracking.last_write.get("w").copied();
+
+    client
+        .post(format!("{base}/session-add"))
+        .json(&common::session_add_request("w"))
+        .send()
+        .await
+        .unwrap();
+    let after_add = written(&state).expect("session-add records a write");
+
+    tokio::time::sleep(Duration::from_millis(5)).await;
+    let resp = client
+        .post(format!("{base}/state-update"))
+        .json(&serde_json::json!({"session_id": "w", "state": "idle"}))
+        .send()
+        .await
+        .unwrap();
+    assert!(resp.status().is_success(), "{}", resp.status());
+    assert!(
+        written(&state).unwrap() > after_add,
+        "state-update records a write"
+    );
+}
+
 // @spec SESS-025
 #[test]
 fn the_grace_window_is_three_seconds() {
@@ -1265,6 +1346,28 @@ fn a_session_without_a_pane_is_logged_once() {
         1,
         "{lines:#?}"
     );
+}
+
+// @spec SESS-039
+#[test]
+fn a_session_on_a_pane_no_one_owns_is_logged_once() {
+    let readings = Readings::default();
+    readings.set("%9", readable("active", None));
+    // No `own(...)`: the pane's owner was removed (SESS-030).
+    let state = app_state(&readings, vec![session("orphan", Some("%9"), None, "idle")]);
+
+    let lines = logs_of(|| {
+        poll_state_shared(&state);
+        poll_state_shared(&state);
+        poll_state_shared(&state);
+    });
+
+    assert_eq!(
+        count_matching(&lines, &["orphan", "%9", "no owner"]),
+        1,
+        "{lines:#?}"
+    );
+    assert_eq!(readings.calls(), 0, "an unowned pane is not read");
 }
 
 // @spec SESS-029

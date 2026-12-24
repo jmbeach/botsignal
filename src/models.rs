@@ -89,6 +89,12 @@ pub struct SessionTracking {
     /// Sessions logged as showing an unrecognised screen since a reading last
     /// reported a state (SESS-037).
     pub logged_unrecognised: HashSet<String>,
+    /// Session ID → when a `/session-add`, `/notify` or `/state-update` for it
+    /// was last accepted (SESS-038).
+    pub last_write: HashMap<String, std::time::Instant>,
+    /// (session, pane) pairs already logged as naming a pane no one owns
+    /// (SESS-039).
+    pub logged_unowned: HashSet<(String, String)>,
 }
 
 impl SessionTracking {
@@ -106,6 +112,14 @@ impl SessionTracking {
     pub fn record_hook(&mut self, session_id: &str) {
         self.last_hook_at
             .insert(session_id.to_string(), std::time::Instant::now());
+        self.record_write(session_id);
+    }
+
+    /// Record that a request wrote a session's record, so a poller update
+    /// decided from an earlier snapshot is dropped (SESS-038).
+    pub fn record_write(&mut self, session_id: &str) {
+        self.last_write
+            .insert(session_id.to_string(), std::time::Instant::now());
     }
 
     /// Drop everything kept for a removed session, including the panes it
@@ -118,6 +132,8 @@ impl SessionTracking {
         self.logged_conflicts.retain(|(s, _)| s != session_id);
         self.unreadable_streak.remove(session_id);
         self.logged_unrecognised.remove(session_id);
+        self.last_write.remove(session_id);
+        self.logged_unowned.retain(|(s, _)| s != session_id);
     }
 }
 

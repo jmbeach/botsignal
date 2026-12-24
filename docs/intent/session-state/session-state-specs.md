@@ -40,6 +40,7 @@ prefix: SESS
 - [x] **SESS-023**: When the state poller evaluates a session that owns its tmux pane (SESS-028) and the pane reading reports a state, the system shall take the session's state from the pane reading, provided the session still owns the pane when the state is applied.
 - [x] **SESS-024**: When the state poller evaluates a session that has no tmux pane, names a pane it does not own, or whose pane readings have been unreadable on 3 consecutive evaluations, the system shall take the session's state from transcript inference.
 - [x] **SESS-034**: When the state poller would take a session's state from transcript inference and the session has no transcript path, the system shall leave the session's `current_state` unchanged.
+- [x] **SESS-038**: If a `POST /session-add`, `/notify` or `/state-update` request for a session is accepted after the state poller took its snapshot of that session in a cycle, then the state poller shall not apply that cycle's state or permission-mode update to that session.
 - [x] **SESS-036**: While a session that owns its tmux pane has had fewer than 3 consecutive unreadable pane readings, the state poller shall leave that session's `current_state` unchanged and keep the pane as its state source.
 - [x] **SESS-037**: When the state poller takes a pane reading that reports the screen as unrecognised (PANE-018) for a session that owns the pane, the system shall leave that session's `current_state` unchanged, keep the pane as its state source, and emit an `info`-level log once, naming the session, until a pane reading for that session next reports a state.
 - [x] **SESS-025**: While fewer than 3 seconds have passed since the system last successfully handled a `/notify` or `/state-update` request for a session, including one that left its `current_state` unchanged, the state poller shall leave that session's `current_state` unchanged, taking it neither from a pane reading nor from transcript inference, including when the request is handled while a poller cycle is already under way.
@@ -50,6 +51,7 @@ prefix: SESS
 
 - [x] **SESS-028**: When a session is registered via `POST /session-add` or discovered at daemon startup with a tmux pane, the system shall record that session as the pane's owner before taking the session's first pane reading, replacing any earlier owner of that pane unless that owner's recorded process is still running and the registering session's process is known to be a different one (a Claude process started from within the owner's session); when several sessions discovered at the same startup name one pane, the session of the most recently started process shall own it.
 - [x] **SESS-029**: When the state poller evaluates a session that names a tmux pane another session owns, the system shall emit an `info`-level log of the conflict, naming both sessions, once for each pair of sessions.
+- [x] **SESS-039**: When the state poller first evaluates a session that names a tmux pane no session owns, the system shall emit an `info`-level log, once for that session and pane, naming both, that the session's state comes from transcript inference because the pane has no owner.
 - [x] **SESS-030**: When a session that owns a tmux pane is removed, the system shall leave that pane without an owner until another session is registered or discovered with it.
 
 ## Permission mode from the pane
@@ -59,7 +61,7 @@ prefix: SESS
 
 ## Bookkeeping
 
-- [x] **SESS-032**: The system shall keep the session-state segment's bookkeeping (pane owners, the time the system last accepted a `/notify` or `/state-update` request for each session, each session's run of unreadable pane readings, and which source switches, conflicts and unrecognised screens have been logged) in a session-state field of `State`, not on the `Session` record, and shall not expose it in `GET /status`.
+- [x] **SESS-032**: The system shall keep the session-state segment's bookkeeping (pane owners, the time the system last accepted a `/notify` or `/state-update` request for each session, each session's run of unreadable pane readings, when each session's record was last written by a request, and which source switches, conflicts, unowned panes and unrecognised screens have been logged) in a session-state field of `State`, not on the `Session` record, and shall not expose it in `GET /status`.
 
 ## State-change anchors
 

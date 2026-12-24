@@ -81,6 +81,8 @@ struct PollInfo {
     in_grace: bool,
     /// Consecutive unreadable readings before this cycle.
     unreadable_streak: u32,
+    /// When this snapshot was taken (SESS-038).
+    snapshot_at: std::time::Instant,
 }
 
 /// Phase 2 result for one session.
@@ -100,6 +102,7 @@ struct Decision {
     unrecognised: bool,
     /// Consecutive unreadable readings including this one; 0 resets it.
     unreadable_streak: u32,
+    snapshot_at: std::time::Instant,
 }
 
 fn transcript_mtime(path: &str) -> Option<DateTime<Utc>> {
@@ -138,7 +141,16 @@ fn collect_poll_infos(state: &AppState) -> Vec<PollInfo> {
                         );
                     }
                 }
-                None => {}
+                None => {
+                    let pair = (s.session_id.clone(), pane.clone());
+                    if guard.tracking.logged_unowned.insert(pair) {
+                        tracing::info!(
+                            session_id = %s.session_id,
+                            pane = %pane,
+                            "session names a tmux pane with no owner; its state comes from its transcript"
+                        );
+                    }
+                }
             }
         }
         let in_grace = guard
@@ -163,6 +175,7 @@ fn collect_poll_infos(state: &AppState) -> Vec<PollInfo> {
                 .get(&s.session_id)
                 .copied()
                 .unwrap_or(0),
+            snapshot_at: now,
         });
     }
     infos
@@ -206,6 +219,7 @@ fn decide(info: PollInfo, reading: Option<PaneReading>) -> Decision {
         read_pane: None,
         unrecognised: false,
         unreadable_streak: 0,
+        snapshot_at: info.snapshot_at,
     };
 
     if let Some(PaneReading::Unreadable(_)) = reading {
@@ -281,6 +295,16 @@ fn apply_decisions(state: &AppState, decisions: Vec<Decision>) {
         let Some(session) = guard.sessions.get_mut(&d.session_id) else {
             continue; // removed between phases
         };
+        // A request that wrote the record after the snapshot replaced or
+        // overruled what this update was decided from (SESS-038).
+        if guard
+            .tracking
+            .last_write
+            .get(&d.session_id)
+            .is_some_and(|at| *at > d.snapshot_at)
+        {
+            continue;
+        }
         // A pane reading applies only while the session still owns the pane
         // it was read from: a `/session-add` during the captures may have
         // claimed it for another session, or re-registered this one on a
@@ -390,7 +414,7 @@ fn apply_decisions(state: &AppState, decisions: Vec<Decision>) {
 
 /// One poll cycle: collect → read panes and transcripts → apply. The lock is
 /// never held across a capture or a file read.
-// @spec SESS-001, SESS-019, SESS-023, SESS-024, SESS-025, SESS-026, SESS-027, SESS-029, SESS-031, SESS-033, SESS-034, SESS-035, SESS-036, SESS-037, REG-025, WS-009
+// @spec SESS-001, SESS-019, SESS-023, SESS-024, SESS-025, SESS-026, SESS-027, SESS-029, SESS-031, SESS-033, SESS-034, SESS-035, SESS-036, SESS-037, SESS-038, SESS-039, REG-025, WS-009
 pub fn poll_state_shared(state: &AppState) {
     let infos = collect_poll_infos(state);
     if infos.is_empty() {
@@ -512,6 +536,7 @@ pub mod testing {
                 read_pane: None,
                 unrecognised: false,
                 unreadable_streak: 0,
+                snapshot_at: std::time::Instant::now(),
             })
             .collect();
         apply_decisions(state, decisions);
