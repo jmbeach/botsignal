@@ -12,8 +12,10 @@ on:
 permissions:
   contents: read
 
+# A new push to a pull request cancels its previous run. Each push to main gets
+# its own group, so every merged commit has a result.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
@@ -41,7 +43,11 @@ jobs:
       - uses: taiki-e/install-action@v2
         with:
           tool: cargo-nextest
-      # The script behind `cargo make lint`, so local and CI checks can't drift.
+      # Without this, cargo would update a stale Cargo.lock on the runner and test
+      # versions that aren't committed.
+      - name: Cargo.lock is up to date
+        run: cargo fetch --locked
+      # The script behind `cargo make lint`, so local and CI run the same commands.
       - name: fmt and clippy
         id: lint
         run: ./scripts/lint.sh
