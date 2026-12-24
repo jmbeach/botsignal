@@ -31,7 +31,11 @@ impl CommandRunner for RecordingCommandRunner {
         Ok(())
     }
 
-    fn run_with_output(&self, program: &str, args: &[&str]) -> Result<std::process::Output, std::io::Error> {
+    fn run_with_output(
+        &self,
+        program: &str,
+        args: &[&str],
+    ) -> Result<std::process::Output, std::io::Error> {
         self.commands.lock().unwrap().push((
             program.to_string(),
             args.iter().map(|s| s.to_string()).collect(),
@@ -186,16 +190,17 @@ impl CommandRunner for FailingCommandRunner {
         let mut count = self.call_count.lock().unwrap();
         *count += 1;
         if *count == self.fail_on_call {
-            Err(std::io::Error::new(
-                std::io::ErrorKind::Other,
-                "simulated failure",
-            ))
+            Err(std::io::Error::other("simulated failure"))
         } else {
             Ok(())
         }
     }
 
-    fn run_with_output(&self, program: &str, args: &[&str]) -> Result<std::process::Output, std::io::Error> {
+    fn run_with_output(
+        &self,
+        program: &str,
+        args: &[&str],
+    ) -> Result<std::process::Output, std::io::Error> {
         self.run(program, args)?;
         Ok(std::process::Output {
             status: std::process::ExitStatus::default(),
@@ -232,14 +237,22 @@ fn focus_tmux_pane_short_circuits_on_select_window_failure() {
 // (Rewritten to use MockPlatform instead of old Notifier trait)
 // ---------------------------------------------------------------------------
 
+/// `(title, subtitle, message, pane_id, terminal_app)` of one notification.
+type CapturedCall = (String, Option<String>, String, Option<String>, String);
+
 struct CapturingPlatform {
-    calls: Arc<Mutex<Vec<(String, Option<String>, String, Option<String>, String)>>>,
+    calls: Arc<Mutex<Vec<CapturedCall>>>,
 }
 
 impl CapturingPlatform {
-    fn new() -> (Self, Arc<Mutex<Vec<(String, Option<String>, String, Option<String>, String)>>>) {
+    fn new() -> (Self, Arc<Mutex<Vec<CapturedCall>>>) {
         let calls = Arc::new(Mutex::new(Vec::new()));
-        (CapturingPlatform { calls: calls.clone() }, calls)
+        (
+            CapturingPlatform {
+                calls: calls.clone(),
+            },
+            calls,
+        )
     }
 }
 

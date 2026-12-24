@@ -26,13 +26,17 @@ fn get_sound_for_type_returns_none_when_no_config_no_env_no_override() {
 
     // Ensure env var is not set for this test
     let prev = std::env::var("BOTSIGNAL_SOUND").ok();
-    unsafe { std::env::remove_var("BOTSIGNAL_SOUND"); }
+    unsafe {
+        std::env::remove_var("BOTSIGNAL_SOUND");
+    }
 
     let result = get_sound_for_type(&path, Some("task_complete"));
 
     // Restore env var
     if let Some(val) = prev {
-        unsafe { std::env::set_var("BOTSIGNAL_SOUND", val); }
+        unsafe {
+            std::env::set_var("BOTSIGNAL_SOUND", val);
+        }
     }
 
     assert!(
@@ -54,12 +58,16 @@ fn get_sound_for_type_returns_none_with_no_notification_type_and_no_config() {
     drop(file);
 
     let prev = std::env::var("BOTSIGNAL_SOUND").ok();
-    unsafe { std::env::remove_var("BOTSIGNAL_SOUND"); }
+    unsafe {
+        std::env::remove_var("BOTSIGNAL_SOUND");
+    }
 
     let result = get_sound_for_type(&path, None);
 
     if let Some(val) = prev {
-        unsafe { std::env::set_var("BOTSIGNAL_SOUND", val); }
+        unsafe {
+            std::env::set_var("BOTSIGNAL_SOUND", val);
+        }
     }
 
     assert!(
@@ -85,12 +93,16 @@ fn get_sound_for_type_returns_default_sound_when_no_per_type_override() {
     drop(file);
 
     let prev = std::env::var("BOTSIGNAL_SOUND").ok();
-    unsafe { std::env::remove_var("BOTSIGNAL_SOUND"); }
+    unsafe {
+        std::env::remove_var("BOTSIGNAL_SOUND");
+    }
 
     let result = get_sound_for_type(&path, Some("task_complete"));
 
     if let Some(val) = prev {
-        unsafe { std::env::set_var("BOTSIGNAL_SOUND", val); }
+        unsafe {
+            std::env::set_var("BOTSIGNAL_SOUND", val);
+        }
     }
 
     assert_eq!(
@@ -113,12 +125,16 @@ fn get_sound_for_type_returns_default_sound_when_notification_type_is_none() {
     drop(file);
 
     let prev = std::env::var("BOTSIGNAL_SOUND").ok();
-    unsafe { std::env::remove_var("BOTSIGNAL_SOUND"); }
+    unsafe {
+        std::env::remove_var("BOTSIGNAL_SOUND");
+    }
 
     let result = get_sound_for_type(&path, None);
 
     if let Some(val) = prev {
-        unsafe { std::env::set_var("BOTSIGNAL_SOUND", val); }
+        unsafe {
+            std::env::set_var("BOTSIGNAL_SOUND", val);
+        }
     }
 
     assert_eq!(
@@ -145,13 +161,17 @@ fn get_sound_for_type_returns_default_sound_when_no_matching_override() {
     drop(file);
 
     let prev = std::env::var("BOTSIGNAL_SOUND").ok();
-    unsafe { std::env::remove_var("BOTSIGNAL_SOUND"); }
+    unsafe {
+        std::env::remove_var("BOTSIGNAL_SOUND");
+    }
 
     // "task_complete" has no override; should fall through to default
     let result = get_sound_for_type(&path, Some("task_complete"));
 
     if let Some(val) = prev {
-        unsafe { std::env::set_var("BOTSIGNAL_SOUND", val); }
+        unsafe {
+            std::env::set_var("BOTSIGNAL_SOUND", val);
+        }
     }
 
     assert_eq!(
@@ -183,12 +203,16 @@ fn get_sound_for_type_returns_per_type_override_when_present() {
     drop(file);
 
     let prev = std::env::var("BOTSIGNAL_SOUND").ok();
-    unsafe { std::env::remove_var("BOTSIGNAL_SOUND"); }
+    unsafe {
+        std::env::remove_var("BOTSIGNAL_SOUND");
+    }
 
     let result = get_sound_for_type(&path, Some("stop"));
 
     if let Some(val) = prev {
-        unsafe { std::env::set_var("BOTSIGNAL_SOUND", val); }
+        unsafe {
+            std::env::set_var("BOTSIGNAL_SOUND", val);
+        }
     }
 
     assert_eq!(
@@ -215,12 +239,16 @@ fn get_sound_for_type_override_takes_precedence_over_default() {
     drop(file);
 
     let prev = std::env::var("BOTSIGNAL_SOUND").ok();
-    unsafe { std::env::remove_var("BOTSIGNAL_SOUND"); }
+    unsafe {
+        std::env::remove_var("BOTSIGNAL_SOUND");
+    }
 
     let result = get_sound_for_type(&path, Some("permission_prompt"));
 
     if let Some(val) = prev {
-        unsafe { std::env::set_var("BOTSIGNAL_SOUND", val); }
+        unsafe {
+            std::env::set_var("BOTSIGNAL_SOUND", val);
+        }
     }
 
     assert_eq!(
@@ -247,12 +275,16 @@ fn get_sound_for_type_override_none_silences_notification_type() {
     drop(file);
 
     let prev = std::env::var("BOTSIGNAL_SOUND").ok();
-    unsafe { std::env::remove_var("BOTSIGNAL_SOUND"); }
+    unsafe {
+        std::env::remove_var("BOTSIGNAL_SOUND");
+    }
 
     let result = get_sound_for_type(&path, Some("task_complete"));
 
     if let Some(val) = prev {
-        unsafe { std::env::set_var("BOTSIGNAL_SOUND", val); }
+        unsafe {
+            std::env::set_var("BOTSIGNAL_SOUND", val);
+        }
     }
 
     assert_eq!(
@@ -279,7 +311,9 @@ fn get_sound_for_type_uses_botsignal_sound_env_var_when_set() {
     drop(file);
 
     let prev = std::env::var("BOTSIGNAL_SOUND").ok();
-    unsafe { std::env::set_var("BOTSIGNAL_SOUND", "Glass"); }
+    unsafe {
+        std::env::set_var("BOTSIGNAL_SOUND", "Glass");
+    }
 
     let result = get_sound_for_type(&path, Some("task_complete"));
 
@@ -309,7 +343,9 @@ fn get_sound_for_type_env_var_takes_precedence_over_config_sound() {
     drop(file);
 
     let prev = std::env::var("BOTSIGNAL_SOUND").ok();
-    unsafe { std::env::set_var("BOTSIGNAL_SOUND", "Hero"); }
+    unsafe {
+        std::env::set_var("BOTSIGNAL_SOUND", "Hero");
+    }
 
     let result = get_sound_for_type(&path, Some("task_complete"));
 
@@ -342,7 +378,9 @@ fn get_sound_for_type_per_type_override_takes_precedence_over_env_var() {
     drop(file);
 
     let prev = std::env::var("BOTSIGNAL_SOUND").ok();
-    unsafe { std::env::set_var("BOTSIGNAL_SOUND", "Glass"); }
+    unsafe {
+        std::env::set_var("BOTSIGNAL_SOUND", "Glass");
+    }
 
     let result = get_sound_for_type(&path, Some("stop"));
 
@@ -374,7 +412,9 @@ fn get_sound_for_type_env_var_used_when_no_matching_per_type_override() {
     drop(file);
 
     let prev = std::env::var("BOTSIGNAL_SOUND").ok();
-    unsafe { std::env::set_var("BOTSIGNAL_SOUND", "Ping"); }
+    unsafe {
+        std::env::set_var("BOTSIGNAL_SOUND", "Ping");
+    }
 
     // "task_complete" has no override; env var should be used
     let result = get_sound_for_type(&path, Some("task_complete"));

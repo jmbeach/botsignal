@@ -8,15 +8,12 @@ use std::fs;
 // @spec SESS-012
 #[test]
 fn infer_session_state_returns_idle_for_assistant_end_turn() {
-    let tmp = std::env::temp_dir().join(format!(
-        "botsignal_test_iss_idle_{}",
-        std::process::id()
-    ));
+    let tmp = std::env::temp_dir().join(format!("botsignal_test_iss_idle_{}", std::process::id()));
     let _ = fs::remove_dir_all(&tmp);
     fs::create_dir_all(&tmp).unwrap();
 
     let jsonl_path = tmp.join("session.jsonl");
-    let lines = vec![
+    let lines = [
         serde_json::json!({"type": "user", "message": {"content": "hello"}, "permissionMode": "default"}),
         serde_json::json!({"type": "assistant", "message": {"content": [{"type": "text", "text": "Hi there!"}], "stop_reason": "end_turn"}}),
     ];
@@ -44,15 +41,12 @@ fn infer_session_state_returns_idle_for_assistant_end_turn() {
 // @spec SESS-013
 #[test]
 fn infer_session_state_returns_active_for_user_message() {
-    let tmp = std::env::temp_dir().join(format!(
-        "botsignal_test_iss_user_{}",
-        std::process::id()
-    ));
+    let tmp = std::env::temp_dir().join(format!("botsignal_test_iss_user_{}", std::process::id()));
     let _ = fs::remove_dir_all(&tmp);
     fs::create_dir_all(&tmp).unwrap();
 
     let jsonl_path = tmp.join("session.jsonl");
-    let lines = vec![
+    let lines = [
         serde_json::json!({"type": "assistant", "message": {"content": [{"type": "text", "text": "Hi!"}], "stop_reason": "end_turn"}}),
         serde_json::json!({"type": "user", "message": {"content": "do something"}, "permissionMode": "default"}),
     ];
@@ -88,7 +82,7 @@ fn infer_session_state_returns_active_for_assistant_without_end_turn() {
     fs::create_dir_all(&tmp).unwrap();
 
     let jsonl_path = tmp.join("session.jsonl");
-    let lines = vec![
+    let lines = [
         serde_json::json!({"type": "user", "message": {"content": "hello"}, "permissionMode": "default"}),
         serde_json::json!({"type": "assistant", "message": {"content": [{"type": "text", "text": "Working on it..."}], "stop_reason": null}}),
     ];
@@ -117,15 +111,12 @@ fn infer_session_state_returns_active_for_assistant_without_end_turn() {
 // @spec SESS-014
 #[test]
 fn infer_session_state_returns_waiting_for_permission_for_pending_tool_use() {
-    let tmp = std::env::temp_dir().join(format!(
-        "botsignal_test_iss_perm_{}",
-        std::process::id()
-    ));
+    let tmp = std::env::temp_dir().join(format!("botsignal_test_iss_perm_{}", std::process::id()));
     let _ = fs::remove_dir_all(&tmp);
     fs::create_dir_all(&tmp).unwrap();
 
     let jsonl_path = tmp.join("session.jsonl");
-    let lines = vec![
+    let lines = [
         serde_json::json!({"type": "user", "message": {"content": "edit the file"}, "permissionMode": "default"}),
         serde_json::json!({"type": "assistant", "message": {"content": [{"type": "tool_use", "id": "tool_1", "name": "Edit", "input": {"path": "foo.rs"}}], "stop_reason": "tool_use"}}),
     ];
@@ -153,15 +144,13 @@ fn infer_session_state_returns_waiting_for_permission_for_pending_tool_use() {
 // @spec SESS-014
 #[test]
 fn infer_session_state_returns_waiting_for_user_for_ask_user_question() {
-    let tmp = std::env::temp_dir().join(format!(
-        "botsignal_test_iss_askuser_{}",
-        std::process::id()
-    ));
+    let tmp =
+        std::env::temp_dir().join(format!("botsignal_test_iss_askuser_{}", std::process::id()));
     let _ = fs::remove_dir_all(&tmp);
     fs::create_dir_all(&tmp).unwrap();
 
     let jsonl_path = tmp.join("session.jsonl");
-    let lines = vec![
+    let lines = [
         serde_json::json!({"type": "user", "message": {"content": "help me"}, "permissionMode": "default"}),
         serde_json::json!({"type": "assistant", "message": {"content": [{"type": "tool_use", "id": "tool_2", "name": "AskUserQuestion", "input": {"question": "What do you want?"}}], "stop_reason": "tool_use"}}),
     ];
@@ -190,15 +179,13 @@ fn infer_session_state_returns_waiting_for_user_for_ask_user_question() {
 // @spec SESS-012
 #[test]
 fn infer_session_state_returns_idle_for_assistant_stop_sequence() {
-    let tmp = std::env::temp_dir().join(format!(
-        "botsignal_test_iss_stopseq_{}",
-        std::process::id()
-    ));
+    let tmp =
+        std::env::temp_dir().join(format!("botsignal_test_iss_stopseq_{}", std::process::id()));
     let _ = fs::remove_dir_all(&tmp);
     fs::create_dir_all(&tmp).unwrap();
 
     let jsonl_path = tmp.join("session.jsonl");
-    let lines = vec![
+    let lines = [
         serde_json::json!({"type": "user", "message": {"content": "hello"}, "permissionMode": "default"}),
         serde_json::json!({"type": "assistant", "message": {"content": [{"type": "text", "text": "API Error: Unable to connect"}], "stop_reason": "stop_sequence"}}),
     ];
@@ -227,15 +214,13 @@ fn infer_session_state_returns_idle_for_assistant_stop_sequence() {
 // @spec SESS-015, SESS-012
 #[test]
 fn infer_session_state_skips_assistant_with_no_stop_reason() {
-    let tmp = std::env::temp_dir().join(format!(
-        "botsignal_test_iss_nostop_{}",
-        std::process::id()
-    ));
+    let tmp =
+        std::env::temp_dir().join(format!("botsignal_test_iss_nostop_{}", std::process::id()));
     let _ = fs::remove_dir_all(&tmp);
     fs::create_dir_all(&tmp).unwrap();
 
     let jsonl_path = tmp.join("session.jsonl");
-    let lines = vec![
+    let lines = [
         serde_json::json!({"type": "user", "message": {"content": "hello"}, "permissionMode": "default"}),
         serde_json::json!({"type": "assistant", "message": {"content": [{"type": "text", "text": "Done."}], "stop_reason": "end_turn"}}),
         serde_json::json!({"type": "system", "subtype": "stop_hook_summary"}),
@@ -266,10 +251,7 @@ fn infer_session_state_skips_assistant_with_no_stop_reason() {
 // @spec SESS-017
 #[test]
 fn infer_session_state_returns_active_for_empty_file() {
-    let tmp = std::env::temp_dir().join(format!(
-        "botsignal_test_iss_empty_{}",
-        std::process::id()
-    ));
+    let tmp = std::env::temp_dir().join(format!("botsignal_test_iss_empty_{}", std::process::id()));
     let _ = fs::remove_dir_all(&tmp);
     fs::create_dir_all(&tmp).unwrap();
 
@@ -337,10 +319,7 @@ fn infer_session_state_returns_active_for_all_malformed_lines() {
 // @spec TRANS-012
 #[test]
 fn infer_session_state_handles_large_file_efficiently() {
-    let tmp = std::env::temp_dir().join(format!(
-        "botsignal_test_iss_large_{}",
-        std::process::id()
-    ));
+    let tmp = std::env::temp_dir().join(format!("botsignal_test_iss_large_{}", std::process::id()));
     let _ = fs::remove_dir_all(&tmp);
     fs::create_dir_all(&tmp).unwrap();
 
@@ -380,15 +359,12 @@ fn infer_session_state_handles_large_file_efficiently() {
 // @spec SESS-016
 #[test]
 fn infer_session_state_skips_meta_entries() {
-    let tmp = std::env::temp_dir().join(format!(
-        "botsignal_test_iss_meta_{}",
-        std::process::id()
-    ));
+    let tmp = std::env::temp_dir().join(format!("botsignal_test_iss_meta_{}", std::process::id()));
     let _ = fs::remove_dir_all(&tmp);
     fs::create_dir_all(&tmp).unwrap();
 
     let jsonl_path = tmp.join("session.jsonl");
-    let lines = vec![
+    let lines = [
         serde_json::json!({"type": "user", "message": {"content": "hello"}, "permissionMode": "default"}),
         serde_json::json!({"type": "assistant", "message": {"content": [{"type": "text", "text": "Done."}], "stop_reason": "end_turn"}}),
         serde_json::json!({"type": "user", "isMeta": true, "message": {"content": "<local-command-caveat>Caveat: ...</local-command-caveat>"}}),
@@ -417,15 +393,12 @@ fn infer_session_state_skips_meta_entries() {
 // @spec SESS-016, SESS-015
 #[test]
 fn infer_session_state_returns_idle_when_exit_command_follows_idle_assistant() {
-    let tmp = std::env::temp_dir().join(format!(
-        "botsignal_test_iss_exit_{}",
-        std::process::id()
-    ));
+    let tmp = std::env::temp_dir().join(format!("botsignal_test_iss_exit_{}", std::process::id()));
     let _ = fs::remove_dir_all(&tmp);
     fs::create_dir_all(&tmp).unwrap();
 
     let jsonl_path = tmp.join("session.jsonl");
-    let lines = vec![
+    let lines = [
         serde_json::json!({"type": "user", "message": {"content": "hello"}, "permissionMode": "default"}),
         serde_json::json!({"type": "assistant", "message": {"content": [{"type": "text", "text": "No response requested."}], "stop_reason": "stop_sequence"}}),
         serde_json::json!({"type": "progress", "data": {"hookEvent": "SessionStart", "hookName": "SessionStart:resume", "type": "hook_progress"}}),
@@ -465,7 +438,7 @@ fn infer_session_state_returns_idle_for_array_format_interrupt_entry() {
     fs::create_dir_all(&tmp).unwrap();
 
     let jsonl_path = tmp.join("session.jsonl");
-    let lines = vec![
+    let lines = [
         serde_json::json!({"type": "user", "message": {"content": "do something"}, "permissionMode": "default"}),
         serde_json::json!({"type": "assistant", "message": {"content": [{"type": "text", "text": "Working on it..."}], "stop_reason": null}}),
         serde_json::json!({"type": "user", "message": {"content": [{"type": "text", "text": "[Request interrupted by user]"}]}, "permissionMode": "default"}),
@@ -502,7 +475,7 @@ fn infer_session_state_returns_idle_for_string_format_interrupt_entry() {
     fs::create_dir_all(&tmp).unwrap();
 
     let jsonl_path = tmp.join("session.jsonl");
-    let lines = vec![
+    let lines = [
         serde_json::json!({"type": "user", "message": {"content": "do something"}, "permissionMode": "default"}),
         serde_json::json!({"type": "assistant", "message": {"content": [{"type": "text", "text": "Working on it..."}], "stop_reason": null}}),
         serde_json::json!({"type": "user", "message": {"content": "[Request interrupted by user]"}, "permissionMode": "default"}),
@@ -540,7 +513,7 @@ fn infer_session_state_returns_idle_for_interrupt_followed_by_non_meaningful_ent
     fs::create_dir_all(&tmp).unwrap();
 
     let jsonl_path = tmp.join("session.jsonl");
-    let lines = vec![
+    let lines = [
         serde_json::json!({"type": "user", "message": {"content": "do something"}, "permissionMode": "default"}),
         serde_json::json!({"type": "assistant", "message": {"content": [{"type": "text", "text": "Working on it..."}], "stop_reason": null}}),
         serde_json::json!({"type": "user", "message": {"content": [{"type": "text", "text": "[Request interrupted by user]"}]}, "permissionMode": "default"}),

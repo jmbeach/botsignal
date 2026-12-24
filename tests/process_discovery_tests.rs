@@ -65,8 +65,7 @@ fn enumerate_session_files_reads_index_and_lists_jsonl() {
 // @spec DISC-005
 #[test]
 fn enumerate_session_files_returns_project_path_from_index() {
-    let tmp =
-        std::env::temp_dir().join(format!("botsignal_test_enum_path_{}", std::process::id()));
+    let tmp = std::env::temp_dir().join(format!("botsignal_test_enum_path_{}", std::process::id()));
     let _ = fs::remove_dir_all(&tmp);
     let project_dir = tmp.join("projects").join("encoded-dir");
     fs::create_dir_all(&project_dir).unwrap();
@@ -171,10 +170,7 @@ fn discover_sessions_populates_permission_mode_from_transcript() {
     use std::time::{Duration, SystemTime};
 
     // Build a temp dir mimicking ~/.claude/projects/<encoded-project>/
-    let tmp = std::env::temp_dir().join(format!(
-        "botsignal_test_perm_mode_{}",
-        std::process::id()
-    ));
+    let tmp = std::env::temp_dir().join(format!("botsignal_test_perm_mode_{}", std::process::id()));
     let _ = fs::remove_dir_all(&tmp);
 
     // The "project" cwd we will use for our fake process

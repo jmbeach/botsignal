@@ -7,7 +7,9 @@ use std::sync::{Arc, Mutex};
 
 /// Spin up the daemon on a random port and return (base_url, shared_state).
 async fn start_server() -> (String, AppState) {
-    let state: AppState = Arc::new(Mutex::new(State::with_platform(botsignal::platform::NoopPlatform)));
+    let state: AppState = Arc::new(Mutex::new(State::with_platform(
+        botsignal::platform::NoopPlatform,
+    )));
     let app = botsignal::build_router(state.clone());
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();

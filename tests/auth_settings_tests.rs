@@ -1,8 +1,8 @@
 use std::io::Write;
 
-use botsignal::settings::{load_settings, ensure_api_key, get_bind_address};
 #[cfg(unix)]
 use botsignal::settings::check_config_permissions;
+use botsignal::settings::{ensure_api_key, get_bind_address, load_settings, regenerate_api_key};
 
 // ---------------------------------------------------------------------------
 // Test Settings struct deserializes api_key and bind fields from TOML
@@ -225,4 +225,215 @@ fn check_config_permissions_accepts_owner_only() {
     assert!(result.is_ok(), "mode 600 should be accepted");
 
     let _ = std::fs::remove_file(&path);
+}
+
+// ---------------------------------------------------------------------------
+// regenerate_api_key() tests
+// ---------------------------------------------------------------------------
+
+// @spec AUTH-006
+#[test]
+fn regenerate_api_key_replaces_existing_key() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("settings.toml");
+    std::fs::write(
+        &path,
+        "api_key = \"old-key-value\"\nterminal = \"Ghostty\"\n",
+    )
+    .expect("failed to write config");
+
+    let new_key = regenerate_api_key(&path);
+    assert_ne!(new_key, "old-key-value");
+    assert_eq!(
+        new_key.len(),
+        64,
+        "generated key should be 64 characters long"
+    );
+
+    let settings = load_settings(&path);
+    assert_eq!(settings.api_key.as_deref(), Some(new_key.as_str()));
+    assert_eq!(
+        settings.terminal, "Ghostty",
+        "unrelated keys must survive rotation"
+    );
+}
+
+// @spec AUTH-006, AUTH-005
+#[test]
+fn regenerate_api_key_creates_file_when_missing() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("settings.toml");
+
+    let key = regenerate_api_key(&path);
+    assert_eq!(key.len(), 64, "generated key should be 64 characters long");
+    assert!(path.exists(), "config file should be created");
+
+    let settings = load_settings(&path);
+    assert_eq!(settings.api_key.as_deref(), Some(key.as_str()));
+}
+
+// ---------------------------------------------------------------------------
+// TOML-safe write tests (AUTH-021): the writer must not corrupt existing
+// content, whether by landing the new key inside a trailing table or by
+// clobbering a similarly-named key.
+// ---------------------------------------------------------------------------
+
+// @spec AUTH-021, AUTH-004
+#[test]
+fn ensure_api_key_does_not_corrupt_trailing_table() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("settings.toml");
+    std::fs::write(
+        &path,
+        "terminal = \"Ghostty\"\n\n[sound_overrides]\nstop = \"Glass\"\n",
+    )
+    .expect("failed to write config");
+
+    let key = ensure_api_key(&path);
+
+    // The settings file must still parse, and every prior value (including
+    // the table that used to trail the file) must survive intact.
+    let settings = load_settings(&path);
+    assert_eq!(settings.api_key.as_deref(), Some(key.as_str()));
+    assert_eq!(settings.terminal, "Ghostty");
+    let overrides = settings
+        .sound_overrides
+        .expect("sound_overrides table must survive the write");
+    assert_eq!(overrides.get("stop").map(String::as_str), Some("Glass"));
+}
+
+// @spec AUTH-021, AUTH-006
+#[test]
+fn regenerate_api_key_does_not_corrupt_trailing_table() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("settings.toml");
+    std::fs::write(
+        &path,
+        "api_key = \"old-key\"\n\n[sound_overrides]\nstop = \"Glass\"\n",
+    )
+    .expect("failed to write config");
+
+    let key = regenerate_api_key(&path);
+
+    let settings = load_settings(&path);
+    assert_eq!(settings.api_key.as_deref(), Some(key.as_str()));
+    let overrides = settings
+        .sound_overrides
+        .expect("sound_overrides table must survive rotation");
+    assert_eq!(overrides.get("stop").map(String::as_str), Some("Glass"));
+}
+
+// @spec AUTH-021
+#[test]
+fn regenerate_api_key_does_not_clobber_similarly_named_key() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("settings.toml");
+    std::fs::write(
+        &path,
+        "api_key = \"old-key\"\napi_key_backup = \"do-not-touch\"\n",
+    )
+    .expect("failed to write config");
+
+    let key = regenerate_api_key(&path);
+
+    let content = std::fs::read_to_string(&path).expect("failed to read config file");
+    assert!(
+        content.contains("api_key_backup = \"do-not-touch\""),
+        "an unrelated key with a similar name must not be rewritten"
+    );
+    let settings = load_settings(&path);
+    assert_eq!(settings.api_key.as_deref(), Some(key.as_str()));
+}
+
+// ---------------------------------------------------------------------------
+// Secrets-file permission tests (AUTH-007, Unix only): the writer must force
+// 0600 at write time rather than relying on the process umask.
+// ---------------------------------------------------------------------------
+
+// @spec AUTH-007
+#[cfg(unix)]
+#[test]
+fn ensure_api_key_creates_file_with_0600_permissions() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("settings.toml");
+
+    ensure_api_key(&path);
+
+    let mode = std::fs::metadata(&path)
+        .expect("failed to stat config file")
+        .permissions()
+        .mode()
+        & 0o777;
+    assert_eq!(
+        mode, 0o600,
+        "config file created by ensure_api_key must be mode 600"
+    );
+}
+
+// @spec AUTH-007
+#[cfg(unix)]
+#[test]
+fn regenerate_api_key_forces_0600_on_a_preexisting_looser_file() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("settings.toml");
+    std::fs::write(&path, "api_key = \"old-key\"\n").expect("failed to write config");
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o644))
+        .expect("failed to set permissions");
+
+    regenerate_api_key(&path);
+
+    let mode = std::fs::metadata(&path)
+        .expect("failed to stat config file")
+        .permissions()
+        .mode()
+        & 0o777;
+    assert_eq!(
+        mode, 0o600,
+        "regenerate_api_key must force 0600 even on a file that previously had looser permissions"
+    );
+}
+
+// ---------------------------------------------------------------------------
+// Parse-failure fallback (AUTH-021): an already-corrupt settings file must
+// not cause the write to fail outright. The fallback necessarily loses the
+// file's other settings (there is nothing valid to preserve), but the write
+// itself must still succeed and leave a valid, loadable file behind.
+// ---------------------------------------------------------------------------
+
+// @spec AUTH-021
+#[test]
+fn regenerate_api_key_recovers_from_unparseable_existing_content() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("settings.toml");
+    std::fs::write(&path, "this is not valid toml [][[]").expect("failed to write config");
+
+    let key = regenerate_api_key(&path);
+
+    let settings = load_settings(&path);
+    assert_eq!(
+        settings.api_key.as_deref(),
+        Some(key.as_str()),
+        "the key must still be persisted and loadable even though the prior content was unparseable"
+    );
+}
+
+// @spec AUTH-021
+#[test]
+fn ensure_api_key_recovers_from_unparseable_existing_content() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("settings.toml");
+    std::fs::write(&path, "{{not valid toml}}").expect("failed to write config");
+
+    let key = ensure_api_key(&path);
+
+    let settings = load_settings(&path);
+    assert_eq!(
+        settings.api_key.as_deref(),
+        Some(key.as_str()),
+        "the key must still be persisted and loadable even though the prior content was unparseable"
+    );
 }

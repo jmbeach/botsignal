@@ -31,10 +31,7 @@ fn enforce_pending_limit(list: &mut VecDeque<InternalPendingNotification>, max: 
 }
 
 /// Remove all pending notifications for a given session_id from the list.
-fn remove_pending_for_session(
-    list: &mut VecDeque<InternalPendingNotification>,
-    session_id: &str,
-) {
+fn remove_pending_for_session(list: &mut VecDeque<InternalPendingNotification>, session_id: &str) {
     list.retain(|n| n.session_id != session_id);
 }
 
@@ -152,10 +149,10 @@ impl Platform for MacPlatform {
         if let Some(icon_path) = crate::icon::ensure_icon_on_disk() {
             alerter.app_icon(icon_path.to_str().unwrap_or_default());
         }
-        if let Some(s) = sound {
-            if s != "none" {
-                alerter.sound(s);
-            }
+        if let Some(s) = sound
+            && s != "none"
+        {
+            alerter.sound(s);
         }
 
         eprintln!(
@@ -167,7 +164,9 @@ impl Platform for MacPlatform {
             Ok(handle) => {
                 eprintln!("[botsignal] Notification sent, handle stored for click detection");
                 let mut list = self.pending.lock().unwrap_or_else(|e| {
-                    eprintln!("[botsignal] Recovered poisoned mutex in MacPlatform::send_notification");
+                    eprintln!(
+                        "[botsignal] Recovered poisoned mutex in MacPlatform::send_notification"
+                    );
                     e.into_inner()
                 });
                 enforce_pending_limit(&mut list, MAX_PENDING);
@@ -315,10 +314,7 @@ impl Platform for MacPlatform {
                 if let Some(pane_id) = pane_id {
                     let t1 = std::time::Instant::now();
                     if let Err(e) = focus_tmux_pane(pane_id, &*runner) {
-                        eprintln!(
-                            "[botsignal] Failed to focus tmux pane '{}': {}",
-                            pane_id, e
-                        );
+                        eprintln!("[botsignal] Failed to focus tmux pane '{}': {}", pane_id, e);
                     }
                     tracing::debug!(
                         elapsed = ?t1.elapsed(),
@@ -345,11 +341,7 @@ impl Platform for MacPlatform {
     }
 
     // @spec PLAT-MAC-023, NOTIF-015, NOTIF-016, NOTIF-017
-    fn should_suppress_notification(
-        &self,
-        tmux_pane: Option<&str>,
-        terminal_app: &str,
-    ) -> bool {
+    fn should_suppress_notification(&self, tmux_pane: Option<&str>, terminal_app: &str) -> bool {
         let active_pid = frontmost_pid();
         let terminal_pid = match find_app_pid(terminal_app) {
             Some(pid) => pid,
@@ -491,10 +483,7 @@ fn has_window_on_current_space(pid: i32) -> bool {
     unsafe extern "C" {
         fn CFArrayGetCount(theArray: CFArrayRef) -> isize;
         fn CFArrayGetValueAtIndex(theArray: CFArrayRef, idx: isize) -> *const c_void;
-        fn CFDictionaryGetValue(
-            theDict: CFDictionaryRef,
-            key: *const c_void,
-        ) -> *const c_void;
+        fn CFDictionaryGetValue(theDict: CFDictionaryRef, key: *const c_void) -> *const c_void;
     }
 
     // kCGWindowListOptionOnScreenOnly = (1 << 0)
@@ -520,11 +509,11 @@ fn has_window_on_current_space(pid: i32) -> bool {
                 continue;
             }
             let num = CFNumber::wrap_under_get_rule(val as *const _);
-            if let Some(owner_pid) = num.to_i32() {
-                if owner_pid == pid {
-                    core_foundation::base::CFRelease(window_list as *mut _);
-                    return true;
-                }
+            if let Some(owner_pid) = num.to_i32()
+                && owner_pid == pid
+            {
+                core_foundation::base::CFRelease(window_list as *mut _);
+                return true;
             }
         }
 
@@ -608,11 +597,8 @@ fn ax_window_count(pid: i32) -> usize {
 
         let attr = CFString::from_static_string(kAXWindowsAttribute);
         let mut windows_ref: core_foundation::base::CFTypeRef = ptr::null();
-        let err = AXUIElementCopyAttributeValue(
-            app_ref,
-            attr.as_concrete_TypeRef(),
-            &mut windows_ref,
-        );
+        let err =
+            AXUIElementCopyAttributeValue(app_ref, attr.as_concrete_TypeRef(), &mut windows_ref);
 
         if err != 0 || windows_ref.is_null() {
             core_foundation::base::CFRelease(app_ref as _);
@@ -734,8 +720,7 @@ fn ax_raise_window(pid: i32) {
 
         // Perform kAXRaiseAction on the window (Z-order)
         let action = CFString::from_static_string(kAXRaiseAction);
-        let raise_err =
-            AXUIElementPerformAction(aw.window_ref as _, action.as_concrete_TypeRef());
+        let raise_err = AXUIElementPerformAction(aw.window_ref as _, action.as_concrete_TypeRef());
         if raise_err != 0 {
             tracing::debug!("AXRaise failed (err={raise_err})");
         } else {
@@ -767,8 +752,8 @@ fn ax_click_titlebar(pid: i32) {
 /// Synthesize a mouse click on the title bar of a window to restore keyboard focus.
 fn click_window_titlebar(window_ref: accessibility_sys::AXUIElementRef) {
     use accessibility_sys::{
-        kAXCloseButtonAttribute, kAXPositionAttribute, kAXSizeAttribute, kAXValueTypeCGPoint,
-        kAXValueTypeCGSize, AXUIElementCopyAttributeValue, AXValueGetValue,
+        AXUIElementCopyAttributeValue, AXValueGetValue, kAXCloseButtonAttribute,
+        kAXPositionAttribute, kAXSizeAttribute, kAXValueTypeCGPoint, kAXValueTypeCGSize,
     };
     use core_foundation::base::TCFType;
     use core_foundation::string::CFString;
@@ -810,9 +795,7 @@ fn click_window_titlebar(window_ref: accessibility_sys::AXUIElementRef) {
     const FALLBACK_TITLE_BAR_CENTER_Y: f64 = 14.0;
 
     /// Query the close button's position and size to find the title bar's vertical center.
-    unsafe fn title_bar_center_y(
-        window_ref: accessibility_sys::AXUIElementRef,
-    ) -> Option<f64> {
+    unsafe fn title_bar_center_y(window_ref: accessibility_sys::AXUIElementRef) -> Option<f64> {
         unsafe {
             let close_attr = CFString::from_static_string(kAXCloseButtonAttribute);
             let mut close_ref: core_foundation::base::CFTypeRef = ptr::null();
@@ -909,11 +892,7 @@ fn click_window_titlebar(window_ref: accessibility_sys::AXUIElementRef) {
             core_foundation::base::CFRelease(event);
             pos
         };
-        tracing::debug!(
-            "Saved mouse position: ({}, {})",
-            saved_pos.x,
-            saved_pos.y
-        );
+        tracing::debug!("Saved mouse position: ({}, {})", saved_pos.x, saved_pos.y);
 
         // Get window size (needed for horizontal center)
         let size_attr = CFString::from_static_string(kAXSizeAttribute);
@@ -946,11 +925,8 @@ fn click_window_titlebar(window_ref: accessibility_sys::AXUIElementRef) {
         // Get window position
         let pos_attr = CFString::from_static_string(kAXPositionAttribute);
         let mut pos_ref: core_foundation::base::CFTypeRef = ptr::null();
-        let pos_err = AXUIElementCopyAttributeValue(
-            window_ref,
-            pos_attr.as_concrete_TypeRef(),
-            &mut pos_ref,
-        );
+        let pos_err =
+            AXUIElementCopyAttributeValue(window_ref, pos_attr.as_concrete_TypeRef(), &mut pos_ref);
         if pos_err != 0 || pos_ref.is_null() {
             tracing::debug!("Failed to get window position (err={pos_err})");
             return;
@@ -969,8 +945,8 @@ fn click_window_titlebar(window_ref: accessibility_sys::AXUIElementRef) {
         core_foundation::base::CFRelease(pos_ref);
 
         // Determine the title bar click Y: use close button if available, else fallback
-        let click_y = title_bar_center_y(window_ref)
-            .unwrap_or(position.y + FALLBACK_TITLE_BAR_CENTER_Y);
+        let click_y =
+            title_bar_center_y(window_ref).unwrap_or(position.y + FALLBACK_TITLE_BAR_CENTER_Y);
 
         let click_point = CGPoint {
             x: position.x + size.width / 2.0,
@@ -1025,8 +1001,8 @@ mod tests {
     use super::{
         MAX_POLL_ERRORS, PollOutcome, evaluate_poll, should_suppress_notification_internal,
     };
-    use alerter_rs::{AlerterError, AlerterResponse};
     use crate::tmux::CommandRunner;
+    use alerter_rs::{AlerterError, AlerterResponse};
     use std::sync::Mutex;
 
     struct ScriptedCommandRunner {
@@ -1062,16 +1038,14 @@ mod tests {
                     stdout: stdout.into_bytes(),
                     stderr: Vec::new(),
                 }),
-                Err(msg) => Err(std::io::Error::new(std::io::ErrorKind::Other, msg)),
+                Err(msg) => Err(std::io::Error::other(msg)),
             }
         }
     }
 
     #[test]
     fn suppress_not_when_terminal_on_different_space_tmux() {
-        let runner = ScriptedCommandRunner::new(vec![
-            Ok("1 1 1\n".to_string()),
-        ]);
+        let runner = ScriptedCommandRunner::new(vec![Ok("1 1 1\n".to_string())]);
 
         let terminal_pid = 44446;
         let result = should_suppress_notification_internal(
@@ -1084,7 +1058,10 @@ mod tests {
             1,
         );
 
-        assert!(!result, "should NOT suppress when terminal is on a different Space");
+        assert!(
+            !result,
+            "should NOT suppress when terminal is on a different Space"
+        );
     }
 
     #[test]
@@ -1102,14 +1079,15 @@ mod tests {
             1,
         );
 
-        assert!(!result, "should NOT suppress non-tmux session on different Space");
+        assert!(
+            !result,
+            "should NOT suppress non-tmux session on different Space"
+        );
     }
 
     #[test]
     fn suppress_when_terminal_on_same_space_tmux() {
-        let runner = ScriptedCommandRunner::new(vec![
-            Ok("1 1 1\n".to_string()),
-        ]);
+        let runner = ScriptedCommandRunner::new(vec![Ok("1 1 1\n".to_string())]);
 
         let terminal_pid = 44446;
         let result = should_suppress_notification_internal(
@@ -1122,7 +1100,10 @@ mod tests {
             1,
         );
 
-        assert!(result, "should suppress when frontmost, on same Space, pane focused");
+        assert!(
+            result,
+            "should suppress when frontmost, on same Space, pane focused"
+        );
     }
 
     #[test]
@@ -1140,7 +1121,10 @@ mod tests {
             1,
         );
 
-        assert!(result, "should suppress non-tmux on same Space with single window");
+        assert!(
+            result,
+            "should suppress non-tmux on same Space with single window"
+        );
     }
 
     #[test]
@@ -1158,11 +1142,16 @@ mod tests {
             1,
         );
 
-        assert!(!result, "should NOT suppress when terminal is not frontmost");
+        assert!(
+            !result,
+            "should NOT suppress when terminal is not frontmost"
+        );
     }
 
     fn poll_error() -> Result<Option<AlerterResponse>, AlerterError> {
-        Err(AlerterError::Runtime("failed to check child status".to_string()))
+        Err(AlerterError::Runtime(
+            "failed to check child status".to_string(),
+        ))
     }
 
     fn poll_response(activation_type: &str) -> Result<Option<AlerterResponse>, AlerterError> {

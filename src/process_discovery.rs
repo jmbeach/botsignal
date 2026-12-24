@@ -3,8 +3,8 @@ use std::collections::{HashMap, HashSet};
 use std::fs::{self, File};
 use std::io::BufRead;
 use std::path::Path;
-use std::time::SystemTime;
 use std::process::Command;
+use std::time::SystemTime;
 use sysinfo::{ProcessRefreshKind, RefreshKind, System, UpdateKind};
 
 /// Resolve the current git branch for a given working directory.
@@ -137,10 +137,12 @@ pub fn detect_terminal_app() -> Option<String> {
 /// run a versioned binary (e.g. `.../versions/2.1.92`), so exe filename != "claude"
 /// but the kernel process name is still "claude".
 fn is_claude_process(p: &sysinfo::Process) -> bool {
-    if let Some(file_name) = p.exe().and_then(|ep| ep.file_name().map(|f| f.to_os_string())) {
-        if file_name.to_string_lossy() == "claude" {
-            return true;
-        }
+    if let Some(file_name) = p
+        .exe()
+        .and_then(|ep| ep.file_name().map(|f| f.to_os_string()))
+        && file_name.to_string_lossy() == "claude"
+    {
+        return true;
     }
     p.name().to_string_lossy() == "claude"
 }
@@ -374,8 +376,7 @@ pub fn discover_sessions_with_processes(
                 detect_terminal_from_env()
             };
 
-            let permission_mode =
-                transcript_path.as_deref().and_then(parse_permission_mode);
+            let permission_mode = transcript_path.as_deref().and_then(parse_permission_mode);
 
             let current_state = transcript_path
                 .as_deref()
@@ -396,9 +397,8 @@ pub fn discover_sessions_with_processes(
                 .map(|ctx| (Some(ctx.session_name), Some(ctx.window_name)))
                 .unwrap_or((None, None));
 
-            let last_state_change_message_uuid = transcript_path
-                .as_deref()
-                .and_then(read_last_message_uuid);
+            let last_state_change_message_uuid =
+                transcript_path.as_deref().and_then(read_last_message_uuid);
 
             Some(Session {
                 session_id,
@@ -688,7 +688,11 @@ pub fn infer_session_state(path: &str) -> String {
         match entry_type {
             "user" => {
                 // Skip meta entries (system-generated wrappers)
-                if value.get("isMeta").and_then(|v| v.as_bool()).unwrap_or(false) {
+                if value
+                    .get("isMeta")
+                    .and_then(|v| v.as_bool())
+                    .unwrap_or(false)
+                {
                     continue;
                 }
                 // Skip local command entries (/exit, stdout, caveats)
@@ -705,9 +709,7 @@ pub fn infer_session_state(path: &str) -> String {
                     continue;
                 }
                 // Check if the user message is an interrupt marker
-                let content = value
-                    .get("message")
-                    .and_then(|m| m.get("content"));
+                let content = value.get("message").and_then(|m| m.get("content"));
                 if let Some(c) = content {
                     if let Some(s) = c.as_str() {
                         if s == "[Request interrupted by user]" {
@@ -715,12 +717,11 @@ pub fn infer_session_state(path: &str) -> String {
                         }
                     } else if let Some(arr) = c.as_array() {
                         for item in arr {
-                            if item.get("type").and_then(|t| t.as_str()) == Some("text") {
-                                if let Some(text) = item.get("text").and_then(|t| t.as_str()) {
-                                    if text == "[Request interrupted by user]" {
-                                        return "idle".to_string();
-                                    }
-                                }
+                            if item.get("type").and_then(|t| t.as_str()) == Some("text")
+                                && let Some(text) = item.get("text").and_then(|t| t.as_str())
+                                && text == "[Request interrupted by user]"
+                            {
+                                return "idle".to_string();
                             }
                         }
                     }

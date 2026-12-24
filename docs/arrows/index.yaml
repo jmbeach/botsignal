@@ -20,7 +20,7 @@ arrows:
       - websocket
     blockedBy: []
     detail: daemon.md
-    next: "Implement DAEMON-012 — build the router with the address actually bound instead of the hardcoded 127.0.0.1 — which unblocks the websocket loopback gate (WS-011/WS-028). Then DAEMON-014 (SIGTERM) and DAEMON-015 (serve error exits rather than panics)."
+    next: "Implement DAEMON-012 — build the router with the address actually bound instead of the hardcoded 127.0.0.1 — which unblocks the websocket loopback gate (WS-011/WS-028)."
     drift: "main.rs binds the resolved address but constructs the router via build_authenticated_router, which hardcodes 127.0.0.1 as the advertised bind address. A non-loopback bind is served as if it were loopback."
 
   cli:

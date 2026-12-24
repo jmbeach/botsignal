@@ -21,7 +21,12 @@ struct TrackingPlatform {
 impl TrackingPlatform {
     fn new() -> (Self, Arc<Mutex<Vec<String>>>) {
         let calls = Arc::new(Mutex::new(Vec::new()));
-        (TrackingPlatform { calls: calls.clone() }, calls)
+        (
+            TrackingPlatform {
+                calls: calls.clone(),
+            },
+            calls,
+        )
     }
 }
 
@@ -53,16 +58,13 @@ impl Platform for TrackingPlatform {
     }
 }
 
-async fn start_server_with_tracking(
-    sessions: Vec<&str>,
-) -> (String, Arc<Mutex<Vec<String>>>) {
+async fn start_server_with_tracking(sessions: Vec<&str>) -> (String, Arc<Mutex<Vec<String>>>) {
     let (platform, calls) = TrackingPlatform::new();
     let mut state_inner = State::with_platform(platform);
     for sid in sessions {
-        state_inner.sessions.insert(
-            sid.into(),
-            common::session(sid),
-        );
+        state_inner
+            .sessions
+            .insert(sid.into(), common::session(sid));
     }
     let state: AppState = Arc::new(Mutex::new(state_inner));
     let app = botsignal::build_router(state);
@@ -98,7 +100,8 @@ async fn first_notification_for_session_calls_send_notification() {
 
     let logged = calls.lock().unwrap();
     assert_eq!(
-        logged.len(), 1,
+        logged.len(),
+        1,
         "Expected 1 send_notification call for session 'abc'"
     );
     assert_eq!(logged[0], "abc");
@@ -144,10 +147,17 @@ async fn notification_for_different_session_is_independent() {
     // Both sessions should have send_notification called
     let logged = calls.lock().unwrap();
     assert_eq!(
-        logged.len(), 2,
+        logged.len(),
+        2,
         "Expected 2 send_notification calls (one per session), got {}",
         logged.len()
     );
-    assert!(logged.contains(&"abc".to_string()), "should have sent for 'abc'");
-    assert!(logged.contains(&"xyz".to_string()), "should have sent for 'xyz'");
+    assert!(
+        logged.contains(&"abc".to_string()),
+        "should have sent for 'abc'"
+    );
+    assert!(
+        logged.contains(&"xyz".to_string()),
+        "should have sent for 'xyz'"
+    );
 }

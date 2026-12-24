@@ -20,7 +20,12 @@ struct SuppressingMockPlatform {
 impl SuppressingMockPlatform {
     fn new() -> (Self, Arc<Mutex<usize>>) {
         let count = Arc::new(Mutex::new(0));
-        (SuppressingMockPlatform { send_count: count.clone() }, count)
+        (
+            SuppressingMockPlatform {
+                send_count: count.clone(),
+            },
+            count,
+        )
     }
 }
 
@@ -102,7 +107,11 @@ async fn notify_suppresses_send_but_still_updates_state_when_pane_is_focused() {
         .await
         .unwrap();
 
-    assert_eq!(resp.status(), 200, "POST /notify should return 200 even when suppressed");
+    assert_eq!(
+        resp.status(),
+        200,
+        "POST /notify should return 200 even when suppressed"
+    );
 
     // platform.send_notification() should NOT have been called — it was suppressed.
     let count = *send_count.lock().unwrap();
@@ -112,11 +121,7 @@ async fn notify_suppresses_send_but_still_updates_state_when_pane_is_focused() {
     );
 
     // Verify state was still updated to "idle" for notification_type "stop".
-    let status_resp = client
-        .get(format!("{base}/status"))
-        .send()
-        .await
-        .unwrap();
+    let status_resp = client.get(format!("{base}/status")).send().await.unwrap();
     assert_eq!(status_resp.status(), 200);
 
     let body: serde_json::Value = status_resp.json().await.unwrap();

@@ -15,14 +15,8 @@
 // implementation. The test file is written in anticipation of the refactor.
 
 use botsignal::tmux::{
-    CommandRunner,
-    NoopCommandRunner,
-    RealCommandRunner,
-    TmuxContext,
-    focus_tmux_pane,
-    is_pane_focused,
-    resolve_tmux_context,
-    validate_pane_id,
+    CommandRunner, NoopCommandRunner, RealCommandRunner, TmuxContext, focus_tmux_pane,
+    is_pane_focused, resolve_tmux_context, validate_pane_id,
 };
 
 // ---------------------------------------------------------------------------
@@ -106,7 +100,10 @@ impl CommandRunner for EchoCommandRunner {
 fn command_runner_trait_is_implementable_by_custom_type() {
     let runner = EchoCommandRunner::new();
     let result = runner.run("echo", &["hello"]);
-    assert!(result.is_ok(), "Custom CommandRunner::run should return Ok(())");
+    assert!(
+        result.is_ok(),
+        "Custom CommandRunner::run should return Ok(())"
+    );
     let recorded = runner.recorded.lock().unwrap();
     assert_eq!(recorded[0], "echo hello");
 }

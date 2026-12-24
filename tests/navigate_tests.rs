@@ -70,7 +70,9 @@ async fn navigate_returns_200_for_valid_session_with_tmux_pane() {
 // @spec REG-030
 #[tokio::test]
 async fn navigate_returns_404_for_unknown_session() {
-    let state: AppState = Arc::new(Mutex::new(State::with_platform(botsignal::platform::NoopPlatform)));
+    let state: AppState = Arc::new(Mutex::new(State::with_platform(
+        botsignal::platform::NoopPlatform,
+    )));
     let base = start_server_with_state(state).await;
 
     let client = reqwest::Client::new();
@@ -128,7 +130,9 @@ async fn navigate_returns_422_for_session_without_tmux_pane() {
 // @spec AUTH-012, AUTH-014
 #[tokio::test]
 async fn navigate_returns_401_without_auth_token() {
-    let state: AppState = Arc::new(Mutex::new(State::with_platform(botsignal::platform::NoopPlatform)));
+    let state: AppState = Arc::new(Mutex::new(State::with_platform(
+        botsignal::platform::NoopPlatform,
+    )));
     let base =
         start_authenticated_server_with_state(state, "test-api-key-secret".to_string()).await;
 

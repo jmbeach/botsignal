@@ -41,7 +41,7 @@ fn state_poller_shifts_anchors_when_state_changes() {
 
     // Session: stored state = "active" (different from inferred "idle"),
     // last = Some("uuid-A"), prev = None.
-    let mut session = Session {
+    let session = Session {
         transcript_path: Some(path.to_str().unwrap().to_string()),
         cwd: Some("/tmp/test".to_string()),
         current_state: Some("active".into()),

@@ -3,7 +3,7 @@ use std::io::Write;
 use std::sync::Mutex;
 use std::time::SystemTime;
 
-use botsignal::process_discovery::{discover_sessions_with_processes, ProcessInfo};
+use botsignal::process_discovery::{ProcessInfo, discover_sessions_with_processes};
 use botsignal::settings::get_terminal_app;
 
 // Global mutex to serialize tests that manipulate environment variables.
