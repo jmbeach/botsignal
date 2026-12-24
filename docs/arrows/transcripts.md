@@ -9,7 +9,7 @@ The JSONL reading utilities every other segment builds on — tail read, newest-
 ## References
 
 ### HLD
-- `docs/high-level-design.md` — the `transcripts` (TRANS) row of the segment table; the transcript-inference safety-net mechanism these utilities implement.
+- `docs/high-level-design.md` — the `transcripts` (TRANS) row of the segment table; mechanism 3 (transcript reading).
 
 ### LLD
 - `docs/intent/transcripts/transcripts-design.md`
@@ -19,6 +19,7 @@ The JSONL reading utilities every other segment builds on — tail read, newest-
 
 ### Tests
 - `tests/transcript_tail_tests.rs` — `read_last_lines`
+- `tests/status_last_lines_tests.rs`, `tests/ws_last_lines_tests.rs` — the tail as `/status` and `/ws` serve it
 - `tests/infer_session_state_tests.rs` — covers the bounded-tail read indirectly, via the session-state segment
 - `read_last_message_uuid` has no direct test file; it is exercised only through the anchor tests in `tests/anchor_*.rs`
 
@@ -47,7 +48,7 @@ The JSONL reading utilities every other segment builds on — tail read, newest-
 
 ## Key Findings
 
-1. **`read_last_message_uuid` scans the entire transcript on every real state transition and every discovered session** — the one full-file read on a hot path, sitting immediately beside inference's 128 KB tail. Unlike `parse_permission_mode`, whose full scan is defensible on semantics, it has no reason to be one (`TRANS-013`).
+1. **`read_last_message_uuid` scans the entire transcript on every real state transition and every discovered session** — the one full-file read on a hot path, sitting immediately beside inference's 128 KB tail. It has no semantic reason to be one (`TRANS-013`).
 2. **`read_last_message_uuid` has no direct test anywhere** — no coverage of a malformed tail, an empty file, a file with no trailing newline, or a file with no uuid-bearing entries. Its behaviour is exercised only indirectly through the anchor tests, which is the weakest coverage in the segment attached to the only unbounded reader.
 3. **The doc comment on `infer_session_state` states a 16 KB tail; the code reads 128 KB** — and `TRANS-012` documents 128 KB, so the comment is the outlier.
 4. **A truncated final line is skipped with no signal** — correct for a transcript being appended to right now, but indistinguishable from a genuinely corrupt file. A transcript whose every line is garbage reads as "empty" to two readers and as `active` to the third (`SESS-017` in the session-state segment).
@@ -70,5 +71,5 @@ The JSONL reading utilities every other segment builds on — tail read, newest-
 5. Pin the skip-and-cap interaction in `read_last_lines` with a test that interleaves malformed lines near the end.
 
 ### Nice to Have
-6. Move the four transcript readers out of `process_discovery.rs` into a module named for what they do.
+6. Move the three transcript readers out of `process_discovery.rs` into a module named for what they do.
 7. Distinguish "unreadable" from "empty" in `read_last_message_uuid`, as `read_last_lines` already does.

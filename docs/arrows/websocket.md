@@ -18,7 +18,7 @@ The in-process event bus and the `GET /ws` endpoint that streams state changes t
 - `docs/intent/websocket/websocket-specs.md` (28 specs)
 
 ### Tests
-- `tests/state_poller_tests.rs` — poller-driven `SessionUpdated` emission
+- `tests/state_poller_tests.rs`, `tests/pane_state_source_tests.rs` — poller-driven `SessionUpdated` emission
 - `tests/ws_broadcast_tests.rs` — `StateEvent` enum shape and channel round-trip
 - `tests/ws_last_lines_tests.rs` — `last_lines` population per frame
 - `tests/ws_auth_tests.rs` — token gate
@@ -28,6 +28,7 @@ The in-process event bus and the `GET /ws` endpoint that streams state changes t
 ### Code
 - `src/routes.rs` (`ws_handler`)
 - `src/models.rs` (`StateEvent`, `State::broadcast`)
+- `src/reaper.rs`, `src/state_poller.rs` — `SessionRemoved` on a reap (`WS-005`) and `SessionUpdated` on a poll (`WS-009`)
 - `src/lib.rs` (`build_authenticated_router_with_bind_addr`, router wiring)
 
 ## Architecture
@@ -60,7 +61,7 @@ The in-process event bus and the `GET /ws` endpoint that streams state changes t
 3. **Lag recovery has no test** — `WS-023` is open. The `Lagged(n)` branch, which sends a fresh snapshot instead of replaying missed events or disconnecting, is entirely unexercised; nothing pins that a client more than 100 events behind actually receives a resynchronizing snapshot rather than silently stalling or dropping.
 4. **IPv6 loopback is untested** — `tests/ws_loopback_tests.rs` covers `0.0.0.0` → `403` and `127.0.0.1` → snapshot only. `::1` and a LAN IP are inferred from `IpAddr::is_loopback`'s documented behavior rather than pinned by a test, even though `WS-010` explicitly claims IPv6 loopback support.
 5. **The `401` tests bypass the real upgrade handshake** — token-gate tests issue plain `GET`s rather than genuine WebSocket upgrade requests, so the interaction between the token gate and axum's upgrade rejection (`WS-012` vs. the fall-through in `WS-013`) is not covered end to end.
-6. **Token comparison is a plain `!=` on strings**, not constant-time — the same gap the auth segment records as `AUTH-018`.
+6. **Token comparison is a plain `!=` on strings**, not constant-time, although the Bearer middleware compares the same key in constant time (`AUTH-018`).
 7. **No two-client or duplicate-event test exists** — each streaming test reads exactly one frame from one connection, so a duplicated or spurious event on the bus, or divergent behavior between two simultaneous subscribers, would pass unnoticed.
 8. **The wire contract is hand-duplicated** — the snapshot's `json!` construction and the lag-recovery snapshot's `json!` construction are two separate call sites in `ws_handler` that must be kept identical by hand; nothing enforces that they stay in sync.
 9. **The anchor fields' always-present guarantee is untested on this segment's frames** — existing tests pin it for `GET /status` only; the `/ws` `snapshot` and `session_added` payloads serialize the same `Session` struct but are not checked for the same invariant.

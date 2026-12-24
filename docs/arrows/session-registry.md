@@ -4,7 +4,7 @@ The `Session` record and its wire format, plus the add / remove / status / pin /
 
 ## Status
 
-**MAPPED** - 2026-12-23. The LLD and 35 EARS specs were drafted from a line-by-line reading of `models.rs` and the registry handlers. No open gaps, but one deferred spec (REG-028) records a behaviour the LLD treats as a defect. Spec-to-test verification has not been run.
+**MAPPED** - 2026-12-23. The LLD and 36 EARS specs were drafted from a line-by-line reading of `models.rs` and the registry handlers. No open gaps, but one deferred spec (REG-028) records a behaviour the LLD treats as a defect. Spec-to-test verification has not been run.
 
 ## References
 
@@ -25,11 +25,15 @@ The `Session` record and its wire format, plus the add / remove / status / pin /
 - `tests/navigate_tests.rs`, `tests/platform_navigate_route_tests.rs` — `POST /navigate`
 - `tests/status_context_tests.rs`, `tests/status_last_lines_tests.rs` — the `GET /status` payload
 - `tests/session_pid_tests.rs` — the `pid` field and the strike clearing on registration and removal
+- `tests/pane_state_source_tests.rs` — permission mode and state from the pane at registration, and `last_updated` on poller writes
+- `tests/cli_tests.rs`, `tests/daemon_tests.rs`, `tests/session_state_tests.rs` — registration, removal, `/status`, and the record from other segments' tests (`REG-002`, `REG-005`, `REG-013`, `REG-017`)
 - `tests/common/mod.rs` — the shared `Session` and `SessionAddRequest` builders this segment owns
 
 ### Code
 - `src/models.rs` (`Session`, `State`, request/response types)
 - `src/routes.rs` (`session_add`, `session_remove`, `status`, `pin`, `navigate`)
+- `src/state_poller.rs`, `src/process_discovery.rs` — `last_updated` on poller and discovery writes (`REG-025`, `REG-026`)
+- `src/reaper.rs` (`run_sweep`) — removal without a request (`REG-015`)
 
 ## Architecture
 
@@ -37,7 +41,7 @@ The `Session` record and its wire format, plus the add / remove / status / pin /
 
 **Key Components:**
 1. `Session` — sixteen fields with a deliberate serde split: `session_id` always present, ten always emitted (null when absent), four omitted entirely when absent, `pinned` always emitted with a `false` default.
-2. `POST /session-add` — builds a fresh record, enriching `permission_mode` from the transcript, `branch` from git, and tmux names from the pane.
+2. `POST /session-add` — builds a fresh record, filling an absent `permission_mode` from the pane reading, `branch` from git, and tmux names from the pane.
 3. `POST /session-remove` / the reaper sweep — the two paths out of the registry, both broadcasting `SessionRemoved`.
 4. `GET /status` — serializes every session with `last_lines` populated onto a clone.
 5. `POST /pin` — the one mutation that leaves `last_updated` alone.

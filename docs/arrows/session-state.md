@@ -23,6 +23,7 @@ The `current_state` values, the hook and poller transitions that write them, cho
 - `tests/state_poller_tests.rs` — the poll loop and its mtime skip
 - `tests/pane_state_source_tests.rs` — the pane-or-transcript choice, the hook grace window, pane ownership, permission mode from the pane, registration and discovery readings, source logging, and the poller's timing
 - `tests/anchor_notify_tests.rs`, `tests/anchor_state_update_tests.rs`, `tests/anchor_state_poller_tests.rs`, `tests/anchor_discovery_tests.rs` — the anchor shift on each of the four producers
+- `tests/suppress_notify_integration_tests.rs` — a suppressed notification still moves the state (`SESS-005`)
 - `tests/status_anchor_tests.rs` — both anchor fields always present in `GET /status`
 
 ### Code
@@ -30,10 +31,11 @@ The `current_state` values, the hook and poller transitions that write them, cho
 - `src/state_poller.rs` (`poll_state_shared`, `register_discovered`)
 - `src/models.rs` (`SessionTracking`, `State::pane_reader`)
 - `src/process_discovery.rs` (`infer_session_state`)
+- `src/reaper.rs` (`run_sweep`) — releasing a reaped session's pane (`SESS-030`)
 
 ## Architecture
 
-**Purpose:** Keep every session's state correct whether or not its hooks are wired, by treating hook events as the fast path and transcript inference as the converging safety net.
+**Purpose:** Keep every session's state correct whether or not its hooks are wired, by treating hook events as the fast path and polling as the converging check: the pane where one is readable, the transcript otherwise.
 
 **Key Components:**
 1. The state set — `active`, `idle`, `waiting_for_user`, `waiting_for_permission`, plus a nullable field for sessions inserted without inference.
@@ -67,17 +69,17 @@ The `current_state` values, the hook and poller transitions that write them, cho
 5. **`read_last_message_uuid` scans the entire transcript on every real transition** — the one full-file read on a hot path, against inference's 128 KB tail next to it. Tracked in the transcripts segment as `TRANS-013`.
 6. **Poller failures are silent** — `stat()`/mtime errors and sessions vanishing between phases are swallowed with no logging, so a permanently unreadable transcript is invisible.
 7. **A dropped apply also drops its mtime**, so `last_updated` stays behind and the next tick redoes the inference.
-8. **`last_updated` means "last hook or poll touched me", not "last state change"** — idempotent same-state calls refresh it and still broadcast a `StateChanged` (`SESS-010`), and the poller writes the transcript mtime rather than wall-clock now (`REG-025`).
+8. **`last_updated` means "last hook or poll touched me", not "last state change"** — idempotent same-state calls refresh it and still broadcast a `StateChanged` (`SESS-010`), and the poller writes the transcript mtime for a change it took from the transcript but the current time for one it took from the pane (`REG-025`).
 9. **Two producers, two event types** — hook transitions broadcast `StateChanged`, poller transitions broadcast `SessionUpdated` with the full session. A client must handle both shapes.
 10. **The doc comment on `infer_session_state` claims a 16 KB tail; the code reads 128 KB** — and `TRANS-012` documents the 128 KB figure.
 
 ## Work Required
 
 ### Should Fix
-2. Factor the duplicated compare-and-retry anchor block in `notify` and `state_update` into one helper, and decide whether the ABA blindness matters.
-3. Log poller failures — mtime errors and vanished sessions are currently indistinguishable from a healthy quiet tick.
-4. Carry the computed mtime through a dropped apply so the next tick does not redo the inference.
-5. Correct the `infer_session_state` doc comment to 128 KB.
+1. Factor the duplicated compare-and-retry anchor block in `notify` and `state_update` into one helper, and decide whether the ABA blindness matters.
+2. Log poller failures — mtime errors and vanished sessions are currently indistinguishable from a healthy quiet tick.
+3. Carry the computed mtime through a dropped apply so the next tick does not redo the inference.
+4. Correct the `infer_session_state` doc comment to 128 KB.
 
 ### Nice to Have
-8. Consider renaming the anchor pair, or documenting the naming prominently at every consumer, since reading the wrong field fails silently.
+5. Consider renaming the anchor pair, or documenting the naming prominently at every consumer, since reading the wrong field fails silently.

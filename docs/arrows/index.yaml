@@ -43,10 +43,11 @@ arrows:
     status: MAPPED
     sampled: 2026-08-02
     audited: null
-    blocks: []
+    blocks:
+      - cli
     blockedBy: []
     detail: auth.md
-    next: "Implement AUTH-007 (create/rewrite settings.toml as 0600 rather than inheriting the umask) so the writer cannot produce a file the startup gate rejects, and AUTH-018 (constant-time token comparison)."
+    next: "No open gap specs. Make a failed settings write exit 1 instead of panicking, then cover the implemented specs no test cites (AUTH-008, AUTH-009, AUTH-017, AUTH-019, AUTH-020)."
     drift: null
 
   settings:
@@ -80,6 +81,7 @@ arrows:
     sampled: 2026-12-23
     audited: null
     blocks:
+      - cli
       - reaper
       - session-registry
     blockedBy:
@@ -153,7 +155,8 @@ arrows:
     status: MAPPED
     sampled: 2026-08-02
     audited: null
-    blocks: []
+    blocks:
+      - cli
     blockedBy:
       - platform
     detail: notifications.md

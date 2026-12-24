@@ -9,7 +9,7 @@ Process and session-file enumeration, matching a Claude process to its transcrip
 ## References
 
 ### HLD
-- `docs/high-level-design.md` — the `discovery` (DISC) row of the segment table; mechanism 3 (process/pane discovery) and the "rebuild, don't persist" tenet.
+- `docs/high-level-design.md` — the `discovery` (DISC) row of the segment table; mechanism 4 (process/pane discovery) and the "rebuild, don't persist" tenet.
 
 ### LLD
 - `docs/intent/discovery/discovery-design.md`
@@ -24,11 +24,15 @@ Process and session-file enumeration, matching a Claude process to its transcrip
 - `tests/terminal_env_detection_tests.rs`, `tests/terminal_term_program_tests.rs` — `DISC-021` / `DISC-022`
 - `tests/scan_tmux_panes_removal_tests.rs` — source-level check that `scan_tmux_panes` is gone (`DISC-011`)
 - `tests/claude_ancestor_tests.rs` — `find_claude_ancestor` over real process trees, and enumeration keeping the outer process of a nested pair
+- `tests/pane_state_source_tests.rs` — state and permission mode of a discovered session from one pane reading (`DISC-017`)
+- `tests/session_add_context_tests.rs` — branch resolution through registration (`DISC-019` / `DISC-020`)
+- `tests/terminal_precedence_tests.rs` — detected terminal against settings (`DISC-016`)
 - `tests/discovery_pid_tests.rs` — when a discovered session carries a pid (`DISC-028` / `DISC-029`)
 
 ### Code
 - `src/process_discovery.rs`
 - `src/tmux.rs` (`build_pane_pid_map`, `resolve_tmux_context`)
+- `src/state_poller.rs` (`register_discovered`)
 
 ## Architecture
 

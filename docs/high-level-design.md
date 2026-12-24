@@ -87,7 +87,7 @@ The design tree (`docs/intent/`) is flat: fourteen leaf segments under this HLD,
 
 | Segment (prefix) | Owns | Primary source |
 |---|---|---|
-| `daemon` (DAEMON) | `botsignal start` startup sequence, bind/port, shutdown | `main.rs` |
+| `daemon` (DAEMON) | `botsignal start` startup sequence, bind/port, shutdown | `main.rs`, `daemon.rs` |
 | `cli` (CLI) | subcommand surface, stdin hook parsing, payload normalization, client config | `main.rs`, `lib.rs` |
 | `auth` (AUTH) | API key lifecycle, Bearer middleware, 0600 gate | `settings.rs`, `lib.rs` |
 | `settings` (CFG) | settings.toml schema, config-path resolution, precedence resolvers | `settings.rs` |

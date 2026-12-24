@@ -96,7 +96,7 @@ The consequence is that the same setting resolves differently depending on which
 ## Open Questions & Future Decisions
 
 1. **Should there be a `[settings]` cache with mtime invalidation?** Per-notification disk reads are cheap in absolute terms and the reload-without-restart property is genuinely useful, so the current choice is defensible — but the cost scales with notification volume and nothing measures it.
-2. **Should the config file be writable through a typed path?** `Settings` derives only `Deserialize`; adding `Serialize` would let writers round-trip the struct instead of doing line surgery, at the cost of discarding user comments and key ordering on every write.
+2. **Should the config file be writable through a typed path?** `Settings` derives only `Deserialize`; adding `Serialize` would let writers round-trip the struct instead of editing the parsed TOML document, at the cost of discarding user comments and key ordering on every write.
 3. **Should an explicitly-set `terminal` beat auto-detection?** Today it cannot, and the serde default makes the two indistinguishable anyway (see below). A tri-state (`Option<String>`) would allow "user said so, stop guessing" without changing the default behavior.
 
 ## Technical Debt & Inconsistencies

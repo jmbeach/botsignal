@@ -9,7 +9,7 @@ The background liveness sweep that removes sessions whose processes are gone, be
 ## References
 
 ### HLD
-- `docs/high-level-design.md` — the `reaper` (REAP) row of the segment table; mechanism 3 (process/pane discovery as recovery) and the rebuild-don't-persist tenet.
+- `docs/high-level-design.md` — the `reaper` (REAP) row of the segment table; mechanism 4 (process/pane discovery as recovery) and the rebuild-don't-persist tenet.
 
 ### LLD
 - `docs/intent/reaper/reaper-design.md`
@@ -26,6 +26,7 @@ The background liveness sweep that removes sessions whose processes are gone, be
 - `src/reaper.rs`
 - `src/main.rs` (spawn point)
 - `src/models.rs` (`stale_candidates`)
+- `src/process_discovery.rs` (`enumerate_claude_processes`, whose logging is `REAP-015`)
 
 ## Architecture
 

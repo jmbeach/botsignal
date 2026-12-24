@@ -81,7 +81,6 @@ Because the fallback is `ensure_api_key` and not a read-only lookup, any hook su
 - `check_config_permissions` is called only in the daemon's `start` branch, and only after `ensure_api_key` has already written the key. Hook subcommands read and create the key with no permission check at all.
 - Both `ensure_api_key` and `regenerate_api_key` `.expect()` on write failure, panicking a hook subcommand where every other failure path is a clean `exit(1)`.
 - `ensure_api_key` reads the file twice (once via `load_settings`, once to parse the TOML document for the write), leaving a TOCTOU window between the two.
-- `auth_settings_tests.rs` uses fixed temp filenames with no PID component and skips cleanup on panic, so concurrent or previously-failed runs can interfere.
 - `build_router` is `pub` and unauthenticated with nothing marking it test-only; production code could build an unguarded app by mistake.
 
 ## Behavioral Quirks
