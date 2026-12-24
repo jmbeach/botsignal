@@ -8,7 +8,9 @@
 use std::sync::Mutex;
 use std::time::Duration;
 
-use botsignal::pane::{CAPTURE_TIMEOUT, Classification, PaneReading, classify, read_pane};
+use botsignal::pane::{
+    CAPTURE_TIMEOUT, Classification, PaneReading, UnreadableReason, classify, read_pane,
+};
 use botsignal::routes::VALID_STATES;
 use botsignal::tmux::CommandRunner;
 
@@ -69,6 +71,7 @@ const FIXTURES: &[(&str, &str, Option<&str>)] = &[
     ("perm-plan", "waiting_for_user", None),
 ];
 
+// @spec PANE-010, PANE-011, PANE-012, PANE-013, PANE-014, PANE-015, PANE-016, PANE-020, PANE-021
 #[test]
 fn every_fixture_reads_as_its_named_state_and_mode() {
     for (name, state, mode) in FIXTURES {
@@ -78,9 +81,27 @@ fn every_fixture_reads_as_its_named_state_and_mode() {
     }
 }
 
+#[test]
+fn the_fixture_table_names_every_capture_in_the_directory() {
+    let dir = format!("{}/tests/fixtures/pane", env!("CARGO_MANIFEST_DIR"));
+    let mut on_disk: Vec<String> = std::fs::read_dir(&dir)
+        .unwrap()
+        .filter_map(|e| {
+            let name = e.unwrap().file_name().into_string().unwrap();
+            name.strip_suffix(".txt").map(str::to_string)
+        })
+        .collect();
+    on_disk.sort();
+    let mut listed: Vec<String> = FIXTURES.iter().map(|(n, _, _)| n.to_string()).collect();
+    listed.sort();
+    assert_eq!(
+        on_disk, listed,
+        "every fixture file must have a row in FIXTURES"
+    );
+}
+
 // Relies on session-state § Context and Current State (SESS-002): the values
 // a reading reports are session-state's state values.
-// @spec PANE-010, PANE-011, PANE-012, PANE-013, PANE-014, PANE-015, PANE-016
 #[test]
 fn every_reported_state_is_a_session_state_value() {
     for (name, _, _) in FIXTURES {
@@ -110,14 +131,21 @@ fn blank_lines_at_the_bottom_do_not_change_the_reading() {
     }
 }
 
+/// A rule line with `esc to interrupt` directly below it, then `after` plain
+/// lines, so the rule line is `after + 2` lines from the bottom.
+fn rule_then_lines(after: usize) -> String {
+    let mut lines = vec![RULE.to_string(), "  esc to interrupt".to_string()];
+    lines.extend((0..after).map(|i| format!("plain output line {i}")));
+    lines.join("\n")
+}
+
 // @spec PANE-002
 #[test]
 fn only_the_last_forty_lines_are_classified() {
-    // A rule line with `esc to interrupt` below it would read active, but it
-    // sits more than 40 lines above the bottom, outside the window.
-    let mut lines = vec![RULE.to_string(), "  esc to interrupt".to_string()];
-    lines.extend((0..45).map(|i| format!("plain output line {i}")));
-    assert_eq!(state_of(&lines.join("\n")), "idle");
+    // Rule line exactly 40 lines from the bottom: inside the window.
+    assert_eq!(state_of(&rule_then_lines(38)), "active");
+    // Rule line 41 lines from the bottom: outside it.
+    assert_eq!(state_of(&rule_then_lines(39)), "idle");
 }
 
 // @spec PANE-002
@@ -514,14 +542,40 @@ fn a_capture_that_exits_non_zero_is_unreadable() {
         code: 1,
         stdout: fixture("active-tool"),
     });
-    assert_eq!(read_pane("%42", &runner), PaneReading::Unreadable);
+    assert_eq!(
+        read_pane("%42", &runner),
+        PaneReading::Unreadable(UnreadableReason::ExitedNonZero)
+    );
 }
 
 // @spec PANE-003
 #[test]
 fn a_capture_that_cannot_start_is_unreadable() {
     let runner = FakeRunner::new(Reply::Error(std::io::ErrorKind::NotFound));
-    assert_eq!(read_pane("%42", &runner), PaneReading::Unreadable);
+    assert_eq!(
+        read_pane("%42", &runner),
+        PaneReading::Unreadable(UnreadableReason::FailedToStart)
+    );
+}
+
+// @spec PANE-003, PANE-005
+#[test]
+fn an_invalid_pane_id_is_unreadable_without_running_tmux() {
+    for bad in ["", "%", "42", "%4a", "main:1", "%1;ls", "-t"] {
+        let runner = FakeRunner::new(Reply::Output {
+            code: 0,
+            stdout: fixture("active-tool"),
+        });
+        assert_eq!(
+            read_pane(bad, &runner),
+            PaneReading::Unreadable(UnreadableReason::InvalidPaneId),
+            "pane id {bad:?}"
+        );
+        assert!(
+            runner.calls.lock().unwrap().is_empty(),
+            "ran tmux for {bad:?}"
+        );
+    }
 }
 
 // @spec PANE-004, PANE-005
@@ -529,7 +583,7 @@ fn a_capture_that_cannot_start_is_unreadable() {
 fn a_capture_that_times_out_is_unreadable_with_no_state_or_mode() {
     let runner = FakeRunner::new(Reply::Error(std::io::ErrorKind::TimedOut));
     let reading = read_pane("%42", &runner);
-    assert_eq!(reading, PaneReading::Unreadable);
+    assert_eq!(reading, PaneReading::Unreadable(UnreadableReason::TimedOut));
     assert_eq!(reading.state(), None);
     assert_eq!(reading.permission_mode(), None);
 }

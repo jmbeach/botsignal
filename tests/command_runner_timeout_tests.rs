@@ -50,6 +50,26 @@ fn a_command_past_its_timeout_is_killed_and_reported_as_timed_out() {
 
 // @spec PLAT-TMUX-009
 #[test]
+fn output_held_open_by_a_descendant_does_not_outlast_the_timeout() {
+    // The shell exits at once, but its background `sleep` keeps stdout open.
+    let start = Instant::now();
+    let result = RealCommandRunner.run_with_output_timeout(
+        "sh",
+        &["-c", "sleep 3 & exit 0"],
+        Duration::from_millis(200),
+    );
+    let took = start.elapsed();
+
+    let err = result.expect_err("output was not collected in time");
+    assert_eq!(err.kind(), std::io::ErrorKind::TimedOut);
+    assert!(
+        took < Duration::from_millis(1500),
+        "returned after {took:?}"
+    );
+}
+
+// @spec PLAT-TMUX-009
+#[test]
 fn the_noop_runner_returns_an_empty_successful_output() {
     let out = NoopCommandRunner
         .run_with_output_timeout("tmux", &["capture-pane", "-p"], Duration::from_secs(1))

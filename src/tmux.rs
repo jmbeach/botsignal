@@ -178,16 +178,19 @@ impl CommandRunner for RealCommandRunner {
             .spawn()?;
 
         // Drain both pipes on their own threads so a chatty command can't
-        // block on a full pipe while we wait. On timeout the readers are left
-        // to finish on their own: a grandchild may hold the pipe open.
+        // block on a full pipe while we wait. Each reader sends its buffer
+        // when its pipe closes; a reader still blocked at the deadline (a
+        // descendant holding the pipe open) is left to finish on its own.
         let drain = |pipe: Option<Box<dyn Read + Send>>| {
+            let (tx, rx) = std::sync::mpsc::channel();
             std::thread::spawn(move || {
                 let mut buf = Vec::new();
                 if let Some(mut p) = pipe {
                     let _ = p.read_to_end(&mut buf);
                 }
-                buf
-            })
+                let _ = tx.send(buf);
+            });
+            rx
         };
         let stdout = drain(
             child
@@ -202,26 +205,39 @@ impl CommandRunner for RealCommandRunner {
                 .map(|p| Box::new(p) as Box<dyn Read + Send>),
         );
 
+        let timed_out = || {
+            std::io::Error::new(
+                std::io::ErrorKind::TimedOut,
+                format!("{} {:?} timed out after {:?}", program, args, timeout),
+            )
+        };
         let deadline = Instant::now() + timeout;
         let status = loop {
-            if let Some(status) = child.try_wait()? {
-                break status;
+            match child.try_wait() {
+                Ok(Some(status)) => break status,
+                Ok(None) => {}
+                Err(e) => {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    return Err(e);
+                }
             }
             if Instant::now() >= deadline {
                 let _ = child.kill();
                 let _ = child.wait();
-                return Err(std::io::Error::new(
-                    std::io::ErrorKind::TimedOut,
-                    format!("{} {:?} timed out after {:?}", program, args, timeout),
-                ));
+                return Err(timed_out());
             }
             std::thread::sleep(std::time::Duration::from_millis(5));
         };
 
+        // The process has exited; its output still has to arrive in time.
+        let remaining = || deadline.saturating_duration_since(Instant::now());
+        let stdout = stdout.recv_timeout(remaining()).map_err(|_| timed_out())?;
+        let stderr = stderr.recv_timeout(remaining()).map_err(|_| timed_out())?;
         Ok(std::process::Output {
             status,
-            stdout: stdout.join().unwrap_or_default(),
-            stderr: stderr.join().unwrap_or_default(),
+            stdout,
+            stderr,
         })
     }
 }
