@@ -14,7 +14,6 @@ use tempfile::NamedTempFile;
 #[derive(Debug, Deserialize)]
 struct SessionView {
     session_id: String,
-    current_state: Option<String>,
     prev_state_change_message_uuid: Option<String>,
     last_state_change_message_uuid: Option<String>,
 }
@@ -54,9 +53,7 @@ async fn start_server_with_session(session: Session) -> (String, AppState) {
         .insert(session.session_id.clone(), session);
     let state: AppState = Arc::new(Mutex::new(state_inner));
     let app = botsignal::build_router(state.clone());
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
-        .await
-        .unwrap();
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();
     tokio::spawn(async move {
         axum::serve(listener, app).await.unwrap();

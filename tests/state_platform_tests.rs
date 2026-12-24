@@ -107,7 +107,9 @@ fn state_with_platform_can_be_used_as_app_state() {
 fn state_platform_field_can_call_should_suppress_notification() {
     let state = State::with_platform(NoopPlatform);
     // Call through the Arc<dyn Platform> stored on State.
-    let suppress = state.platform.should_suppress_notification(Some("%42"), "Ghostty");
+    let suppress = state
+        .platform
+        .should_suppress_notification(Some("%42"), "Ghostty");
     assert!(
         !suppress,
         "NoopPlatform::should_suppress_notification should return false"

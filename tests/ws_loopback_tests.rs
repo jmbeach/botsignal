@@ -7,7 +7,9 @@ use tokio::net::TcpListener;
 
 /// Helper: create a fresh AppState with no sessions.
 fn empty_state() -> AppState {
-    Arc::new(Mutex::new(State::with_platform(botsignal::platform::NoopPlatform)))
+    Arc::new(Mutex::new(State::with_platform(
+        botsignal::platform::NoopPlatform,
+    )))
 }
 
 /// Helper: spawn an authenticated axum server with a specific bind address and return the base URL.
@@ -45,8 +47,7 @@ async fn spawn_server_with_bind_addr(
 #[tokio::test]
 async fn ws_rejected_on_non_loopback_bind_address() {
     let state = empty_state();
-    let (base_url, _handle) =
-        spawn_server_with_bind_addr(state, "test-key-1234", "0.0.0.0").await;
+    let (base_url, _handle) = spawn_server_with_bind_addr(state, "test-key-1234", "0.0.0.0").await;
 
     let client = reqwest::Client::new();
     let resp = client
@@ -63,10 +64,7 @@ async fn ws_rejected_on_non_loopback_bind_address() {
 
     let body: serde_json::Value = resp.json().await.unwrap();
     assert!(
-        body["error"]
-            .as_str()
-            .unwrap_or("")
-            .contains("loopback"),
+        body["error"].as_str().unwrap_or("").contains("loopback"),
         "Error message should mention loopback restriction, got: {}",
         body
     );

@@ -22,7 +22,12 @@ struct TrackingPlatform {
 impl TrackingPlatform {
     fn new() -> (Self, Arc<Mutex<Vec<String>>>) {
         let calls = Arc::new(Mutex::new(Vec::new()));
-        (TrackingPlatform { calls: calls.clone() }, calls)
+        (
+            TrackingPlatform {
+                calls: calls.clone(),
+            },
+            calls,
+        )
     }
 }
 
@@ -54,16 +59,13 @@ impl Platform for TrackingPlatform {
     }
 }
 
-async fn start_server_with_tracking(
-    sessions: Vec<&str>,
-) -> (String, Arc<Mutex<Vec<String>>>) {
+async fn start_server_with_tracking(sessions: Vec<&str>) -> (String, Arc<Mutex<Vec<String>>>) {
     let (platform, calls) = TrackingPlatform::new();
     let mut state_inner = State::with_platform(platform);
     for sid in sessions {
-        state_inner.sessions.insert(
-            sid.into(),
-            common::session(sid),
-        );
+        state_inner
+            .sessions
+            .insert(sid.into(), common::session(sid));
     }
     let state: AppState = Arc::new(Mutex::new(state_inner));
     let app = botsignal::build_router(state);
@@ -116,7 +118,8 @@ async fn second_notification_calls_send_notification_for_same_session() {
     // send_notification should have been called twice (once per /notify request)
     let logged = calls.lock().unwrap();
     assert_eq!(
-        logged.len(), 2,
+        logged.len(),
+        2,
         "Expected 2 send_notification calls (one per POST /notify), got {}",
         logged.len()
     );
@@ -146,13 +149,18 @@ async fn rapid_successive_notifications_all_call_send_notification() {
             .send()
             .await
             .unwrap();
-        assert_eq!(resp.status(), 200, "POST /notify should return 200 for message: {msg}");
+        assert_eq!(
+            resp.status(),
+            200,
+            "POST /notify should return 200 for message: {msg}"
+        );
     }
 
     // All 3 should have called send_notification
     let logged = calls.lock().unwrap();
     assert_eq!(
-        logged.len(), 3,
+        logged.len(),
+        3,
         "Expected 3 send_notification calls, got {}",
         logged.len()
     );

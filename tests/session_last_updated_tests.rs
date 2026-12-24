@@ -1,14 +1,15 @@
 mod common;
 
 use botsignal::models::{
-    AppState, NotifyRequest, Session, State, StateUpdateRequest,
-    StatusResponse,
+    AppState, NotifyRequest, Session, State, StateUpdateRequest, StatusResponse,
 };
 use std::sync::{Arc, Mutex};
 
 /// Spin up the daemon on a random port and return the base URL.
 async fn start_server() -> String {
-    let state: AppState = Arc::new(Mutex::new(State::with_platform(botsignal::platform::NoopPlatform)));
+    let state: AppState = Arc::new(Mutex::new(State::with_platform(
+        botsignal::platform::NoopPlatform,
+    )));
     let app = botsignal::build_router(state);
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();

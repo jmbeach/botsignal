@@ -63,7 +63,12 @@ async fn registered_pid_is_reported_without_checking_the_process_exists() {
 #[tokio::test]
 async fn registering_again_without_a_pid_clears_the_old_one() {
     let (base, _state) = start_server().await;
-    post(&base, "/session-add", json!({"session_id": "sess-1", "pid": 100})).await;
+    post(
+        &base,
+        "/session-add",
+        json!({"session_id": "sess-1", "pid": 100}),
+    )
+    .await;
     assert_eq!(status(&base).await[0]["pid"], json!(100));
 
     post(&base, "/session-add", json!({"session_id": "sess-1"})).await;
@@ -74,13 +79,28 @@ async fn registering_again_without_a_pid_clears_the_old_one() {
 #[tokio::test]
 async fn malformed_pid_is_rejected_and_changes_nothing() {
     let (base, _state) = start_server().await;
-    post(&base, "/session-add", json!({"session_id": "known", "cwd": "/before"})).await;
+    post(
+        &base,
+        "/session-add",
+        json!({"session_id": "known", "cwd": "/before"}),
+    )
+    .await;
     let before = status(&base).await;
 
-    for pid in [json!(-1), json!(1.5), json!(4_294_967_296u64), json!("100"), json!(true)] {
+    for pid in [
+        json!(-1),
+        json!(1.5),
+        json!(4_294_967_296u64),
+        json!("100"),
+        json!(true),
+    ] {
         for id in ["known", "new"] {
             let body = json!({"session_id": id, "cwd": "/after", "pid": pid});
-            assert_eq!(post(&base, "/session-add", body).await, 422, "pid {pid}, session {id}");
+            assert_eq!(
+                post(&base, "/session-add", body).await,
+                422,
+                "pid {pid}, session {id}"
+            );
         }
     }
     assert_eq!(status(&base).await, before);
@@ -106,7 +126,13 @@ async fn assert_clears_only_its_own_strike(path: &str) {
     }
     assert_eq!(post(&base, path, json!({"session_id": "mine"})).await, 200);
 
-    let left: Vec<String> = state.lock().unwrap().stale_candidates.iter().cloned().collect();
+    let left: Vec<String> = state
+        .lock()
+        .unwrap()
+        .stale_candidates
+        .iter()
+        .cloned()
+        .collect();
     assert_eq!(left, ["other"]);
 }
 
@@ -127,6 +153,9 @@ async fn removing_a_session_clears_its_strike() {
 async fn removing_an_unregistered_session_clears_its_strike() {
     let (base, state) = start_server().await;
     state.lock().unwrap().stale_candidates.insert("gone".into());
-    assert_eq!(post(&base, "/session-remove", json!({"session_id": "gone"})).await, 200);
+    assert_eq!(
+        post(&base, "/session-remove", json!({"session_id": "gone"})).await,
+        200
+    );
     assert!(state.lock().unwrap().stale_candidates.is_empty());
 }

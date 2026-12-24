@@ -1,6 +1,6 @@
-/// Tests verifying that scan_tmux_panes has been removed as part of
-/// fix-tmux-pane-detection. These tests use source-level checks because
-/// the change is a code removal, not a behavior addition.
+//! Tests verifying that scan_tmux_panes has been removed as part of
+//! fix-tmux-pane-detection. These tests use source-level checks because
+//! the change is a code removal, not a behavior addition.
 
 /// Verify that scan_tmux_panes() is no longer defined in src/tmux.rs.
 /// This test FAILS before the removal (the function still exists).

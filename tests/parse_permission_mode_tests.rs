@@ -9,15 +9,12 @@ use std::fs;
 // @spec TRANS-009
 #[test]
 fn parse_permission_mode_returns_last_value() {
-    let tmp = std::env::temp_dir().join(format!(
-        "botsignal_test_ppm_last_{}",
-        std::process::id()
-    ));
+    let tmp = std::env::temp_dir().join(format!("botsignal_test_ppm_last_{}", std::process::id()));
     let _ = fs::remove_dir_all(&tmp);
     fs::create_dir_all(&tmp).unwrap();
 
     let jsonl_path = tmp.join("session.jsonl");
-    let lines = vec![
+    let lines = [
         serde_json::json!({"type": "user", "permissionMode": "default"}),
         serde_json::json!({"type": "user", "permissionMode": "acceptEdits"}),
     ];
@@ -47,15 +44,13 @@ fn parse_permission_mode_returns_last_value() {
 // @spec TRANS-010
 #[test]
 fn parse_permission_mode_returns_none_for_no_user_entries() {
-    let tmp = std::env::temp_dir().join(format!(
-        "botsignal_test_ppm_nouser_{}",
-        std::process::id()
-    ));
+    let tmp =
+        std::env::temp_dir().join(format!("botsignal_test_ppm_nouser_{}", std::process::id()));
     let _ = fs::remove_dir_all(&tmp);
     fs::create_dir_all(&tmp).unwrap();
 
     let jsonl_path = tmp.join("session.jsonl");
-    let lines = vec![
+    let lines = [
         serde_json::json!({"type": "file-history-snapshot", "data": "something"}),
         serde_json::json!({"type": "assistant", "message": "hello"}),
     ];

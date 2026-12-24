@@ -10,18 +10,15 @@ use std::path::{Path, PathBuf};
 // @spec CFG-001, CFG-002, CFG-003
 pub fn config_path() -> PathBuf {
     // Check BOTSIGNAL_CONFIG environment variable first (useful for testing)
-    if let Ok(val) = std::env::var("BOTSIGNAL_CONFIG") {
-        if !val.is_empty() {
-            return PathBuf::from(val);
-        }
+    if let Ok(val) = std::env::var("BOTSIGNAL_CONFIG")
+        && !val.is_empty()
+    {
+        return PathBuf::from(val);
     }
 
     // Check ~/.config/botsignal/settings.toml first (XDG-style, cross-platform convention)
     if let Some(home) = dirs::home_dir() {
-        let xdg_path = home
-            .join(".config")
-            .join("botsignal")
-            .join("settings.toml");
+        let xdg_path = home.join(".config").join("botsignal").join("settings.toml");
         if xdg_path.exists() {
             return xdg_path;
         }
@@ -81,8 +78,8 @@ impl Default for Settings {
 #[cfg(unix)]
 pub fn check_config_permissions(path: &Path) -> Result<(), String> {
     use std::os::unix::fs::PermissionsExt;
-    let metadata = std::fs::metadata(path)
-        .map_err(|e| format!("cannot stat {}: {}", path.display(), e))?;
+    let metadata =
+        std::fs::metadata(path).map_err(|e| format!("cannot stat {}: {}", path.display(), e))?;
     let mode = metadata.permissions().mode() & 0o777;
     if mode & 0o077 != 0 {
         Err(format!(
@@ -259,19 +256,18 @@ pub fn get_sound_for_type(config_path: &Path, notification_type: Option<&str>) -
     let settings = load_settings(config_path);
 
     // 1. Check per-type override first
-    if let Some(ntype) = notification_type {
-        if let Some(ref overrides) = settings.sound_overrides {
-            if let Some(sound) = overrides.get(ntype) {
-                return Some(sound.clone());
-            }
-        }
+    if let Some(ntype) = notification_type
+        && let Some(ref overrides) = settings.sound_overrides
+        && let Some(sound) = overrides.get(ntype)
+    {
+        return Some(sound.clone());
     }
 
     // 2. Check BOTSIGNAL_SOUND environment variable
-    if let Ok(val) = std::env::var("BOTSIGNAL_SOUND") {
-        if !val.is_empty() {
-            return Some(val);
-        }
+    if let Ok(val) = std::env::var("BOTSIGNAL_SOUND")
+        && !val.is_empty()
+    {
+        return Some(val);
     }
 
     // 3. Fall back to config file default

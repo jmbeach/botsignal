@@ -7,10 +7,9 @@ use std::sync::{Arc, Mutex};
 /// Spin up the daemon on a random port with a pre-registered "abc123" session.
 async fn start_server() -> String {
     let mut state_inner = State::with_platform(botsignal::platform::NoopPlatform);
-    state_inner.sessions.insert(
-        "abc123".into(),
-        common::session("abc123"),
-    );
+    state_inner
+        .sessions
+        .insert("abc123".into(), common::session("abc123"));
     let state: AppState = Arc::new(Mutex::new(state_inner));
     let app = botsignal::build_router(state);
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();

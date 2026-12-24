@@ -130,7 +130,11 @@ async fn state_update_same_state_does_not_advance_anchors() {
         .await
         .unwrap();
 
-    assert_eq!(resp.status(), 200, "Idempotent /state-update should return 200");
+    assert_eq!(
+        resp.status(),
+        200,
+        "Idempotent /state-update should return 200"
+    );
 
     // Anchors must be unchanged.
     let guard = state.lock().unwrap();

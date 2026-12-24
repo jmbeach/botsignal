@@ -30,7 +30,9 @@ fn cli_command(args: &[&str], port: u16) -> Command {
 
 /// Helper: spawn the test server on a random port and return (port, state, join_handle).
 async fn spawn_test_server() -> (u16, AppState, tokio::task::JoinHandle<()>) {
-    let state: AppState = Arc::new(Mutex::new(State::with_platform(botsignal::platform::NoopPlatform)));
+    let state: AppState = Arc::new(Mutex::new(State::with_platform(
+        botsignal::platform::NoopPlatform,
+    )));
     let app = botsignal::build_router(state.clone());
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
         .await

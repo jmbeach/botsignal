@@ -4,19 +4,19 @@ pub mod platform;
 pub mod process_discovery;
 pub mod reaper;
 pub mod routes;
-pub mod state_poller;
 pub mod settings;
+pub mod state_poller;
 pub mod tmux;
 
 use std::net::{IpAddr, Ipv4Addr};
 use std::sync::Arc;
 
 use axum::{
+    Extension, Json,
     extract::Request,
-    http::{header, StatusCode},
+    http::{StatusCode, header},
     middleware::{self, Next},
     response::{IntoResponse, Response},
-    Extension, Json,
 };
 use models::{AppState, NotifyRequest};
 
@@ -56,10 +56,7 @@ pub fn build_notify_request(raw: &serde_json::Value) -> Option<NotifyRequest> {
             })
         }
         Some("PreToolUse") => {
-            let tool_name = raw
-                .get("tool_name")
-                .and_then(|v| v.as_str())
-                .unwrap_or("");
+            let tool_name = raw.get("tool_name").and_then(|v| v.as_str()).unwrap_or("");
             if tool_name != "AskUserQuestion" {
                 return None;
             }
@@ -169,7 +166,7 @@ async fn auth_middleware(
                     StatusCode::UNAUTHORIZED,
                     Json(serde_json::json!({"error": "invalid authorization format"})),
                 )
-                    .into_response()
+                    .into_response();
             }
         },
         None => {
@@ -178,7 +175,7 @@ async fn auth_middleware(
                 StatusCode::UNAUTHORIZED,
                 Json(serde_json::json!({"error": "missing authorization header"})),
             )
-                .into_response()
+                .into_response();
         }
     };
 
@@ -207,11 +204,7 @@ async fn auth_middleware(
 /// Build the axum router with auth middleware layer.
 /// Defaults to loopback bind address for WebSocket access.
 pub fn build_authenticated_router(state: AppState, api_key: impl Into<String>) -> axum::Router {
-    build_authenticated_router_with_bind_addr(
-        state,
-        api_key,
-        IpAddr::V4(Ipv4Addr::LOCALHOST),
-    )
+    build_authenticated_router_with_bind_addr(state, api_key, IpAddr::V4(Ipv4Addr::LOCALHOST))
 }
 
 /// Build the axum router with auth middleware layer and explicit bind address.
@@ -240,10 +233,7 @@ pub fn build_authenticated_router_with_bind_addr(
 
     axum::Router::new()
         .route("/ws", get(routes::ws_handler))
-        .merge(
-            routes()
-                .layer(middleware::from_fn(auth_middleware)),
-        )
+        .merge(routes().layer(middleware::from_fn(auth_middleware)))
         .layer(Extension(api_key))
         .layer(Extension(bind_addr))
         .with_state(state)

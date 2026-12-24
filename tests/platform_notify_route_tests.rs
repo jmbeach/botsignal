@@ -88,11 +88,7 @@ impl Platform for MockPlatform {
         Ok(())
     }
 
-    fn should_suppress_notification(
-        &self,
-        tmux_pane: Option<&str>,
-        terminal_app: &str,
-    ) -> bool {
+    fn should_suppress_notification(&self, tmux_pane: Option<&str>, terminal_app: &str) -> bool {
         let mut log = self.log.lock().unwrap();
         log.suppress_calls.push(SuppressCall {
             tmux_pane: tmux_pane.map(|s| s.to_string()),

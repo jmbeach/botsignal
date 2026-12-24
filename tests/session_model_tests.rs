@@ -81,5 +81,8 @@ fn session_deserializes_with_last_lines_field() {
     assert_eq!(session.session_id, "sess-4");
     let lines = session.last_lines.expect("last_lines should be Some");
     assert_eq!(lines.len(), 1);
-    assert_eq!(lines[0], serde_json::json!({"type": "user", "message": "test"}));
+    assert_eq!(
+        lines[0],
+        serde_json::json!({"type": "user", "message": "test"})
+    );
 }

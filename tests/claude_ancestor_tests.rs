@@ -113,10 +113,17 @@ async fn a_claude_session_started_from_another_sessions_shell_is_its_own_session
     let f = Fixture::new().await;
     let mut cmd = f.claude();
     // claude -> bash -> claude (prints its pid) -> session-add
-    cmd.args(["-c", r#"/bin/bash -c '"$CLAUDE" -c "$INNER"; exit $?'; exit $?"#])
-        .env("INNER", format!("echo $$; {REGISTER}; exit $?"));
+    cmd.args([
+        "-c",
+        r#"/bin/bash -c '"$CLAUDE" -c "$INNER"; exit $?'; exit $?"#,
+    ])
+    .env("INNER", format!("echo $$; {REGISTER}; exit $?"));
     let (_, output) = run(cmd);
-    let inner: u32 = String::from_utf8(output.stdout).unwrap().trim().parse().unwrap();
+    let inner: u32 = String::from_utf8(output.stdout)
+        .unwrap()
+        .trim()
+        .parse()
+        .unwrap();
     assert_eq!(f.registered_pid(), Some(json!(inner)));
 }
 
@@ -194,7 +201,10 @@ async fn a_hook_registered_session_lives_exactly_as_long_as_its_claude_process()
     drop(child.stdin.take());
     child.wait().unwrap();
     let pids: Vec<u32> = running.iter().map(|p| p.pid).collect();
-    assert!(pids.contains(&child.id()) && !pids.contains(&inner), "{pids:?}");
+    assert!(
+        pids.contains(&child.id()) && !pids.contains(&inner),
+        "{pids:?}"
+    );
     assert!(kept, "reaped while its process was running");
     assert!(
         !sweep_twice(&enumerate_claude_processes()),

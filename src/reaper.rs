@@ -1,5 +1,5 @@
 use crate::models::{AppState, Session, State};
-use crate::process_discovery::{enumerate_claude_processes, ProcessInfo};
+use crate::process_discovery::{ProcessInfo, enumerate_claude_processes};
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
 
@@ -92,7 +92,9 @@ pub fn run_sweep(state: &mut State, processes: &[ProcessInfo], resolved: &HashMa
     for id in &to_remove {
         state.sessions.remove(id);
         state.stale_candidates.remove(id);
-        state.broadcast(crate::models::StateEvent::SessionRemoved { session_id: id.clone() });
+        state.broadcast(crate::models::StateEvent::SessionRemoved {
+            session_id: id.clone(),
+        });
         tracing::info!(session_id = %id, "Reaped stale session");
     }
 
