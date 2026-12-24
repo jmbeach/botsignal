@@ -107,7 +107,7 @@ The field means "when did the daemon last observe this session", not "when did i
 | State poller | the transcript file's modification time |
 | Process discovery | the transcript file's modification time; `None` when it cannot be read |
 
-Mixing wall-clock and file-mtime into one field is intentional and load-bearing: the poller compares each transcript's mtime against `last_updated` to decide whether re-inference is needed (`SESS-019`), which only works if poller-written values are on the mtime clock. The cost is that `last_updated` is not a uniform clock across sessions, and a hook-driven update can push it ahead of any mtime and suppress the next poll cycle's re-inference for that session.
+Mixing wall-clock and file-mtime into one field is intentional and load-bearing: the poller compares each transcript's mtime against `last_updated` to decide whether re-inference is needed (`SESS-019`), which only works if poller-written values from the transcript are on the mtime clock. A state change the poller takes from a pane reading has no file time, and writing the transcript's mtime for it could move `last_updated` backwards past a hook's wall-clock write, so it writes the current time; that only makes the next fallback tick skip a transcript older than the change, which SESS-019's first-fallback rule already overrides. The cost is that `last_updated` is not a uniform clock across sessions, and a hook-driven update can push it ahead of any mtime and suppress the next poll cycle's re-inference for that session.
 
 ## Shared test builders
 
@@ -142,7 +142,7 @@ Mixing wall-clock and file-mtime into one field is intentional and load-bearing:
 | Stale-candidate record on re-registration | Cleared by `/session-add` and `/session-remove` | Leave clearing to the reaper's next sweep | A sweep that listed processes just before a session re-registered cannot see its new process; a surviving record would make that sweep delete a live session. |
 | Pin as a `Session` field | Boolean on the record, set by a dedicated endpoint | Separate pinned-ids set in `State` | [inferred] Every consumer that reads a session wants the flag with it; a side table would need joining in `/status`, `/ws` snapshots, and every event payload. |
 | Pin broadcast | Reuse `StateChanged` with the session's current state | New `SessionPinned` event | [inferred] Reuse let clients pick the change up with no new event handling. The trade is that pin toggles are indistinguishable from real transitions. |
-| `last_updated` clock | Wall clock for hook writes, transcript mtime for poller/discovery writes | Wall clock everywhere | The poller's mtime-vs-`last_updated` skip (`SESS-019`) is the mechanism that keeps polling cheap; it requires poller writes on the mtime clock. |
+| `last_updated` clock | Wall clock for hook writes and pane-driven poller changes, transcript mtime for transcript-driven poller writes and discovery | Wall clock everywhere; transcript mtime for every poller write | The poller's mtime-vs-`last_updated` skip (`SESS-019`) is the mechanism that keeps polling cheap; it requires poller writes on the mtime clock. |
 
 ## Open Questions & Future Decisions
 

@@ -48,14 +48,14 @@ The `Session` record and its wire format, plus the add / remove / status / pin /
 | Category | Spec IDs | Implemented | Deferred | Gaps |
 |----------|----------|-------------|----------|------|
 | Session record & serialization | REG-001 to REG-004 | 4 | 0 | 0 |
-| Registration (`POST /session-add`) | REG-005 to REG-012, REG-028, REG-032, REG-033, REG-035 | 11 | 1 | 0 |
+| Registration (`POST /session-add`) | REG-005 to REG-012, REG-028, REG-032, REG-033, REG-035 | 10 | 1 | 1 |
 | Deregistration (`POST /session-remove`) | REG-013 to REG-015, REG-034 | 4 | 0 | 0 |
 | Reading (`GET /status`) | REG-016 to REG-020 | 5 | 0 | 0 |
 | Pinning (`POST /pin`) | REG-021 to REG-023 | 3 | 0 | 0 |
-| `last_updated` | REG-024 to REG-027 | 4 | 0 | 0 |
+| `last_updated` | REG-024 to REG-027 | 3 | 0 | 1 |
 | Navigation (`POST /navigate`) | REG-029 to REG-031 | 3 | 0 | 0 |
 
-**Summary:** 34 of 34 active specs implemented; 1 deferred; no open gaps.
+**Summary:** 32 of 34 active specs implemented; 1 deferred; 2 open gaps (REG-007 and REG-025, bts-2p0).
 
 ## Key Findings
 

@@ -29,7 +29,7 @@ A capture that fails (tmux missing, the pane gone, a non-zero exit) or does not 
 
 Classification names five parts of the window:
 
-- **Rule line:** a horizontal rule, a line that is only `─` (U+2500) characters once surrounding whitespace is removed. Blank lines are not rule lines.
+- **Rule line:** a horizontal rule, a line that is only `─` (U+2500) characters once surrounding whitespace is removed. After the session is named with `/rename`, Claude Code labels the input box's top border with the name (`──── my-session ─`); a line of three or more `─`, a space, a label with no `─`, a space and more `─` is a rule line too. Blank lines are not rule lines.
 - **Footer:** the window's last line.
 - **Bottom region:** every line below the last rule line. With no dialog open it is the status bar: the permission-mode line (`⏵⏵ auto mode on (shift+tab to cycle)`) and, while Claude works, `esc to interrupt`. With a dialog open, Claude Code draws the dialog there instead, below a single rule line, and the input box and status bar are gone.
 - **Input box:** Claude Code draws its prompt between two rule lines; the input box is the region between the last two. A window with fewer than two rule lines has none.
@@ -45,17 +45,20 @@ Rules are checked in this order; the first that matches decides.
 |---|---|---|
 | 1 | `waiting_for_user` | **Question menu.** The footer contains both `enter to select` and `esc to cancel`. |
 | 2 | `waiting_for_user` | **Plan approval.** The footer contains `esc to cancel` and the bottom region contains the line `Would you like to proceed?`. |
-| 3 | `waiting_for_permission` | **Permission dialog.** The footer contains `esc to cancel` and the bottom region contains a line that begins `Do you want to` and ends with `?` (`Do you want to proceed?`, `Do you want to create tmp.txt?`). |
+| 3 | `waiting_for_permission` | **Permission dialog.** The footer contains `esc to cancel` and the bottom region contains a question that begins `Do you want to` and ends with `?` (`Do you want to proceed?`, `Do you want to create tmp.txt?`). Claude Code wraps a long question itself, so the question is the `Do you want to` line joined with the lines below it up to the first ending in `?`, stopping at a blank line or the first option (`❯ 1. Yes`). |
 | 4 | `active` | **Working.** Any of: the bottom region contains `esc to interrupt`; the latest block's first line is a **spinner line**; the latest block's first line is a **background-agent line**. |
-| 5 | `idle` | None of the above. |
+| 5 | `idle` | **Ready for a prompt.** The window has an input box and the footer does not contain `esc to cancel`. |
+| 6 | unrecognised | None of the above. |
 
 - A **spinner line** begins (after indentation) with a spinner glyph, then one or more spaces, then text in which a word is immediately followed by the ellipsis character `…` (U+2026, not three periods). Examples: `· Fermenting… (10s · ↓ 656 tokens · thinking)`, `✽ Baking… (16s · ↓ 80 tokens)`, `✶ Compacting conversation… (1s)`. A finished turn's summary line (`✻ Brewed for 1m 47s · done 6:48 PM`) has the glyph but no ellipsis and does not match.
 - The **spinner glyphs** are `·` `✢` `✳` `✶` `✻` `✽`. The glyph alone is not a marker: it also appears in finished-turn lines and in the startup banner.
 - A **background-agent line** begins with a spinner glyph and contains `background agent` (`✻ Waiting for 1 background agent to finish`). The main session has ended its turn, but it resumes by itself when the agent finishes.
 
-Waiting rules come first because a dialog hides the input box and status bar, so no active marker can show beside it. Dialog text is looked for only in the bottom region, where every dialog is drawn, so an earlier line of conversation (Claude asking "Do you want to continue?" in prose) or text typed in the input box can't make a screen read as waiting. A dialog whose footer has `esc to cancel` but matches none of rules 1–3 (a slash-command picker the user opened, for example) is not a waiting state and falls through to rules 4–5.
+Waiting rules come first because a dialog hides the input box and status bar, so no active marker can show beside it. Dialog text is looked for only in the bottom region, where every dialog is drawn, so an earlier line of conversation (Claude asking "Do you want to continue?" in prose) or text typed in the input box can't make a screen read as waiting. A dialog whose footer has `esc to cancel` but matches none of rules 1–3 (a slash-command picker the user opened, for example) is not a waiting state and falls through to rules 4–6.
 
-Nothing typed into the input box affects the result.
+`idle` needs positive evidence, the input box Claude Code draws when it waits for a prompt. Anything else is **unrecognised**: a screen that is not Claude Code's (an external editor opened from a prompt), a dialog too tall for its rule line to be in the window, an `esc to cancel` picker, or a screen whose markers have changed. An unrecognised reading has no state; session-state keeps the session's previous state and logs it, so a misread screen never turns into a confident `idle`.
+
+Nothing typed into the input box affects the result, unless it holds a line of `─` that is itself a rule line: the classifier finds the box by its border, and text that looks like a border can't be told from one.
 
 ## Permission mode from the status bar
 
@@ -75,7 +78,7 @@ The values are the ones Claude Code's hooks report as `permission_mode`, so a pa
 
 A reading is one of:
 
-- **readable:** a state from the table above, plus a permission mode or none;
+- **readable:** a state from the table above, or unrecognised with no state, plus a permission mode or none;
 - **unreadable:** the capture failed.
 
 ## Sample captures
@@ -92,7 +95,9 @@ Real captures of Claude Code screens are this segment's test fixtures, kept unde
 | Background agent running | `active` | `idle` (the main turn has ended) | The session resumes by itself when the agent finishes; reading it idle would notify the user to come back to a session that is not done. |
 | Plan approval | `waiting_for_user` | `waiting_for_permission` | It asks the user to decide how to proceed with a plan, not to approve one tool call. |
 | Where dialog text is looked for | The bottom region only | The whole window | Every captured dialog sits below the window's last rule line. Searching the whole window would let a question Claude asked in prose, or text typed in the input box, read as a dialog. |
-| Unrecognized `esc to cancel` dialog | Falls through to active/idle | Treat as `waiting_for_permission` | Pickers the user opens themselves also end in `esc to cancel`; reading them as waiting would notify the user about their own menu. |
+| Unrecognized `esc to cancel` dialog | Falls through to active, else unrecognised | Treat as `waiting_for_permission`; treat as `idle` | Pickers the user opens themselves also end in `esc to cancel`; reading them as waiting would notify the user about their own menu, and reading them as `idle` would be a guess. |
+| Screen matching no rule | Unrecognised: no state, the session keeps its previous state | `idle` | A catch-all `idle` would silently misreport an external editor, a tall dialog, or every session at once if Claude Code changed its markers. Requiring the input box for `idle` turns those into a visible "unrecognised" instead. |
+| Input text that looks like a rule line | Out of scope: it can move the landmarks | Anchor the input box by something typing cannot imitate | Claude Code draws nothing else that marks the box; a pasted line of `─` is rare, and the next reading after it is sent is correct again. |
 | Flicker | One reading decides | Require two matching readings | Claude Code's markers are stable while a state lasts; smoothing would add a poll interval of latency to every change for no observed benefit. |
 | Capture timeout | 1 second, then kill the process and report unreadable | No timeout; abandon the process without killing it | A capture normally returns in milliseconds; one that hangs would otherwise stall the poller, and an abandoned process would pile up behind a hung tmux server at one per pane per tick. |
 | Capture flags | `-p -J`, visible screen | `-e` (escape sequences); `-S -` (scrollback) | Markers are plain text; joining wrapped lines keeps a footer or spinner line whole in a narrow pane. |
@@ -107,10 +112,11 @@ Real captures of Claude Code screens are this segment's test fixtures, kept unde
 
 ## Relies on
 
-- The four state values this segment reports are session-state's (`session-state` § Context and Current State, SESS-002). Pinned by the fixture tests, which check every verdict is one of them.
 - Captures run through the platform segment's subprocess seam and its timeout (`platform` § tmux utilities, PLAT-TMUX-006, PLAT-TMUX-009). Pinned by the fixture tests, which substitute a fake runner.
 
 ## References
+
+- `docs/high-level-design.md` § Approach, *Session states* — the four states a reading reports.
 
 - `pane-reading-specs.md` — this segment's EARS specs (`PANE-*`).
 - `docs/decisions/pane-output-drives-session-state.md` — why the pane is the primary source.

@@ -4,7 +4,7 @@ The `current_state` values, the hook and poller transitions that write them, cho
 
 ## Status
 
-**MAPPED** - 2026-12-23. The LLD and EARS specs were drafted from a line-by-line reading of the transition handlers, the poller, and `infer_session_state`. Spec-to-test verification has not been run. bts-2p0 makes the pane the primary state source: SESS-003, SESS-011, SESS-018, SESS-019 and SESS-023 to SESS-035 are open gaps until it lands.
+**MAPPED** - 2026-12-23. The LLD and EARS specs were drafted from a line-by-line reading of the transition handlers, the poller, and `infer_session_state`. Spec-to-test verification has not been run. bts-2p0 makes the pane the primary state source: SESS-003, SESS-011, SESS-018, SESS-019 and SESS-023 to SESS-037 are open gaps until it lands.
 
 ## References
 
@@ -15,7 +15,7 @@ The `current_state` values, the hook and poller transitions that write them, cho
 - `docs/intent/session-state/session-state-design.md`
 
 ### EARS
-- `docs/intent/session-state/session-state-specs.md` (22 specs)
+- `docs/intent/session-state/session-state-specs.md` (34 specs)
 
 ### Tests
 - `tests/infer_session_state_tests.rs` — the inference rules, the largest test file in the segment
@@ -48,13 +48,13 @@ The `current_state` values, the hook and poller transitions that write them, cho
 | Hook-driven transitions | SESS-005 to SESS-010 | 6 | 0 | 0 |
 | Transcript inference (fallback) | SESS-004, SESS-012 to SESS-017 | 7 | 0 | 0 |
 | State poller | SESS-018, SESS-019, SESS-033 | 0 | 0 | 3 |
-| State source selection | SESS-023 to SESS-027, SESS-034 | 0 | 0 | 6 |
+| State source selection | SESS-023 to SESS-027, SESS-034, SESS-036, SESS-037 | 0 | 0 | 8 |
 | Pane ownership | SESS-028 to SESS-030 | 0 | 0 | 3 |
 | Permission mode from the pane | SESS-031, SESS-035 | 0 | 0 | 2 |
 | Bookkeeping | SESS-032 | 0 | 0 | 1 |
 | State-change anchors | SESS-001 | 1 | 0 | 0 |
 
-**Summary:** 15 of 32 specs implemented; 17 open gaps (bts-2p0).
+**Summary:** 15 of 34 specs implemented; 19 open gaps (bts-2p0).
 
 ## Key Findings
 
@@ -74,7 +74,7 @@ The `current_state` values, the hook and poller transitions that write them, cho
 ## Work Required
 
 ### Must Fix
-1. Implement the pane-primary state source (bts-2p0): SESS-003, SESS-011, SESS-018, SESS-019, SESS-023 to SESS-035.
+1. Implement the pane-primary state source (bts-2p0): SESS-003, SESS-011, SESS-018, SESS-019, SESS-023 to SESS-037, and REG-025.
 
 ### Should Fix
 2. Factor the duplicated compare-and-retry anchor block in `notify` and `state_update` into one helper, and decide whether the ABA blindness matters.
