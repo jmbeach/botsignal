@@ -124,14 +124,7 @@ async fn main() {
 
             // Discover pre-existing Claude sessions via process scanning
             let discovered = botsignal::process_discovery::discover_sessions();
-            {
-                let mut s = state.lock().unwrap();
-                for session in discovered {
-                    s.sessions
-                        .entry(session.session_id.clone())
-                        .or_insert(session);
-                }
-            }
+            botsignal::state_poller::register_discovered(&state, discovered);
 
             {
                 let s = state.lock().unwrap();

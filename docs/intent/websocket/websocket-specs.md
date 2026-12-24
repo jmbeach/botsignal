@@ -18,7 +18,7 @@ prefix: WS
 - [x] **WS-006**: When `POST /state-update` writes a session's `current_state`, the system shall broadcast `StateChanged` carrying the session id and the newly written state.
 - [x] **WS-007**: When `POST /notify` writes a session's `current_state` as its state effect, the system shall broadcast `StateChanged` carrying the session id and the newly written state.
 - [x] **WS-008**: When `POST /pin` sets a session's `pinned` flag, the system shall broadcast `StateChanged` carrying the session id and the session's unchanged `current_state`, using the literal `"unknown"` when `current_state` is null.
-- [ ] **WS-009**: When a state poller cycle applies a new state, a new permission mode, or both to a session, the system shall broadcast one `SessionUpdated` for that session in that cycle, carrying the full updated session.
+- [x] **WS-009**: When a state poller cycle applies a new state, a new permission mode, or both to a session, the system shall broadcast one `SessionUpdated` for that session in that cycle, carrying the full updated session.
 
 ## `GET /ws` admission
 

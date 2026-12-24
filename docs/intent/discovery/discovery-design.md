@@ -121,7 +121,7 @@ The same function enriches sessions registered through `/session-add`, so branch
 
 ## Relies on
 
-- A discovered session's permission mode comes from the pane reading's status-bar mode (`pane-reading` § Permission mode from the status bar, PANE-020, PANE-021). Pinned by a discovery test that feeds a fixture capture through a fake runner (to be written with this change).
+- A discovered session's permission mode comes from the pane reading's status-bar mode (`pane-reading` § Permission mode from the status bar, PANE-020, PANE-021). Pinned by `a_discovered_session_takes_state_and_mode_from_one_pane_reading` in `tests/pane_state_source_tests.rs`, which classifies a fixture capture.
 - Discovered sessions are built as registry records, with an unknown pid left null (`session-registry` § The `Session` record, REG-001). Pinned by `processes_sharing_a_directory_leave_the_pid_null` in `tests/discovery_pid_tests.rs`.
 
 ## Decisions & Alternatives

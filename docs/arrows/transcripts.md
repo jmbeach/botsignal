@@ -19,12 +19,11 @@ The JSONL reading utilities every other segment builds on — tail read, newest-
 
 ### Tests
 - `tests/transcript_tail_tests.rs` — `read_last_lines`
-- `tests/parse_permission_mode_tests.rs` — tests `parse_permission_mode`, whose specs were removed (permission mode now comes from hooks and the pane); delete with the code under bts-2p0
 - `tests/infer_session_state_tests.rs` — covers the bounded-tail read indirectly, via the session-state segment
 - `read_last_message_uuid` has no direct test file; it is exercised only through the anchor tests in `tests/anchor_*.rs`
 
 ### Code
-- `src/process_discovery.rs` (`read_last_lines`, `read_last_message_uuid`, `parse_permission_mode` — to be removed, `infer_session_state`)
+- `src/process_discovery.rs` (`read_last_lines`, `read_last_message_uuid`, `infer_session_state`)
 - Consumers in `src/routes.rs` and `src/state_poller.rs`
 
 ## Architecture

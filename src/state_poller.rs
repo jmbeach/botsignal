@@ -1,225 +1,519 @@
-use crate::models::{AppState, StateEvent};
+use crate::models::{AppState, Session, StateEvent, StateSource};
+use crate::pane::{PaneReading, UnreadableReason};
 use chrono::{DateTime, Utc};
+use std::time::Duration;
 
-/// Info collected from a session while the lock is held (Phase 1).
-struct SessionPollInfo {
+/// How long the poller waits after one cycle finishes before starting the
+/// next (SESS-018).
+pub const POLL_INTERVAL: Duration = Duration::from_secs(2);
+
+/// How long after a handled hook-driven request the poller leaves a
+/// session's state alone (SESS-025).
+pub const HOOK_GRACE: Duration = Duration::from_secs(3);
+
+/// How many consecutive unreadable pane readings a session holds its state
+/// through before it falls back to its transcript (SESS-024, SESS-036).
+pub const UNREADABLE_BEFORE_FALLBACK: u32 = 3;
+
+/// Make `session_id` the owner of `pane` unless the pane's current owner is a
+/// different, still-running process: a Claude process started from inside the
+/// owner's session inherits its pane but not its screen. Returns whether the
+/// session owns the pane afterwards.
+// @spec SESS-028
+pub fn claim_pane(
+    state: &mut crate::models::State,
+    pane: &str,
+    session_id: &str,
+    pid: Option<u32>,
+) -> bool {
+    if let Some(owner) = state.tracking.owner_of(pane)
+        && owner != session_id
+        && let Some(owner_pid) = state.sessions.get(owner).and_then(|s| s.pid)
+        && let Some(pid) = pid
+        && owner_pid != pid
+        && (state.process_alive)(owner_pid)
+    {
+        return false;
+    }
+    state.tracking.claim_pane(pane, session_id);
+    true
+}
+
+// ---------------------------------------------------------------------------
+// Pane-first polling
+// ---------------------------------------------------------------------------
+
+/// Why a session with a pane is not reading it this cycle.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Fallback {
+    NoPane,
+    /// Another session owns the pane (SESS-029).
+    NotOwner,
+    /// No session owns the pane, as after its owner was removed (SESS-030).
+    Unowned,
+    Unreadable(UnreadableReason),
+}
+
+impl Fallback {
+    fn reason(self) -> &'static str {
+        match self {
+            Fallback::NoPane => "no tmux pane",
+            Fallback::NotOwner => "pane owned by a different session",
+            Fallback::Unowned => "pane has no owner",
+            Fallback::Unreadable(reason) => reason.as_str(),
+        }
+    }
+}
+
+/// Phase 1 snapshot of one session.
+struct PollInfo {
     session_id: String,
-    transcript_path: String,
+    /// The pane to read, when the session owns one.
+    owned_pane: Option<String>,
+    has_pane: bool,
+    /// Some other session owns the pane this session names.
+    pane_owned_elsewhere: bool,
+    transcript_path: Option<String>,
     current_state: Option<String>,
+    permission_mode: Option<String>,
     last_updated: Option<String>,
+    previous_source: Option<StateSource>,
+    in_grace: bool,
+    /// Consecutive unreadable readings before this cycle.
+    unreadable_streak: u32,
 }
 
-/// A state change to apply back to the session (Phase 3).
-struct StateUpdate {
+/// Phase 2 result for one session.
+struct Decision {
     session_id: String,
-    new_state: String,
-    mtime_rfc3339: String,
-    /// uuid of the latest uuid-bearing transcript entry at detection time.
-    /// Used to set `last_state_change_message_uuid` after shifting the prior
-    /// `last` value down to `prev`.
+    source: StateSource,
+    fallback: Option<Fallback>,
+    new_state: Option<String>,
+    new_mode: Option<String>,
+    /// Transcript mtime, written as `last_updated` on a state change (REG-025).
+    mtime_rfc3339: Option<String>,
     new_last_anchor_uuid: Option<String>,
+    had_owned_pane: bool,
+    /// The pane a `StateSource::Pane` decision was read from.
+    read_pane: Option<String>,
+    /// The reading matched no classification rule (SESS-037).
+    unrecognised: bool,
+    /// Consecutive unreadable readings including this one; 0 resets it.
+    unreadable_streak: u32,
 }
 
-/// Phase 1: Lock state, collect sessions that have transcript paths, unlock.
-fn collect_sessions_to_check(state: &AppState) -> Vec<SessionPollInfo> {
-    let guard = state.lock().unwrap_or_else(|e| {
-        eprintln!("[botsignal] Recovered poisoned mutex in collect_sessions_to_check");
+fn transcript_mtime(path: &str) -> Option<DateTime<Utc>> {
+    std::fs::metadata(path)
+        .ok()?
+        .modified()
+        .ok()
+        .map(Into::into)
+}
+
+/// Phase 1: snapshot every session with a pane or a transcript, and log pane
+/// conflicts (SESS-029).
+fn collect_poll_infos(state: &AppState) -> Vec<PollInfo> {
+    let mut guard = state.lock().unwrap_or_else(|e| {
+        eprintln!("[botsignal] Recovered poisoned mutex in collect_poll_infos");
         e.into_inner()
     });
-    guard
-        .sessions
-        .values()
-        .filter_map(|s| {
-            s.transcript_path.as_ref().map(|tp| SessionPollInfo {
-                session_id: s.session_id.clone(),
-                transcript_path: tp.clone(),
-                current_state: s.current_state.clone(),
-                last_updated: s.last_updated.clone(),
-            })
-        })
-        .collect()
+    let guard = &mut *guard;
+    let now = std::time::Instant::now();
+    let mut infos = Vec::new();
+    for s in guard.sessions.values() {
+        let mut owned_pane = None;
+        let mut pane_owned_elsewhere = false;
+        if let Some(pane) = &s.tmux_pane {
+            match guard.tracking.owner_of(pane).map(str::to_string) {
+                Some(owner) if owner == s.session_id => owned_pane = Some(pane.clone()),
+                Some(owner) => {
+                    pane_owned_elsewhere = true;
+                    let pair = (s.session_id.clone(), owner.clone());
+                    if guard.tracking.logged_conflicts.insert(pair) {
+                        tracing::info!(
+                            session_id = %s.session_id,
+                            owner = %owner,
+                            pane = %pane,
+                            "session names a tmux pane owned by a different session; its state comes from its transcript"
+                        );
+                    }
+                }
+                None => {}
+            }
+        }
+        let in_grace = guard
+            .tracking
+            .last_hook_at
+            .get(&s.session_id)
+            .is_some_and(|at| now.duration_since(*at) < HOOK_GRACE);
+        infos.push(PollInfo {
+            session_id: s.session_id.clone(),
+            owned_pane,
+            has_pane: s.tmux_pane.is_some(),
+            pane_owned_elsewhere,
+            transcript_path: s.transcript_path.clone(),
+            current_state: s.current_state.clone(),
+            permission_mode: s.permission_mode.clone(),
+            last_updated: s.last_updated.clone(),
+            previous_source: guard.tracking.last_source.get(&s.session_id).copied(),
+            in_grace,
+            unreadable_streak: guard
+                .tracking
+                .unreadable_streak
+                .get(&s.session_id)
+                .copied()
+                .unwrap_or(0),
+        });
+    }
+    infos
 }
 
-/// Phase 2: File I/O without holding any lock.
-/// For each session, stat the transcript file. If mtime is newer than
-/// `last_updated`, re-infer the state. If it differs, produce a StateUpdate.
-// @spec SESS-019
-fn check_transcripts(sessions: Vec<SessionPollInfo>) -> Vec<StateUpdate> {
-    let mut updates = Vec::new();
+/// Take a reading of every owned pane at once (SESS-033).
+fn read_panes(reader: &crate::models::PaneReader, infos: &[PollInfo]) -> Vec<Option<PaneReading>> {
+    std::thread::scope(|scope| {
+        let handles: Vec<_> = infos
+            .iter()
+            .map(|info| {
+                info.owned_pane
+                    .as_deref()
+                    .map(|pane| scope.spawn(move || reader(pane)))
+            })
+            .collect();
+        handles
+            .into_iter()
+            .map(|h| {
+                h.map(|h| {
+                    h.join()
+                        .unwrap_or(PaneReading::Unreadable(UnreadableReason::FailedToStart))
+                })
+            })
+            .collect()
+    })
+}
 
-    for info in sessions {
-        // stat() the transcript file to get mtime
-        let metadata = match std::fs::metadata(&info.transcript_path) {
-            Ok(m) => m,
-            Err(_) => continue,
+/// Phase 2: decide each session's state without holding the lock.
+fn decide(info: PollInfo, reading: Option<PaneReading>) -> Decision {
+    let mtime = info.transcript_path.as_deref().and_then(transcript_mtime);
+    let mut decision = Decision {
+        session_id: info.session_id.clone(),
+        source: StateSource::Transcript,
+        fallback: None,
+        new_state: None,
+        new_mode: None,
+        mtime_rfc3339: mtime.map(|m| m.to_rfc3339()),
+        new_last_anchor_uuid: None,
+        had_owned_pane: info.owned_pane.is_some(),
+        read_pane: None,
+        unrecognised: false,
+        unreadable_streak: 0,
+    };
+
+    if let Some(PaneReading::Unreadable(_)) = reading {
+        decision.unreadable_streak = info.unreadable_streak + 1;
+    }
+    match reading {
+        Some(PaneReading::Readable(c)) => {
+            decision.source = StateSource::Pane;
+            decision.read_pane = info.owned_pane.clone();
+            match c.state {
+                Some(state) if !info.in_grace => decision.new_state = Some(state.to_string()),
+                Some(_) => {}
+                None => decision.unrecognised = true,
+            }
+            if let Some(mode) = c.permission_mode
+                && info.permission_mode.as_deref() != Some(mode)
+            {
+                decision.new_mode = Some(mode.to_string());
+            }
+        }
+        // A few unreadable readings in a row keep the state on the pane
+        // (SESS-036).
+        Some(PaneReading::Unreadable(_))
+            if decision.unreadable_streak < UNREADABLE_BEFORE_FALLBACK =>
+        {
+            decision.source = StateSource::Pane;
+            decision.read_pane = info.owned_pane.clone();
+        }
+        other => {
+            decision.fallback = Some(match other {
+                Some(PaneReading::Unreadable(reason)) => Fallback::Unreadable(reason),
+                _ if info.pane_owned_elsewhere => Fallback::NotOwner,
+                _ if info.has_pane => Fallback::Unowned,
+                _ => Fallback::NoPane,
+            });
+            if !info.in_grace
+                && let Some(path) = info.transcript_path.as_deref()
+            {
+                let switched_from_pane = info.previous_source == Some(StateSource::Pane);
+                let unchanged = match (mtime, info.last_updated.as_deref()) {
+                    (Some(m), Some(last)) => {
+                        DateTime::parse_from_rfc3339(last).is_ok_and(|l| m <= l.with_timezone(&Utc))
+                    }
+                    (None, _) => true,
+                    _ => false,
+                };
+                if switched_from_pane || !unchanged {
+                    decision.new_state = Some(crate::process_discovery::infer_session_state(path));
+                }
+            }
+        }
+    }
+
+    if let Some(new) = &decision.new_state {
+        if info.current_state.as_deref() == Some(new.as_str()) {
+            decision.new_state = None;
+        } else if let Some(path) = info.transcript_path.as_deref() {
+            decision.new_last_anchor_uuid = crate::process_discovery::read_last_message_uuid(path);
+        }
+    }
+    decision
+}
+
+/// Phase 3: apply decisions under the lock, log source changes, and send one
+/// `SessionUpdated` per changed session.
+fn apply_decisions(state: &AppState, decisions: Vec<Decision>) {
+    let mut guard = state.lock().unwrap_or_else(|e| {
+        eprintln!("[botsignal] Recovered poisoned mutex in apply_decisions");
+        e.into_inner()
+    });
+    let guard = &mut *guard;
+    for d in decisions {
+        let Some(session) = guard.sessions.get_mut(&d.session_id) else {
+            continue; // removed between phases
         };
-
-        let mtime: DateTime<Utc> = match metadata.modified() {
-            Ok(t) => t.into(),
-            Err(_) => continue,
-        };
-
-        let mtime_rfc3339 = mtime.to_rfc3339();
-
-        // Skip if mtime hasn't changed since last_updated
-        if let Some(ref last) = info.last_updated
-            && let Ok(last_dt) = DateTime::parse_from_rfc3339(last)
-            && mtime <= last_dt.with_timezone(&Utc)
+        // A pane reading applies only while the session still owns the pane
+        // it was read from: a `/session-add` during the captures may have
+        // claimed it for another session, or re-registered this one on a
+        // different pane (SESS-023).
+        if let Some(pane) = &d.read_pane
+            && (guard.tracking.owner_of(pane) != Some(d.session_id.as_str())
+                || session.tmux_pane.as_deref() != Some(pane.as_str()))
         {
             continue;
         }
-
-        // Re-infer state from transcript
-        let new_state = crate::process_discovery::infer_session_state(&info.transcript_path);
-
-        // Only produce an update if the state actually changed
-        if info.current_state.as_deref() != Some(new_state.as_str()) {
-            // Capture the latest uuid-bearing transcript entry at detection
-            // time. This is read in Phase 2 (no lock held) per Decision 10.
-            let new_last_anchor_uuid =
-                crate::process_discovery::read_last_message_uuid(&info.transcript_path);
-
-            updates.push(StateUpdate {
-                session_id: info.session_id,
-                new_state,
-                mtime_rfc3339,
-                new_last_anchor_uuid,
-            });
+        if d.unreadable_streak == 0 {
+            guard.tracking.unreadable_streak.remove(&d.session_id);
+        } else {
+            guard
+                .tracking
+                .unreadable_streak
+                .insert(d.session_id.clone(), d.unreadable_streak);
         }
-    }
-
-    updates
-}
-
-/// Phase 3: Lock state, apply updates, broadcast changes.
-// @spec SESS-001, REG-025, WS-009
-fn apply_state_updates(state: &AppState, updates: &[StateUpdate]) {
-    if updates.is_empty() {
-        return;
-    }
-
-    let mut guard = state.lock().unwrap_or_else(|e| {
-        eprintln!("[botsignal] Recovered poisoned mutex in apply_state_updates");
-        e.into_inner()
-    });
-
-    for update in updates {
-        if let Some(session) = guard.sessions.get_mut(&update.session_id) {
-            // Re-check that the inferred state still differs from the stored
-            // state under the lock, so we don't shift anchors if a concurrent
-            // writer (e.g. /notify) already moved current_state to match.
-            if session.current_state.as_deref() == Some(update.new_state.as_str()) {
-                continue;
+        if d.unrecognised {
+            if guard
+                .tracking
+                .logged_unrecognised
+                .insert(d.session_id.clone())
+            {
+                tracing::info!(
+                    session_id = %d.session_id,
+                    "session's pane shows an unrecognised screen; keeping its state"
+                );
             }
+        } else if d.source == StateSource::Pane && d.unreadable_streak == 0 {
+            guard.tracking.logged_unrecognised.remove(&d.session_id);
+        }
 
+        let previous = guard
+            .tracking
+            .last_source
+            .insert(d.session_id.clone(), d.source);
+        let reason = d.fallback.map_or("pane readable", Fallback::reason);
+        match previous {
+            Some(prev) if prev != d.source => tracing::info!(
+                session_id = %d.session_id,
+                from = prev.as_str(),
+                to = d.source.as_str(),
+                reason,
+                "state source changed"
+            ),
+            None if d.had_owned_pane && d.source == StateSource::Transcript => tracing::info!(
+                session_id = %d.session_id,
+                from = StateSource::Pane.as_str(),
+                to = d.source.as_str(),
+                reason,
+                "state source changed"
+            ),
+            _ => {}
+        }
+        if d.fallback == Some(Fallback::NoPane)
+            && guard.tracking.logged_no_pane.insert(d.session_id.clone())
+        {
             tracing::info!(
-                session_id = %update.session_id,
+                session_id = %d.session_id,
+                "session has no tmux pane; its state comes from its transcript"
+            );
+        }
+
+        // A hook handled after this cycle's snapshot still holds the state
+        // (SESS-025): the reading predates it.
+        let in_grace = guard
+            .tracking
+            .last_hook_at
+            .get(&d.session_id)
+            .is_some_and(|at| at.elapsed() < HOOK_GRACE);
+        let mut changed = false;
+        if let Some(new_state) = d.new_state.filter(|_| !in_grace)
+            && session.current_state.as_deref() != Some(new_state.as_str())
+        {
+            tracing::info!(
+                session_id = %d.session_id,
                 old_state = ?session.current_state,
-                new_state = %update.new_state,
+                new_state = %new_state,
+                source = d.source.as_str(),
                 "State poller detected state change"
             );
-
-            // Lagging two-anchor shift: prev = current; current = uuid_at_detection.
-            let prior_last = session.last_state_change_message_uuid.clone();
-            session.prev_state_change_message_uuid = prior_last;
-            session.last_state_change_message_uuid = update.new_last_anchor_uuid.clone();
-
-            session.current_state = Some(update.new_state.clone());
-            session.last_updated = Some(update.mtime_rfc3339.clone());
+            session.prev_state_change_message_uuid = session.last_state_change_message_uuid.take();
+            session.last_state_change_message_uuid = d.new_last_anchor_uuid;
+            session.current_state = Some(new_state);
+            // A pane reading has no file time of its own (REG-025).
+            session.last_updated = Some(match d.source {
+                StateSource::Pane => Utc::now().to_rfc3339(),
+                StateSource::Transcript => {
+                    d.mtime_rfc3339.unwrap_or_else(|| Utc::now().to_rfc3339())
+                }
+            });
+            changed = true;
+        }
+        if let Some(mode) = d.new_mode
+            && session.permission_mode.as_deref() != Some(mode.as_str())
+        {
+            session.permission_mode = Some(mode);
+            changed = true;
+        }
+        if changed {
             let snapshot = session.clone();
             guard.broadcast(StateEvent::SessionUpdated { session: snapshot });
         }
-        // If the session was removed between phases, safely skip it
     }
 }
 
-/// Orchestrator: collect → check → apply (two lock acquisitions, no lock during I/O).
+/// One poll cycle: collect → read panes and transcripts → apply. The lock is
+/// never held across a capture or a file read.
+// @spec SESS-001, SESS-019, SESS-023, SESS-024, SESS-025, SESS-026, SESS-027, SESS-029, SESS-031, SESS-033, SESS-034, SESS-035, SESS-036, SESS-037, REG-025, WS-009
 pub fn poll_state_shared(state: &AppState) {
-    let sessions = collect_sessions_to_check(state);
-    let updates = check_transcripts(sessions);
-    apply_state_updates(state, &updates);
+    let infos = collect_poll_infos(state);
+    if infos.is_empty() {
+        return;
+    }
+    let reader = state
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .pane_reader
+        .clone();
+    let readings = read_panes(&reader, &infos);
+    let decisions = infos
+        .into_iter()
+        .zip(readings)
+        .map(|(info, reading)| decide(info, reading))
+        .collect();
+    apply_decisions(state, decisions);
 }
 
-/// Spawn a background task that polls transcript files every 5 seconds.
+/// Spawn the background poller: each cycle starts `POLL_INTERVAL` after the
+/// previous one finishes.
 // @spec SESS-018
 pub fn spawn_state_poller(state: AppState) {
     tokio::spawn(async move {
         loop {
-            tokio::time::sleep(std::time::Duration::from_secs(5)).await;
-            poll_state_shared(&state);
+            tokio::time::sleep(POLL_INTERVAL).await;
+            let s = state.clone();
+            let _ = tokio::task::spawn_blocking(move || poll_state_shared(&s)).await;
         }
     });
+}
+
+/// Seed the registry with sessions found at startup. Sessions come newest
+/// process first; the first to name a pane owns it. Each owner takes one pane
+/// reading for both its state and its permission mode; others keep what
+/// discovery gave them.
+// @spec SESS-011, SESS-028, DISC-017
+pub fn register_discovered(state: &AppState, sessions: Vec<Session>) {
+    let (reader, mut sessions) = {
+        let mut guard = state.lock().unwrap_or_else(|e| e.into_inner());
+        let mut kept = Vec::new();
+        let mut claimed = std::collections::HashSet::new();
+        for session in sessions {
+            if guard.sessions.contains_key(&session.session_id) {
+                continue;
+            }
+            let owns = match &session.tmux_pane {
+                Some(pane) if claimed.insert(pane.clone()) => {
+                    claim_pane(&mut guard, pane, &session.session_id, session.pid)
+                }
+                _ => false,
+            };
+            kept.push((session, owns));
+        }
+        (guard.pane_reader.clone(), kept)
+    };
+
+    let readings: Vec<Option<PaneReading>> = std::thread::scope(|scope| {
+        let handles: Vec<_> = sessions
+            .iter()
+            .map(|(s, owns)| {
+                let reader = &reader;
+                s.tmux_pane
+                    .as_deref()
+                    .filter(|_| *owns)
+                    .map(|pane| scope.spawn(move || reader(pane)))
+            })
+            .collect();
+        handles
+            .into_iter()
+            .map(|h| {
+                h.map(|h| {
+                    h.join()
+                        .unwrap_or(PaneReading::Unreadable(UnreadableReason::FailedToStart))
+                })
+            })
+            .collect()
+    });
+
+    for ((session, _), reading) in sessions.iter_mut().zip(readings) {
+        if let Some(PaneReading::Readable(c)) = reading {
+            if let Some(state) = c.state {
+                session.current_state = Some(state.to_string());
+            }
+            if let Some(mode) = c.permission_mode {
+                session.permission_mode = Some(mode.to_string());
+            }
+        }
+    }
+
+    let mut guard = state.lock().unwrap_or_else(|e| e.into_inner());
+    for (session, _) in sessions {
+        guard
+            .sessions
+            .entry(session.session_id.clone())
+            .or_insert(session);
+    }
 }
 
 /// Exposed helpers for integration tests.
 pub mod testing {
     use super::*;
 
-    /// Expose internals for integration tests.
-    pub fn collect_sessions_to_check_pub(
-        state: &AppState,
-    ) -> Vec<(String, String, Option<String>, Option<String>)> {
-        collect_sessions_to_check(state)
-            .into_iter()
-            .map(|s| {
-                (
-                    s.session_id,
-                    s.transcript_path,
-                    s.current_state,
-                    s.last_updated,
-                )
-            })
-            .collect()
-    }
-
-    pub fn check_transcripts_pub(
-        sessions: Vec<(String, String, Option<String>, Option<String>)>,
-    ) -> Vec<(String, String, String)> {
-        let infos: Vec<SessionPollInfo> = sessions
-            .into_iter()
-            .map(|(id, path, state, updated)| SessionPollInfo {
-                session_id: id,
-                transcript_path: path,
-                current_state: state,
-                last_updated: updated,
-            })
-            .collect();
-        check_transcripts(infos)
-            .into_iter()
-            .map(|u| (u.session_id, u.new_state, u.mtime_rfc3339))
-            .collect()
-    }
-
-    /// Anchor-aware variant: callers pass `(session_id, new_state, mtime, new_last_anchor_uuid)`
-    /// so anchor-shift behavior can actually be exercised from tests. The
-    /// 3-tuple `apply_state_updates_pub` below predates the anchor logic and
-    /// hardcodes the anchor to `None`; prefer this entry point for new tests.
-    pub fn apply_state_updates_with_anchor_pub(
-        state: &AppState,
-        updates: Vec<(String, String, String, Option<String>)>,
-    ) {
-        let updates: Vec<StateUpdate> = updates
-            .into_iter()
-            .map(|(id, new_state, mtime, anchor)| StateUpdate {
-                session_id: id,
-                new_state,
-                mtime_rfc3339: mtime,
-                new_last_anchor_uuid: anchor,
-            })
-            .collect();
-        apply_state_updates(state, &updates);
-    }
-
+    /// Run the apply phase alone with transcript-sourced updates of
+    /// `(session_id, new_state, mtime)`, as if the session had been removed
+    /// or changed after the poller's snapshot.
     pub fn apply_state_updates_pub(state: &AppState, updates: Vec<(String, String, String)>) {
-        let updates: Vec<StateUpdate> = updates
+        let decisions = updates
             .into_iter()
-            .map(|(id, new_state, mtime)| StateUpdate {
+            .map(|(id, new_state, mtime)| Decision {
                 session_id: id,
-                new_state,
-                mtime_rfc3339: mtime,
+                source: StateSource::Transcript,
+                fallback: Some(Fallback::NoPane),
+                new_state: Some(new_state),
+                new_mode: None,
+                mtime_rfc3339: Some(mtime),
                 new_last_anchor_uuid: None,
+                had_owned_pane: false,
+                read_pane: None,
+                unrecognised: false,
+                unreadable_streak: 0,
             })
             .collect();
-        apply_state_updates(state, &updates);
+        apply_decisions(state, decisions);
     }
 }

@@ -32,29 +32,52 @@ fn lock_state(state: &AppState) -> std::sync::MutexGuard<'_, crate::models::Stat
     })
 }
 
-// @spec REG-005, REG-006, REG-007, REG-008, REG-009, REG-010, REG-011, REG-012, REG-024, REG-032, REG-033, SESS-003, WS-003
+// @spec REG-005, REG-006, REG-007, REG-008, REG-009, REG-010, REG-011, REG-012, REG-024, REG-032, REG-033, SESS-003, SESS-028, WS-003
 pub async fn session_add(
     State(state): State<AppState>,
     Json(req): Json<SessionAddRequest>,
 ) -> StatusCode {
     info!(session_id = %req.session_id, "POST /session-add");
     debug!(?req, "session-add request details");
+    // Claim the pane before reading it, so the reading belongs to this
+    // session. The capture and the tmux context lookup run subprocesses, so
+    // they run off the async workers.
+    let pane_lookup = match req.tmux_pane.clone() {
+        Some(pane) => {
+            let (owns, reader) = {
+                let mut s = lock_state(&state);
+                let owns = crate::state_poller::claim_pane(&mut s, &pane, &req.session_id, req.pid);
+                (owns, s.pane_reader.clone())
+            };
+            tokio::task::spawn_blocking(move || {
+                let reading = owns.then(|| reader(&pane));
+                let context = crate::tmux::resolve_tmux_context(&pane);
+                (reading, context)
+            })
+            .await
+            .ok()
+        }
+        None => None,
+    };
+    let pane_reading = pane_lookup.as_ref().and_then(|(reading, _)| *reading);
     let permission_mode = req.permission_mode.or_else(|| {
-        req.transcript_path
-            .as_deref()
-            .and_then(crate::process_discovery::parse_permission_mode)
+        pane_reading
+            .and_then(|r| r.permission_mode())
+            .map(str::to_string)
     });
     let branch = req.cwd.as_deref().and_then(resolve_git_branch);
-    let (tmux_session_name, tmux_window_name) = req
-        .tmux_pane
-        .as_deref()
-        .and_then(crate::tmux::resolve_tmux_context)
+    let (tmux_session_name, tmux_window_name) = pane_lookup
+        .and_then(|(_, context)| context)
         .map(|ctx| (Some(ctx.session_name), Some(ctx.window_name)))
         .unwrap_or((None, None));
-    let current_state = req
-        .transcript_path
-        .as_deref()
-        .map(crate::process_discovery::infer_session_state)
+    let current_state = pane_reading
+        .and_then(|r| r.state())
+        .map(str::to_string)
+        .or_else(|| {
+            req.transcript_path
+                .as_deref()
+                .map(crate::process_discovery::infer_session_state)
+        })
         .unwrap_or_else(|| "active".to_string());
     let last_state_change_message_uuid = req
         .transcript_path
@@ -85,7 +108,7 @@ pub async fn session_add(
     StatusCode::OK
 }
 
-// @spec REG-013, REG-014, REG-034, WS-004
+// @spec REG-013, REG-014, REG-034, SESS-030, WS-004
 pub async fn session_remove(
     State(state): State<AppState>,
     Json(req): Json<SessionRemoveRequest>,
@@ -94,6 +117,7 @@ pub async fn session_remove(
     debug!(?req, "session-remove request details");
     let mut s = lock_state(&state);
     s.stale_candidates.remove(&req.session_id);
+    s.tracking.forget_session(&req.session_id);
     if s.sessions.remove(&req.session_id).is_some() {
         s.broadcast(StateEvent::SessionRemoved {
             session_id: req.session_id,
@@ -119,7 +143,7 @@ pub struct NotifyResponse {
     pub subtitle: Option<String>,
 }
 
-// @spec NOTIF-002, NOTIF-003, NOTIF-004, NOTIF-005, NOTIF-006, NOTIF-007, NOTIF-008, NOTIF-009, NOTIF-010, NOTIF-011, NOTIF-014, NOTIF-018, NOTIF-019, NOTIF-022, SESS-001, SESS-005, SESS-006, SESS-007, SESS-010, REG-024, WS-007
+// @spec NOTIF-002, NOTIF-003, NOTIF-004, NOTIF-005, NOTIF-006, NOTIF-007, NOTIF-008, NOTIF-009, NOTIF-010, NOTIF-011, NOTIF-014, NOTIF-018, NOTIF-019, NOTIF-022, SESS-001, SESS-005, SESS-006, SESS-007, SESS-010, REG-024, WS-007, SESS-025
 pub async fn notify(
     State(state): State<AppState>,
     Json(req): Json<NotifyRequest>,
@@ -222,6 +246,7 @@ pub async fn notify(
                         session_id: req.session_id.clone(),
                         state: new_state.to_string(),
                     });
+                    s.tracking.record_hook(&req.session_id);
                     break;
                 }
                 Some(_) => continue, // state moved under us — retry with a fresh snapshot
@@ -245,6 +270,9 @@ pub async fn notify(
                     session_id: req.session_id.clone(),
                     state: new_state.to_string(),
                 });
+                // Under the same lock as the write, so the poller cannot
+                // overwrite the hook's state before the window starts.
+                s.tracking.record_hook(&req.session_id);
                 break;
             }
             Some(_) => continue, // state moved under us — retry with a fresh snapshot
@@ -301,7 +329,7 @@ pub const VALID_STATES: &[&str] = &[
     "waiting_for_permission",
 ];
 
-// @spec SESS-001, SESS-008, SESS-009, SESS-010, REG-024, WS-006
+// @spec SESS-001, SESS-008, SESS-009, SESS-010, REG-024, WS-006, SESS-025
 pub async fn state_update(
     State(state): State<AppState>,
     Json(req): Json<StateUpdateRequest>,
@@ -348,6 +376,7 @@ pub async fn state_update(
                         session_id: req.session_id.clone(),
                         state: req.state.clone(),
                     });
+                    s.tracking.record_hook(&req.session_id);
                     return StatusCode::OK;
                 }
                 Some(_) => continue, // state moved under us — retry with a fresh snapshot
@@ -371,6 +400,7 @@ pub async fn state_update(
                     session_id: req.session_id.clone(),
                     state: req.state.clone(),
                 });
+                s.tracking.record_hook(&req.session_id);
                 return StatusCode::OK;
             }
             Some(_) => continue, // state moved under us — retry with a fresh snapshot

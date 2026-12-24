@@ -115,14 +115,15 @@ Mixing wall-clock and file-mtime into one field is intentional and load-bearing:
 
 ## Relies on
 
-- Registration's permission-mode fallback is the pane reading's status-bar mode (`pane-reading` § Permission mode from the status bar, PANE-020, PANE-021). Pinned by a registration test that feeds a fixture capture through a fake runner (to be written with this change).
+- Registration's permission-mode fallback is the pane reading's status-bar mode (`pane-reading` § Permission mode from the status bar, PANE-020, PANE-021). Pinned by `registration_takes_permission_mode_from_the_body_then_the_pane` in `tests/pane_state_source_tests.rs`, which classifies a fixture capture.
+- Deregistration leaves a pane the removed session owned without an owner (`session-state` § Choosing a session's state source, *One session per pane*, SESS-030). Pinned by `removing_the_owner_leaves_the_pane_without_one` in `tests/pane_state_source_tests.rs`.
 
 ## Segment boundaries
 
 - **session-state** owns `current_state` and both anchors: the value set, the inference rules, the transition sources, and what registration seeds them to (`SESS-001`, `SESS-003`). This segment owns only their presence on the record and their wire policy.
 - **discovery** owns how sessions found at startup are constructed and matched (`DISC-*`); they land in this registry through the same map, with `last_updated` on the mtime clock.
 - **reaper** owns automatic removal and its grace period (`REAP-*`), including when a stale-candidate record is added; this segment holds the records on `State` and clears a session's on registration and removal.
-- **transcripts** owns the JSONL reading utilities — the tail read behind `last_lines`, the permission-mode parse, the last-uuid scan (`TRANS-*`). This segment owns where their results land.
+- **transcripts** owns the JSONL reading utilities — the tail read behind `last_lines` and the last-uuid scan (`TRANS-*`). This segment owns where their results land.
 - **websocket** owns event types, payload encoding, and delivery guarantees (`WS-*`); `SessionAdded`, `SessionRemoved`, and the `StateChanged` that pinning reuses are emitted from here.
 - **cli** owns hook payload parsing, the client-side `terminal_app` resolution that produces the `"tmux"` sentinel, and sending the session's pid (`CLI-*`); this segment stores what it sends.
 - **auth** owns the Bearer requirement in front of all five endpoints (`AUTH-*`).
