@@ -21,37 +21,68 @@ concurrency:
 env:
   CARGO_TERM_COLOR: always
   RUST_BACKTRACE: 1
+  # The version used locally: a newer clippy adds lints, which `-D warnings` turns
+  # into failures. Bump it when upgrading Rust locally.
+  RUST_VERSION: 1.93.1
 
+# Both jobs run the same steps:
+#   - `cargo fetch --locked` fails on a stale Cargo.lock, which cargo would
+#     otherwise update on the runner.
+#   - scripts/lint.sh is the script behind `cargo make lint`, so local and CI run
+#     the same commands.
+#   - Tests run even when lint fails, so one run reports both.
+#
+# "lint and test" is the gate. It runs on Ubuntu because macOS runners can queue
+# for many minutes. "macos" reports but must not be a required check. It is the
+# only job that lints and tests src/platform/macos.rs, so look at it when it
+# fails. Tests that need macOS are marked #[cfg(target_os = "macos")].
 jobs:
   check:
     name: lint and test
-    # macOS is the only supported platform: src/platform/macos.rs and its
-    # dependencies aren't compiled anywhere else.
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: ${{ env.RUST_VERSION }}
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-nextest
+      - name: Cargo.lock is up to date
+        run: cargo fetch --locked
+      - name: fmt and clippy
+        id: lint
+        run: ./scripts/lint.sh
+      - name: tests
+        if: ${{ !cancelled() && steps.lint.outcome != 'skipped' }}
+        run: cargo nextest run --no-fail-fast
+
+  macos:
+    name: macos
     runs-on: macos-latest
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      # Pinned to the version used locally: a newer clippy adds lints, which
-      # `-D warnings` turns into failures. Bump it when upgrading Rust locally.
       - uses: dtolnay/rust-toolchain@master
         with:
-          toolchain: 1.93.1
+          toolchain: ${{ env.RUST_VERSION }}
           components: rustfmt, clippy
       - uses: Swatinem/rust-cache@v2
       - uses: taiki-e/install-action@v2
         with:
           tool: cargo-nextest
-      # Without this, cargo would update a stale Cargo.lock on the runner and test
-      # versions that aren't committed.
       - name: Cargo.lock is up to date
         run: cargo fetch --locked
-      # The script behind `cargo make lint`, so local and CI run the same commands.
       - name: fmt and clippy
         id: lint
         run: ./scripts/lint.sh
-      # Report test results even when lint fails.
       - name: tests
         if: ${{ !cancelled() && steps.lint.outcome != 'skipped' }}
         run: cargo nextest run --no-fail-fast
