@@ -24,12 +24,15 @@ impl Fixture {
         let claude = dir.path().join("claude");
         std::fs::copy("/bin/bash", &claude).unwrap();
         // macOS kills a copied system binary until it is signed again.
-        let signed = Command::new("codesign")
-            .args(["--force", "--sign", "-"])
-            .arg(&claude)
-            .output()
-            .unwrap();
-        assert!(signed.status.success(), "{signed:?}");
+        #[cfg(target_os = "macos")]
+        {
+            let signed = Command::new("codesign")
+                .args(["--force", "--sign", "-"])
+                .arg(&claude)
+                .output()
+                .unwrap();
+            assert!(signed.status.success(), "{signed:?}");
+        }
 
         std::fs::write(
             dir.path().join("payload.json"),
