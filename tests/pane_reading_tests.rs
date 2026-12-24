@@ -23,8 +23,9 @@ fn fixture(name: &str) -> String {
     std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("reading {path}: {e}"))
 }
 
+/// The reported state, with `"unrecognised"` standing for no state (PANE-018).
 fn state_of(text: &str) -> &'static str {
-    classify(text).state
+    classify(text).state.unwrap_or("unrecognised")
 }
 
 fn mode_of(text: &str) -> Option<&'static str> {
@@ -60,6 +61,7 @@ const FIXTURES: &[(&str, &str, Option<&str>)] = &[
     ("idle-done", "idle", Some("auto")),
     ("idle-fresh", "idle", Some("auto")),
     ("idle-interrupted", "idle", Some("auto")),
+    ("idle-renamed", "idle", Some("auto")),
     ("idle-typing", "idle", Some("auto")),
     ("mode-accept-edits", "idle", Some("acceptEdits")),
     ("mode-auto", "idle", Some("auto")),
@@ -76,7 +78,7 @@ const FIXTURES: &[(&str, &str, Option<&str>)] = &[
 fn every_fixture_reads_as_its_named_state_and_mode() {
     for (name, state, mode) in FIXTURES {
         let got = classify(&fixture(name));
-        assert_eq!(got.state, *state, "state of {name}");
+        assert_eq!(got.state, Some(*state), "state of {name}");
         assert_eq!(got.permission_mode, *mode, "permission mode of {name}");
     }
 }
@@ -105,7 +107,7 @@ fn the_fixture_table_names_every_capture_in_the_directory() {
 #[test]
 fn every_reported_state_is_a_session_state_value() {
     for (name, _, _) in FIXTURES {
-        let state = classify(&fixture(name)).state;
+        let state = classify(&fixture(name)).state.unwrap();
         assert!(
             VALID_STATES.contains(&state),
             "{name} reported {state}, not a session state"
@@ -144,8 +146,9 @@ fn rule_then_lines(after: usize) -> String {
 fn only_the_last_forty_lines_are_classified() {
     // Rule line exactly 40 lines from the bottom: inside the window.
     assert_eq!(state_of(&rule_then_lines(38)), "active");
-    // Rule line 41 lines from the bottom: outside it.
-    assert_eq!(state_of(&rule_then_lines(39)), "idle");
+    // Rule line 41 lines from the bottom: outside it, so nothing marks the
+    // screen.
+    assert_eq!(state_of(&rule_then_lines(39)), "unrecognised");
 }
 
 // @spec PANE-002
@@ -177,6 +180,37 @@ fn an_indented_rule_line_counts_and_a_blank_line_does_not() {
     // bottom region still holds `esc to interrupt`.
     let with_blank = screen(&["done"], "", &["", "  esc to interrupt"]);
     assert_eq!(state_of(&with_blank), "active");
+}
+
+// @spec PANE-006
+#[test]
+fn a_labelled_input_box_border_is_a_rule_line() {
+    // After `/rename`, the input box's top border carries the session name.
+    assert_eq!(state_of(&fixture("idle-renamed")), "idle");
+    let working = screen(
+        &["✽ Baking… (3s)"],
+        "",
+        &["  ⏵⏵ auto mode on (shift+tab to cycle)"],
+    )
+    .replacen(RULE, "──────────────────────────────── my-session ─", 1);
+    assert_eq!(state_of(&working), "active");
+
+    // Lines that only resemble a labelled border are not rule lines.
+    for not_a_rule in [
+        "── x ─",
+        "──── label",
+        "label ────",
+        "────  ─",
+        "──── a ─ b ─",
+    ] {
+        // Taken for a rule line, it would hide the spinner paragraph below it.
+        let text = [not_a_rule, "", "✽ Baking… (3s)"].join("\n");
+        assert_eq!(
+            state_of(&text),
+            "active",
+            "{not_a_rule:?} was taken for a rule line"
+        );
+    }
 }
 
 // @spec PANE-007
@@ -275,12 +309,61 @@ fn a_question_in_earlier_output_does_not_make_a_dialog() {
         " ↑/↓ to choose · esc to cancel",
     ]
     .join("\n");
-    assert_eq!(state_of(&text), "idle");
+    assert_eq!(state_of(&text), "unrecognised");
 }
 
-// @spec PANE-016
+// @spec PANE-012
 #[test]
-fn an_unrecognized_esc_to_cancel_dialog_reads_idle() {
+fn a_permission_question_wrapped_over_lines_still_matches() {
+    let dialog = |question: &[&str]| {
+        let mut lines = vec![RULE, " Create file"];
+        lines.extend_from_slice(question);
+        lines.extend_from_slice(&[" ❯ 1. Yes", "   2. No", "", " esc to cancel · tab to amend"]);
+        lines.join("\n")
+    };
+    let wrapped = dialog(&[
+        " Do you want to create some/fairly/long/path/to/a_module_",
+        " name.rs?",
+    ]);
+    assert_eq!(state_of(&wrapped), "waiting_for_permission");
+
+    // The question has to end before the options start.
+    let cut_off = dialog(&[" Do you want to create some/fairly/long/path/to/a_module_"]);
+    assert_ne!(state_of(&cut_off), "waiting_for_permission");
+    // A blank line ends it too.
+    let broken = dialog(&[" Do you want to create a_module_", "", " name.rs?"]);
+    assert_ne!(state_of(&broken), "waiting_for_permission");
+}
+
+// @spec PANE-018
+#[test]
+fn a_dialog_taller_than_the_window_is_unrecognised() {
+    // The dialog's rule line has scrolled out of the window, so there is no
+    // bottom region and no input box.
+    let mut lines: Vec<String> = (0..45).map(|i| format!("+ diff line {i}")).collect();
+    lines.extend([
+        " Do you want to make this edit to main.rs?".to_string(),
+        " ❯ 1. Yes".to_string(),
+        "   2. No".to_string(),
+        "".to_string(),
+        " Esc to cancel · Tab to amend".to_string(),
+    ]);
+    let text = lines.join("\n").replace("Esc to cancel", "esc to cancel");
+    assert_eq!(state_of(&text), "unrecognised");
+}
+
+// @spec PANE-016, PANE-018
+#[test]
+fn a_screen_that_is_not_claude_codes_is_unrecognised() {
+    // An external editor opened from a prompt: no input box, no markers.
+    let editor = ["~", "~", "\"plan.md\" 12L, 340B", "-- INSERT --"].join("\n");
+    assert_eq!(state_of(&editor), "unrecognised");
+    assert_eq!(classify(&editor).state, None);
+}
+
+// @spec PANE-018
+#[test]
+fn an_unrecognized_esc_to_cancel_dialog_is_unrecognised() {
     let text = [
         RULE,
         " Select a session to resume",
@@ -290,7 +373,7 @@ fn an_unrecognized_esc_to_cancel_dialog_reads_idle() {
         " ↑/↓ to choose · esc to cancel",
     ]
     .join("\n");
-    assert_eq!(state_of(&text), "idle");
+    assert_eq!(state_of(&text), "unrecognised");
 }
 
 // ---------------------------------------------------------------------------
@@ -529,7 +612,7 @@ fn a_reading_captures_the_visible_screen_with_a_one_second_timeout() {
     assert_eq!(
         reading,
         PaneReading::Readable(Classification {
-            state: "active",
+            state: Some("active"),
             permission_mode: Some("auto")
         })
     );

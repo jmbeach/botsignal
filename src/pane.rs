@@ -32,9 +32,9 @@ const MODE_PHRASES: [(&str, &str); 5] = [
 /// What a readable pane shows.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Classification {
-    /// One of session-state's values: `active`, `idle`, `waiting_for_user`,
-    /// `waiting_for_permission`.
-    pub state: &'static str,
+    /// One of the four session states, or `None` when the screen matches no
+    /// rule (unrecognised, PANE-018).
+    pub state: Option<&'static str>,
     /// The permission mode the status bar shows, when it shows one.
     pub permission_mode: Option<&'static str>,
 }
@@ -73,7 +73,7 @@ pub enum PaneReading {
 impl PaneReading {
     pub fn state(&self) -> Option<&'static str> {
         match self {
-            PaneReading::Readable(c) => Some(c.state),
+            PaneReading::Readable(c) => c.state,
             PaneReading::Unreadable(_) => None,
         }
     }
@@ -110,7 +110,7 @@ pub fn read_pane(pane_id: &str, runner: &dyn CommandRunner) -> PaneReading {
 }
 
 /// Classify captured pane text.
-// @spec PANE-002, PANE-006, PANE-007, PANE-008, PANE-009, PANE-010, PANE-011, PANE-012, PANE-013, PANE-014, PANE-015, PANE-016, PANE-017, PANE-020, PANE-021
+// @spec PANE-002, PANE-006, PANE-007, PANE-008, PANE-009, PANE-010, PANE-011, PANE-012, PANE-013, PANE-014, PANE-015, PANE-016, PANE-017, PANE-018, PANE-020, PANE-021
 pub fn classify(capture: &str) -> Classification {
     let window = Window::new(capture);
     Classification {
@@ -173,41 +173,38 @@ impl<'a> Window<'a> {
         Some(above[start])
     }
 
-    fn state(&self) -> &'static str {
+    fn state(&self) -> Option<&'static str> {
         let footer = self.footer();
         let bottom = self.bottom_region();
         let cancellable = footer.contains("esc to cancel");
 
         // Dialogs replace the input box and status bar, so they come first.
         if cancellable && footer.contains("enter to select") {
-            return "waiting_for_user";
+            return Some("waiting_for_user");
         }
         if cancellable
             && bottom
                 .iter()
                 .any(|l| l.trim() == "Would you like to proceed?")
         {
-            return "waiting_for_user";
+            return Some("waiting_for_user");
         }
-        if cancellable
-            && bottom.iter().any(|l| {
-                let l = l.trim();
-                l.starts_with("Do you want to") && l.ends_with('?')
-            })
-        {
-            return "waiting_for_permission";
+        if cancellable && has_permission_question(bottom) {
+            return Some("waiting_for_permission");
         }
 
         if bottom.iter().any(|l| l.contains("esc to interrupt")) {
-            return "active";
+            return Some("active");
         }
         if let Some(first) = self.latest_block_first_line() {
             let first = first.trim_start();
             if is_spinner_line(first) || is_background_agent_line(first) {
-                return "active";
+                return Some("active");
             }
         }
-        "idle"
+        // `idle` needs the input box Claude Code draws while it waits for a
+        // prompt; anything else is unrecognised.
+        (self.rules.len() >= 2 && !cancellable).then_some("idle")
     }
 
     fn permission_mode(&self) -> Option<&'static str> {
@@ -220,10 +217,55 @@ impl<'a> Window<'a> {
     }
 }
 
-/// A non-empty line made only of `─` once surrounding whitespace is removed.
+/// A horizontal rule once surrounding whitespace is removed: only `─`, or
+/// three or more `─`, a space, a label with no `─`, a space and more `─` (the
+/// input box's top border after `/rename`).
 fn is_rule_line(line: &str) -> bool {
     let t = line.trim();
-    !t.is_empty() && t.chars().all(|c| c == '─')
+    if t.is_empty() {
+        return false;
+    }
+    if t.chars().all(|c| c == '─') {
+        return true;
+    }
+    let lead = t.chars().take_while(|&c| c == '─').count();
+    let rest = t.trim_start_matches('─');
+    let label_and_space = rest.trim_end_matches('─');
+    let trail = rest.chars().count() - label_and_space.chars().count();
+    let Some(label) = label_and_space
+        .strip_prefix(' ')
+        .and_then(|l| l.strip_suffix(' '))
+    else {
+        return false;
+    };
+    lead >= 3 && trail >= 1 && !label.is_empty() && !label.contains('─')
+}
+
+/// A line beginning `Do you want to`, joined with the lines directly below it
+/// up to the first ending in `?`, stopping at a blank or option line.
+fn has_permission_question(bottom: &[&str]) -> bool {
+    bottom.iter().enumerate().any(|(i, line)| {
+        if !line.trim().starts_with("Do you want to") {
+            return false;
+        }
+        for (j, l) in bottom[i..].iter().enumerate() {
+            let t = l.trim();
+            if j > 0 && (t.is_empty() || is_option_line(t)) {
+                return false;
+            }
+            if t.ends_with('?') {
+                return true;
+            }
+        }
+        false
+    })
+}
+
+/// A dialog option: after any `❯` and whitespace, a digit followed by `.`.
+fn is_option_line(trimmed: &str) -> bool {
+    let rest = trimmed.trim_start_matches('❯').trim_start();
+    let mut chars = rest.chars();
+    matches!((chars.next(), chars.next()), (Some(d), Some('.')) if d.is_ascii_digit())
 }
 
 fn starts_with_glyph(line: &str) -> Option<&str> {
