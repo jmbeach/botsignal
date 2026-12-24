@@ -2,6 +2,18 @@
 
 This project's backlog is managed by `vat` (Versioned Addressable Tasks) — plain-markdown tasks in `backlog/`. Run `vat help` when you need to use it.
 
+## Build, test, and lint results
+
+You can run cargo yourself, including `cargo make lint` for the fmt and clippy checks. The user may also have these watchers running; each writes a log in the worktree root that you can read instead:
+
+| Task | Log | Contents |
+|---|---|---|
+| `cargo make watch` | `watch.log` | a plain `cargo clippy`, then the running daemon's debug output |
+| `cargo make watch-tests` | `watch-tests.log` | `cargo nextest run` |
+| `cargo make watch-lint` (`cargo make lint` runs once) | `lint.log` | `cargo fmt --all -- --check` and `cargo clippy --all-targets -- -D warnings` |
+
+`lint.log` ends with `lint: PASS` or `lint: FAIL` and both exit codes. If that line is missing, the run is unfinished or was interrupted. If the `started` time is older than your last edit, the result is stale: run `cargo make lint`.
+
 ## LID
 - Mode: Full
 - Version: 1.3.0
