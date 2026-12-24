@@ -31,9 +31,11 @@ fn state_with_sessions(sessions: Vec<Session>) -> State {
 #[test]
 fn session_without_transcript_path_is_skipped() {
     let state: botsignal::models::AppState =
-        Arc::new(Mutex::new(state_with_sessions(vec![
-            make_session("sess-no-path", None, Some("active")),
-        ])));
+        Arc::new(Mutex::new(state_with_sessions(vec![make_session(
+            "sess-no-path",
+            None,
+            Some("active"),
+        )])));
 
     // poll_state_shared should do nothing — no transcript to check
     state_poller::poll_state_shared(&state);
@@ -69,7 +71,10 @@ fn no_broadcast_when_state_unchanged() {
     state_poller::poll_state_shared(&state);
 
     // No broadcast should have been sent since state didn't change
-    assert!(rx.try_recv().is_err(), "No broadcast should be emitted when state is unchanged");
+    assert!(
+        rx.try_recv().is_err(),
+        "No broadcast should be emitted when state is unchanged"
+    );
 }
 
 // ---------------------------------------------------------------------------
@@ -122,8 +127,7 @@ fn session_removed_between_phases_is_safe() {
     let line = r#"{"type":"assistant","message":{"stop_reason":"end_turn","content":[]}}"#;
     std::fs::write(&path, format!("{}\n", line)).unwrap();
 
-    let state: botsignal::models::AppState =
-        Arc::new(Mutex::new(state_with_sessions(vec![])));
+    let state: botsignal::models::AppState = Arc::new(Mutex::new(state_with_sessions(vec![])));
 
     // Use the testing helpers to simulate phases manually:
     // Apply an update for a session that doesn't exist in state
@@ -212,5 +216,8 @@ fn mtime_matches_last_updated_skips_reread() {
     );
     drop(guard);
 
-    assert!(rx.try_recv().is_err(), "No broadcast when mtime matches last_updated");
+    assert!(
+        rx.try_recv().is_err(),
+        "No broadcast when mtime matches last_updated"
+    );
 }

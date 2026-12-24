@@ -149,7 +149,6 @@ fn platform_trait_with_sound_is_object_safe() {
 
 #[derive(Debug, Clone)]
 struct RecordedSoundCall {
-    title: String,
     sound: Option<String>,
 }
 
@@ -160,7 +159,12 @@ struct SoundRecordingPlatform {
 impl SoundRecordingPlatform {
     fn new() -> (Self, Arc<Mutex<Vec<RecordedSoundCall>>>) {
         let calls = Arc::new(Mutex::new(Vec::new()));
-        (SoundRecordingPlatform { calls: calls.clone() }, calls)
+        (
+            SoundRecordingPlatform {
+                calls: calls.clone(),
+            },
+            calls,
+        )
     }
 }
 
@@ -169,7 +173,7 @@ impl Platform for SoundRecordingPlatform {
 
     fn send_notification(
         &self,
-        title: &str,
+        _title: &str,
         _subtitle: Option<&str>,
         _message: &str,
         _session_id: &str,
@@ -179,7 +183,6 @@ impl Platform for SoundRecordingPlatform {
     ) {
         let mut calls = self.calls.lock().unwrap();
         calls.push(RecordedSoundCall {
-            title: title.to_string(),
             sound: sound.map(|s| s.to_string()),
         });
     }
@@ -222,21 +225,12 @@ fn platform_receives_sound_some_ping() {
 fn platform_receives_sound_none_when_not_configured() {
     let (platform, calls) = SoundRecordingPlatform::new();
 
-    platform.send_notification(
-        "Alert",
-        None,
-        "message",
-        "sess-1",
-        None,
-        "Terminal",
-        None,
-    );
+    platform.send_notification("Alert", None, "message", "sess-1", None, "Terminal", None);
 
     let recorded = calls.lock().unwrap();
     assert_eq!(recorded.len(), 1);
     assert_eq!(
-        recorded[0].sound,
-        None,
+        recorded[0].sound, None,
         "sound should be None when not configured"
     );
 }

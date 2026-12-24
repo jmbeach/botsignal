@@ -2,12 +2,12 @@ use std::collections::HashMap;
 use std::net::IpAddr;
 use std::sync::Arc;
 
+use axum::Extension;
 use axum::Json;
-use axum::extract::{FromRequest, Path, Query, State};
 use axum::extract::ws::WebSocketUpgrade;
+use axum::extract::{FromRequest, Path, Query, State};
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
-use axum::Extension;
 use tracing::{debug, info};
 
 use crate::models::*;
@@ -95,7 +95,9 @@ pub async fn session_remove(
     let mut s = lock_state(&state);
     s.stale_candidates.remove(&req.session_id);
     if s.sessions.remove(&req.session_id).is_some() {
-        s.broadcast(StateEvent::SessionRemoved { session_id: req.session_id });
+        s.broadcast(StateEvent::SessionRemoved {
+            session_id: req.session_id,
+        });
     }
     StatusCode::OK
 }
@@ -141,7 +143,12 @@ pub async fn notify(
             .cloned()
             .unwrap_or_else(|| s.terminal_app.clone());
 
-        (terminal_app, req.tmux_pane.clone(), s.tmux_resolver.clone(), s.platform.clone())
+        (
+            terminal_app,
+            req.tmux_pane.clone(),
+            s.tmux_resolver.clone(),
+            s.platform.clone(),
+        )
     };
     // Lock is dropped here — tmux_resolver may spawn a subprocess and should not hold it
 
@@ -161,10 +168,7 @@ pub async fn notify(
     );
 
     // Check if the user is already looking at the pane — if so, skip the notification.
-    let suppressed = platform.should_suppress_notification(
-        req.tmux_pane.as_deref(),
-        &terminal_app,
-    );
+    let suppressed = platform.should_suppress_notification(req.tmux_pane.as_deref(), &terminal_app);
 
     if suppressed {
         info!(session_id = %req.session_id, "notification suppressed — pane is focused");
@@ -198,7 +202,10 @@ pub async fn notify(
         let (observed_state, transcript_path_opt) = {
             let s = lock_state(&state);
             match s.sessions.get(&req.session_id) {
-                Some(session) => (session.current_state.clone(), session.transcript_path.clone()),
+                Some(session) => (
+                    session.current_state.clone(),
+                    session.transcript_path.clone(),
+                ),
                 None => break,
             }
         };
@@ -287,7 +294,12 @@ pub async fn navigate(
 }
 
 /// The values `current_state` may take (SESS-002).
-pub const VALID_STATES: &[&str] = &["active", "idle", "waiting_for_user", "waiting_for_permission"];
+pub const VALID_STATES: &[&str] = &[
+    "active",
+    "idle",
+    "waiting_for_user",
+    "waiting_for_permission",
+];
 
 // @spec SESS-001, SESS-008, SESS-009, SESS-010, REG-024, WS-006
 pub async fn state_update(
@@ -311,7 +323,11 @@ pub async fn state_update(
         let (exists, observed_state, transcript_path_opt) = {
             let s = lock_state(&state);
             match s.sessions.get(&req.session_id) {
-                Some(session) => (true, session.current_state.clone(), session.transcript_path.clone()),
+                Some(session) => (
+                    true,
+                    session.current_state.clone(),
+                    session.transcript_path.clone(),
+                ),
                 None => (false, None, None),
             }
         };
@@ -364,16 +380,16 @@ pub async fn state_update(
 }
 
 // @spec REG-021, REG-022, REG-023, REG-027, WS-008
-pub async fn pin(
-    State(state): State<AppState>,
-    Json(req): Json<PinRequest>,
-) -> StatusCode {
+pub async fn pin(State(state): State<AppState>, Json(req): Json<PinRequest>) -> StatusCode {
     info!(session_id = %req.session_id, pinned = %req.pinned, "POST /pin");
     let mut s = lock_state(&state);
     match s.sessions.get_mut(&req.session_id) {
         Some(session) => {
             session.pinned = req.pinned;
-            let current_state = session.current_state.clone().unwrap_or_else(|| "unknown".to_string());
+            let current_state = session
+                .current_state
+                .clone()
+                .unwrap_or_else(|| "unknown".to_string());
             s.broadcast(StateEvent::StateChanged {
                 session_id: req.session_id,
                 state: current_state,
@@ -551,7 +567,11 @@ pub async fn ws_handler(
             (snapshot.to_string(), rx)
         };
 
-        if socket.send(Message::Text(snapshot_json.into())).await.is_err() {
+        if socket
+            .send(Message::Text(snapshot_json.into()))
+            .await
+            .is_err()
+        {
             return;
         }
 
@@ -587,7 +607,11 @@ pub async fn ws_handler(
                             })
                         }
                     };
-                    if socket.send(Message::Text(json.to_string().into())).await.is_err() {
+                    if socket
+                        .send(Message::Text(json.to_string().into()))
+                        .await
+                        .is_err()
+                    {
                         break;
                     }
                 }
@@ -601,9 +625,14 @@ pub async fn ws_handler(
                         serde_json::json!({
                             "event": "snapshot",
                             "data": { "claudes": claudes }
-                        }).to_string()
+                        })
+                        .to_string()
                     };
-                    if socket.send(Message::Text(snapshot_json.into())).await.is_err() {
+                    if socket
+                        .send(Message::Text(snapshot_json.into()))
+                        .await
+                        .is_err()
+                    {
                         break;
                     }
                 }

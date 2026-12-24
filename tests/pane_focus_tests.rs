@@ -37,10 +37,7 @@ impl CommandRunner for OutputCapturingCommandRunner {
             args.iter().map(|s| s.to_string()).collect(),
         ));
         if self.should_fail {
-            return Err(std::io::Error::new(
-                std::io::ErrorKind::Other,
-                "simulated failure",
-            ));
+            return Err(std::io::Error::other("simulated failure"));
         }
         Ok(())
     }
@@ -55,10 +52,7 @@ impl CommandRunner for OutputCapturingCommandRunner {
             args.iter().map(|s| s.to_string()).collect(),
         ));
         if self.should_fail {
-            return Err(std::io::Error::new(
-                std::io::ErrorKind::Other,
-                "simulated failure",
-            ));
+            return Err(std::io::Error::other("simulated failure"));
         }
         Ok(std::process::Output {
             status: std::process::ExitStatus::default(),

@@ -24,8 +24,7 @@ fn ask_user_question_title_uses_question_preview() {
 
     let req = result.expect("should return Some(NotifyRequest) for AskUserQuestion payload");
     assert_eq!(
-        req.title,
-        "Q: What database should we use?",
+        req.title, "Q: What database should we use?",
         "title should be prefixed with 'Q: ' and contain the question text"
     );
     assert_ne!(

@@ -96,13 +96,20 @@ async fn ws_snapshot_includes_last_lines() {
     let json = parse_ws_message(msg);
 
     // Assert the event type is "snapshot"
-    assert_eq!(json["event"], "snapshot", "first message should be a snapshot event");
+    assert_eq!(
+        json["event"], "snapshot",
+        "first message should be a snapshot event"
+    );
 
     // Assert the snapshot contains our session with last_lines
     let claudes = json["data"]["claudes"]
         .as_array()
         .expect("snapshot data should contain a 'claudes' array");
-    assert_eq!(claudes.len(), 1, "snapshot should contain the pre-populated session");
+    assert_eq!(
+        claudes.len(),
+        1,
+        "snapshot should contain the pre-populated session"
+    );
 
     let session = &claudes[0];
     assert_eq!(session["session_id"], "ws-snapshot-session");
@@ -137,7 +144,9 @@ async fn ws_session_added_event_includes_last_lines() {
     // Create a transcript file with 6 lines (more than 5, so only last 5 returned)
     let (_file, transcript_path) = create_transcript_file(6);
 
-    let state: AppState = Arc::new(Mutex::new(State::with_platform(botsignal::platform::NoopPlatform)));
+    let state: AppState = Arc::new(Mutex::new(State::with_platform(
+        botsignal::platform::NoopPlatform,
+    )));
     let base_url = spawn_server(state).await;
     let client = reqwest::Client::new();
 

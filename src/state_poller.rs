@@ -70,8 +70,7 @@ fn check_transcripts(sessions: Vec<SessionPollInfo>) -> Vec<StateUpdate> {
         }
 
         // Re-infer state from transcript
-        let new_state =
-            crate::process_discovery::infer_session_state(&info.transcript_path);
+        let new_state = crate::process_discovery::infer_session_state(&info.transcript_path);
 
         // Only produce an update if the state actually changed
         if info.current_state.as_deref() != Some(new_state.as_str()) {
@@ -128,9 +127,7 @@ fn apply_state_updates(state: &AppState, updates: &[StateUpdate]) {
             session.current_state = Some(update.new_state.clone());
             session.last_updated = Some(update.mtime_rfc3339.clone());
             let snapshot = session.clone();
-            guard.broadcast(StateEvent::SessionUpdated {
-                session: snapshot,
-            });
+            guard.broadcast(StateEvent::SessionUpdated { session: snapshot });
         }
         // If the session was removed between phases, safely skip it
     }
@@ -159,10 +156,19 @@ pub mod testing {
     use super::*;
 
     /// Expose internals for integration tests.
-    pub fn collect_sessions_to_check_pub(state: &AppState) -> Vec<(String, String, Option<String>, Option<String>)> {
+    pub fn collect_sessions_to_check_pub(
+        state: &AppState,
+    ) -> Vec<(String, String, Option<String>, Option<String>)> {
         collect_sessions_to_check(state)
             .into_iter()
-            .map(|s| (s.session_id, s.transcript_path, s.current_state, s.last_updated))
+            .map(|s| {
+                (
+                    s.session_id,
+                    s.transcript_path,
+                    s.current_state,
+                    s.last_updated,
+                )
+            })
             .collect()
     }
 
@@ -204,10 +210,7 @@ pub mod testing {
         apply_state_updates(state, &updates);
     }
 
-    pub fn apply_state_updates_pub(
-        state: &AppState,
-        updates: Vec<(String, String, String)>,
-    ) {
+    pub fn apply_state_updates_pub(state: &AppState, updates: Vec<(String, String, String)>) {
         let updates: Vec<StateUpdate> = updates
             .into_iter()
             .map(|(id, new_state, mtime)| StateUpdate {

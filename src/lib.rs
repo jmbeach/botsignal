@@ -1,3 +1,4 @@
+pub mod daemon;
 pub mod icon;
 pub mod models;
 pub mod pane;
@@ -5,21 +6,22 @@ pub mod platform;
 pub mod process_discovery;
 pub mod reaper;
 pub mod routes;
-pub mod state_poller;
 pub mod settings;
+pub mod state_poller;
 pub mod tmux;
 
 use std::net::{IpAddr, Ipv4Addr};
 use std::sync::Arc;
 
 use axum::{
+    Extension, Json,
     extract::Request,
-    http::{header, StatusCode},
+    http::{StatusCode, header},
     middleware::{self, Next},
     response::{IntoResponse, Response},
-    Extension, Json,
 };
 use models::{AppState, NotifyRequest};
+use subtle::ConstantTimeEq;
 
 /// Truncate a string to `max` characters, appending "..." if truncated.
 // @spec CLI-020
@@ -57,10 +59,7 @@ pub fn build_notify_request(raw: &serde_json::Value) -> Option<NotifyRequest> {
             })
         }
         Some("PreToolUse") => {
-            let tool_name = raw
-                .get("tool_name")
-                .and_then(|v| v.as_str())
-                .unwrap_or("");
+            let tool_name = raw.get("tool_name").and_then(|v| v.as_str()).unwrap_or("");
             if tool_name != "AskUserQuestion" {
                 return None;
             }
@@ -150,7 +149,7 @@ pub fn build_router(state: AppState) -> axum::Router {
 }
 
 /// Auth middleware: validates Bearer token from Authorization header.
-// @spec AUTH-013, AUTH-014, AUTH-015, AUTH-016, AUTH-017
+// @spec AUTH-013, AUTH-014, AUTH-015, AUTH-016, AUTH-017, AUTH-018
 async fn auth_middleware(
     Extension(api_key): Extension<Arc<String>>,
     request: Request,
@@ -170,7 +169,7 @@ async fn auth_middleware(
                     StatusCode::UNAUTHORIZED,
                     Json(serde_json::json!({"error": "invalid authorization format"})),
                 )
-                    .into_response()
+                    .into_response();
             }
         },
         None => {
@@ -179,7 +178,7 @@ async fn auth_middleware(
                 StatusCode::UNAUTHORIZED,
                 Json(serde_json::json!({"error": "missing authorization header"})),
             )
-                .into_response()
+                .into_response();
         }
     };
 
@@ -193,7 +192,8 @@ async fn auth_middleware(
     }
 
     let token = &auth_value[7..];
-    if token != api_key.as_str() {
+    let matches: bool = token.as_bytes().ct_eq(api_key.as_bytes()).into();
+    if !matches {
         tracing::warn!(%method, %uri, "rejected request: invalid api key");
         return (
             StatusCode::UNAUTHORIZED,
@@ -208,11 +208,7 @@ async fn auth_middleware(
 /// Build the axum router with auth middleware layer.
 /// Defaults to loopback bind address for WebSocket access.
 pub fn build_authenticated_router(state: AppState, api_key: impl Into<String>) -> axum::Router {
-    build_authenticated_router_with_bind_addr(
-        state,
-        api_key,
-        IpAddr::V4(Ipv4Addr::LOCALHOST),
-    )
+    build_authenticated_router_with_bind_addr(state, api_key, IpAddr::V4(Ipv4Addr::LOCALHOST))
 }
 
 /// Build the axum router with auth middleware layer and explicit bind address.
@@ -241,10 +237,7 @@ pub fn build_authenticated_router_with_bind_addr(
 
     axum::Router::new()
         .route("/ws", get(routes::ws_handler))
-        .merge(
-            routes()
-                .layer(middleware::from_fn(auth_middleware)),
-        )
+        .merge(routes().layer(middleware::from_fn(auth_middleware)))
         .layer(Extension(api_key))
         .layer(Extension(bind_addr))
         .with_state(state)

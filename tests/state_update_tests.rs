@@ -1,14 +1,13 @@
 mod common;
 
-use botsignal::models::{
-    AppState, NotifyRequest, State,
-    StateUpdateRequest, StatusResponse,
-};
+use botsignal::models::{AppState, NotifyRequest, State, StateUpdateRequest, StatusResponse};
 use std::sync::{Arc, Mutex};
 
 /// Spin up the daemon on a random port and return the base URL.
 async fn start_server() -> String {
-    let state: AppState = Arc::new(Mutex::new(State::with_platform(botsignal::platform::NoopPlatform)));
+    let state: AppState = Arc::new(Mutex::new(State::with_platform(
+        botsignal::platform::NoopPlatform,
+    )));
     let app = botsignal::build_router(state);
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();
@@ -21,10 +20,9 @@ async fn start_server() -> String {
 /// Spin up the daemon with a pre-registered session.
 async fn start_server_with_session(session_id: &str) -> String {
     let mut state_inner = State::with_platform(botsignal::platform::NoopPlatform);
-    state_inner.sessions.insert(
-        session_id.into(),
-        common::session(session_id),
-    );
+    state_inner
+        .sessions
+        .insert(session_id.into(), common::session(session_id));
     let state: AppState = Arc::new(Mutex::new(state_inner));
     let app = botsignal::build_router(state);
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -262,7 +260,11 @@ async fn state_update_active_is_idempotent() {
         .await
         .unwrap();
 
-    assert_eq!(resp.status(), 200, "Setting active on already-active session should return 200");
+    assert_eq!(
+        resp.status(),
+        200,
+        "Setting active on already-active session should return 200"
+    );
 
     let raw: serde_json::Value = client
         .get(format!("{base}/status"))

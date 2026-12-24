@@ -30,6 +30,19 @@ fn make_process(pid: u32, cwd: &str) -> ProcessInfo {
     }
 }
 
+/// Helper: create a directory and a symlink to it, returning the link's path and
+/// the directory's canonical path. Both last as long as the returned `TempDir`.
+fn symlinked_dir() -> (tempfile::TempDir, String, String) {
+    let dir = tempfile::tempdir().unwrap();
+    let real = dir.path().canonicalize().unwrap().join("real");
+    let link = dir.path().join("link");
+    std::fs::create_dir(&real).unwrap();
+    std::os::unix::fs::symlink(&real, &link).unwrap();
+    let text = |p: &std::path::Path| p.to_str().unwrap().to_string();
+    let (link, real) = (text(&link), text(&real));
+    (dir, link, real)
+}
+
 /// Helper: build shared state pre-loaded with sessions.
 fn state_with_sessions(sessions: Vec<Session>) -> AppState {
     let mut state = State::with_platform(botsignal::platform::NoopPlatform);
@@ -43,7 +56,13 @@ fn state_with_sessions(sessions: Vec<Session>) -> AppState {
 fn stale_after_one_sweep(sessions: Vec<Session>, processes: &[ProcessInfo]) -> Vec<String> {
     let state = state_with_sessions(sessions);
     run_sweep_shared(&state, processes);
-    let mut stale: Vec<String> = state.lock().unwrap().stale_candidates.iter().cloned().collect();
+    let mut stale: Vec<String> = state
+        .lock()
+        .unwrap()
+        .stale_candidates
+        .iter()
+        .cloned()
+        .collect();
     stale.sort();
     stale
 }
@@ -144,21 +163,23 @@ fn dead_session_is_reaped_while_its_sibling_in_the_same_directory_stays() {
 // @spec REAP-020, REAP-022
 #[test]
 fn symlinked_cwd_matches_the_resolved_directory_and_is_not_rewritten() {
-    // The kernel reports /private/tmp for a process started in /tmp.
-    let state = state_with_sessions(vec![make_session("sess-1", "/tmp")]);
-    run_sweep_shared(&state, &[make_process(100, "/private/tmp")]);
+    // The kernel reports the real directory for a process started in a symlink.
+    let (_dir, link, real) = symlinked_dir();
+    let state = state_with_sessions(vec![make_session("sess-1", &link)]);
+    run_sweep_shared(&state, &[make_process(100, &real)]);
 
     let state = state.lock().unwrap();
-    assert!(state.stale_candidates.is_empty(), "/tmp is /private/tmp");
-    assert_eq!(state.sessions["sess-1"].cwd.as_deref(), Some("/tmp"));
+    assert!(state.stale_candidates.is_empty(), "{link} is {real}");
+    assert_eq!(state.sessions["sess-1"].cwd.as_deref(), Some(&*link));
 }
 
 // @spec REAP-020
 #[test]
 fn a_process_directory_is_canonicalized_too() {
+    let (_dir, link, real) = symlinked_dir();
     let stale = stale_after_one_sweep(
-        vec![make_session("sess-1", "/private/tmp")],
-        &[make_process(100, "/tmp")],
+        vec![make_session("sess-1", &real)],
+        &[make_process(100, &link)],
     );
     assert!(stale.is_empty(), "got stale: {stale:?}");
 }
@@ -221,15 +242,18 @@ fn relative_cwd_is_not_resolved_against_the_daemons_directory() {
 // @spec REAP-021
 #[test]
 fn the_locked_sweep_does_no_canonicalization_of_its_own() {
-    let processes = [make_process(100, "/private/tmp")];
+    let (_dir, link, real) = symlinked_dir();
+    let processes = [make_process(100, &real)];
     let sweep_with = |resolved| {
         let mut state = State::with_platform(botsignal::platform::NoopPlatform);
-        state.sessions.insert("sess-1".into(), make_session("sess-1", "/tmp"));
+        state
+            .sessions
+            .insert("sess-1".into(), make_session("sess-1", &link));
         run_sweep(&mut state, &processes, &resolved);
         state.stale_candidates.is_empty()
     };
-    assert!(!sweep_with(Default::default()), "resolved /tmp by itself");
-    assert!(sweep_with(resolve_cwds(["/tmp", "/private/tmp"])));
+    assert!(!sweep_with(Default::default()), "resolved {link} by itself");
+    assert!(sweep_with(resolve_cwds([link.as_str(), real.as_str()])));
 }
 
 // ---------------------------------------------------------------------------
@@ -239,9 +263,7 @@ fn the_locked_sweep_does_no_canonicalization_of_its_own() {
 // @spec REAP-008
 #[test]
 fn first_stale_detection_does_not_remove_session() {
-    let state = state_with_sessions(vec![
-        make_session("sess-1", "/home/user/project-a"),
-    ]);
+    let state = state_with_sessions(vec![make_session("sess-1", "/home/user/project-a")]);
 
     // No running processes — sess-1 is stale
     let processes = vec![];
@@ -267,11 +289,13 @@ fn first_stale_detection_does_not_remove_session() {
 // @spec REAP-009
 #[test]
 fn second_consecutive_stale_detection_removes_session() {
-    let state = state_with_sessions(vec![
-        make_session("sess-1", "/home/user/project-a"),
-    ]);
+    let state = state_with_sessions(vec![make_session("sess-1", "/home/user/project-a")]);
     // Pre-seed stale_candidates as if first sweep already ran
-    state.lock().unwrap().stale_candidates.insert("sess-1".to_string());
+    state
+        .lock()
+        .unwrap()
+        .stale_candidates
+        .insert("sess-1".to_string());
 
     // Still no running processes — second consecutive detection
     let processes = vec![];
@@ -297,11 +321,13 @@ fn second_consecutive_stale_detection_removes_session() {
 // @spec REAP-010
 #[test]
 fn session_recovery_clears_stale_candidate() {
-    let state = state_with_sessions(vec![
-        make_session("sess-1", "/home/user/project-a"),
-    ]);
+    let state = state_with_sessions(vec![make_session("sess-1", "/home/user/project-a")]);
     // sess-1 was marked stale on the previous sweep
-    state.lock().unwrap().stale_candidates.insert("sess-1".to_string());
+    state
+        .lock()
+        .unwrap()
+        .stale_candidates
+        .insert("sess-1".to_string());
 
     // Now a matching process appears again
     let processes = vec![make_process(200, "/home/user/project-a")];
@@ -340,10 +366,12 @@ fn stale_session_removal_is_logged_at_info_level() {
 
     let _guard = tracing::subscriber::set_default(subscriber);
 
-    let state = state_with_sessions(vec![
-        make_session("sess-logged", "/tmp/gone"),
-    ]);
-    state.lock().unwrap().stale_candidates.insert("sess-logged".to_string());
+    let state = state_with_sessions(vec![make_session("sess-logged", "/tmp/gone")]);
+    state
+        .lock()
+        .unwrap()
+        .stale_candidates
+        .insert("sess-logged".to_string());
 
     let processes = vec![];
 
@@ -374,14 +402,24 @@ fn debug_log_of_one_sweep(sessions: Vec<Session>, processes: &[ProcessInfo]) -> 
     let state = state_with_sessions(sessions);
     tracing::subscriber::with_default(subscriber, || run_sweep_shared(&state, processes));
     let bytes = buffer.lock().unwrap();
-    String::from_utf8_lossy(&bytes).lines().map(str::to_string).collect()
+    String::from_utf8_lossy(&bytes)
+        .lines()
+        .map(str::to_string)
+        .collect()
 }
 
 // @spec REAP-014
 #[test]
 fn each_sweep_logs_the_enumerated_processes_once_even_with_no_sessions() {
-    let processes = [make_process(4242, "/tmp"), make_process(4343, "/no/such/dir")];
-    for sessions in [vec![], vec![make_session("a", "/x"), make_session("b", "/y")]] {
+    let (_dir, link, real) = symlinked_dir();
+    let processes = [
+        make_process(4242, &link),
+        make_process(4343, "/no/such/dir"),
+    ];
+    for sessions in [
+        vec![],
+        vec![make_session("a", "/x"), make_session("b", "/y")],
+    ] {
         let log = debug_log_of_one_sweep(sessions, &processes);
         let snapshots: Vec<&String> = log
             .iter()
@@ -391,7 +429,7 @@ fn each_sweep_logs_the_enumerated_processes_once_even_with_no_sessions() {
         let line = snapshots[0];
         assert!(line.contains("DEBUG"), "{line}");
         assert!(line.contains("process_count=2"), "{line}");
-        assert!(line.contains("/private/tmp"), "canonical cwd missing: {line}");
+        assert!(line.contains(&real), "canonical cwd missing: {line}");
         assert!(line.contains("/no/such/dir"), "{line}");
     }
 }
@@ -408,9 +446,18 @@ fn each_session_logs_what_decided_its_liveness() {
         &[make_process(4242, "/home/user/project")],
     );
     for (id, expected) in [
-        ("by-pid", vec!["4242", "/recorded", "decided_by=\"pid\"", "alive=true"]),
-        ("by-cwd", vec!["pid=None", "/gone", "decided_by=\"cwd\"", "alive=false"]),
-        ("by-none", vec!["pid=None", "cwd=None", "decided_by=\"none\"", "alive=false"]),
+        (
+            "by-pid",
+            vec!["4242", "/recorded", "decided_by=\"pid\"", "alive=true"],
+        ),
+        (
+            "by-cwd",
+            vec!["pid=None", "/gone", "decided_by=\"cwd\"", "alive=false"],
+        ),
+        (
+            "by-none",
+            vec!["pid=None", "cwd=None", "decided_by=\"none\"", "alive=false"],
+        ),
     ] {
         let line = log
             .iter()

@@ -27,7 +27,9 @@ fn save_env_vars() -> Vec<(&'static str, Option<String>)> {
 fn clear_terminal_env_vars() {
     for &name in TERMINAL_ENV_VARS {
         // SAFETY: protected by ENV_MUTEX; only one test runs at a time.
-        unsafe { std::env::remove_var(name); }
+        unsafe {
+            std::env::remove_var(name);
+        }
     }
 }
 
@@ -35,8 +37,12 @@ fn restore_env_vars(saved: Vec<(&'static str, Option<String>)>) {
     for (name, value) in saved {
         // SAFETY: protected by ENV_MUTEX; only one test runs at a time.
         match value {
-            Some(v) => unsafe { std::env::set_var(name, v); },
-            None => unsafe { std::env::remove_var(name); },
+            Some(v) => unsafe {
+                std::env::set_var(name, v);
+            },
+            None => unsafe {
+                std::env::remove_var(name);
+            },
         }
     }
 }
@@ -54,7 +60,9 @@ fn detect_terminal_from_env_iterm() {
     clear_terminal_env_vars();
 
     // SAFETY: protected by ENV_MUTEX; only one test runs at a time.
-    unsafe { std::env::set_var("TERM_PROGRAM", "iTerm.app"); }
+    unsafe {
+        std::env::set_var("TERM_PROGRAM", "iTerm.app");
+    }
 
     let result = detect_terminal_from_env();
     assert_eq!(
@@ -79,7 +87,9 @@ fn detect_terminal_from_env_apple_terminal() {
     clear_terminal_env_vars();
 
     // SAFETY: protected by ENV_MUTEX; only one test runs at a time.
-    unsafe { std::env::set_var("TERM_PROGRAM", "Apple_Terminal"); }
+    unsafe {
+        std::env::set_var("TERM_PROGRAM", "Apple_Terminal");
+    }
 
     let result = detect_terminal_from_env();
     assert_eq!(
@@ -104,7 +114,9 @@ fn detect_terminal_from_env_warp() {
     clear_terminal_env_vars();
 
     // SAFETY: protected by ENV_MUTEX; only one test runs at a time.
-    unsafe { std::env::set_var("TERM_PROGRAM", "WarpTerminal"); }
+    unsafe {
+        std::env::set_var("TERM_PROGRAM", "WarpTerminal");
+    }
 
     let result = detect_terminal_from_env();
     assert_eq!(

@@ -15,7 +15,10 @@ use botsignal::platform::Platform;
 fn noop_platform_never_suppresses() {
     let platform = botsignal::platform::NoopPlatform;
     let result = platform.should_suppress_notification(Some("%42"), "Ghostty");
-    assert!(!result, "NoopPlatform::should_suppress_notification should always return false");
+    assert!(
+        !result,
+        "NoopPlatform::should_suppress_notification should always return false"
+    );
 }
 
 // @spec PLAT-005
@@ -23,7 +26,10 @@ fn noop_platform_never_suppresses() {
 fn noop_platform_never_suppresses_without_pane() {
     let platform = botsignal::platform::NoopPlatform;
     let result = platform.should_suppress_notification(None, "Terminal");
-    assert!(!result, "NoopPlatform::should_suppress_notification should return false for non-tmux sessions");
+    assert!(
+        !result,
+        "NoopPlatform::should_suppress_notification should return false for non-tmux sessions"
+    );
 }
 
 // ---------------------------------------------------------------------------
@@ -34,9 +40,21 @@ struct SuppressingPlatform;
 
 impl Platform for SuppressingPlatform {
     fn check_prerequisites(&self) {}
-    fn send_notification(&self, _: &str, _: Option<&str>, _: &str, _: &str, _: Option<&str>, _: &str, _: Option<&str>) {}
+    fn send_notification(
+        &self,
+        _: &str,
+        _: Option<&str>,
+        _: &str,
+        _: &str,
+        _: Option<&str>,
+        _: &str,
+        _: Option<&str>,
+    ) {
+    }
     fn run_poll_loop(&self) {}
-    fn navigate_to_pane(&self, _: &str, _: &str) -> Result<(), std::io::Error> { Ok(()) }
+    fn navigate_to_pane(&self, _: &str, _: &str) -> Result<(), std::io::Error> {
+        Ok(())
+    }
     fn should_suppress_notification(&self, _tmux_pane: Option<&str>, _terminal_app: &str) -> bool {
         true
     }
@@ -53,5 +71,8 @@ fn suppressing_platform_returns_true() {
 fn suppressing_platform_returns_true_without_pane() {
     let platform = SuppressingPlatform;
     let result = platform.should_suppress_notification(None, "Terminal");
-    assert!(result, "SuppressingPlatform should return true even without pane");
+    assert!(
+        result,
+        "SuppressingPlatform should return true even without pane"
+    );
 }

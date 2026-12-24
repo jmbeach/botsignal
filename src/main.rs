@@ -1,5 +1,5 @@
-use clap::{Parser, Subcommand};
 use botsignal::models::*;
+use clap::{Parser, Subcommand};
 use std::io::Read;
 use std::sync::{Arc, Mutex};
 use tracing_subscriber::EnvFilter;
@@ -57,7 +57,6 @@ enum DebugCommands {
     /// Enumerate claude processes visible to sysinfo and print what was found
     GetClaudeProcesses,
 }
-
 
 /// Load API key and bind address from settings for CLI subcommands.
 /// Precedence for API key: BOTSIGNAL_API_KEY env var > config file > auto-generate.
@@ -131,6 +130,15 @@ async fn main() {
             let addr = format!("{}:{}", bind_addr, port);
             eprintln!("botsignal listening on {}", addr);
 
+            // Installed before the bind, so a reachable daemon always drains.
+            // @spec DAEMON-016, DAEMON-017
+            let stop_signals = botsignal::daemon::report_failure(
+                "could not install signal handlers",
+                botsignal::daemon::StopSignals::install(),
+                &mut std::io::stderr(),
+            )
+            .unwrap_or_else(|status| std::process::exit(status));
+
             let listener = match tokio::net::TcpListener::bind(&addr).await {
                 Ok(l) => l,
                 Err(e) => {
@@ -139,10 +147,12 @@ async fn main() {
                 }
             };
 
-            axum::serve(listener, app)
-                .with_graceful_shutdown(shutdown_signal())
-                .await
-                .unwrap();
+            // @spec DAEMON-013, DAEMON-014, DAEMON-015, DAEMON-018
+            let served = axum::serve(listener, app)
+                .with_graceful_shutdown(stop_signals.received())
+                .await;
+            botsignal::daemon::report_failure("server failed", served, &mut std::io::stderr())
+                .unwrap_or_else(|status| std::process::exit(status));
         }
         Commands::SessionAdd { tmux_pane } => {
             let (api_key, bind_addr) = load_client_config();
@@ -331,10 +341,7 @@ async fn main() {
                     if resp.status().is_success() {
                         eprintln!("Navigated to session {}", session_id);
                     } else {
-                        eprintln!(
-                            "Error: navigate failed with status {}",
-                            resp.status()
-                        );
+                        eprintln!("Error: navigate failed with status {}", resp.status());
                         std::process::exit(1);
                     }
                 }
@@ -367,11 +374,29 @@ async fn main() {
                 let matched = botsignal::process_discovery::enumerate_claude_processes();
                 let print_process = |p: &sysinfo::Process| {
                     let name = p.name().to_string_lossy().into_owned();
-                    let exe = p.exe().map(|e| e.display().to_string()).unwrap_or_else(|| "<none>".into());
-                    let cmd: Vec<String> = p.cmd().iter().map(|s| s.to_string_lossy().into_owned()).collect();
-                    let cwd = p.cwd().map(|c| c.display().to_string()).unwrap_or_else(|| "<none>".into());
-                    let parent = p.parent().map(|pp| pp.as_u32().to_string()).unwrap_or_else(|| "<none>".into());
-                    println!("  pid={}  parent={}  name={:?}", p.pid().as_u32(), parent, name);
+                    let exe = p
+                        .exe()
+                        .map(|e| e.display().to_string())
+                        .unwrap_or_else(|| "<none>".into());
+                    let cmd: Vec<String> = p
+                        .cmd()
+                        .iter()
+                        .map(|s| s.to_string_lossy().into_owned())
+                        .collect();
+                    let cwd = p
+                        .cwd()
+                        .map(|c| c.display().to_string())
+                        .unwrap_or_else(|| "<none>".into());
+                    let parent = p
+                        .parent()
+                        .map(|pp| pp.as_u32().to_string())
+                        .unwrap_or_else(|| "<none>".into());
+                    println!(
+                        "  pid={}  parent={}  name={:?}",
+                        p.pid().as_u32(),
+                        parent,
+                        name
+                    );
                     println!("  exe={:?}", exe);
                     println!("  cmd={:?}", cmd);
                     println!("  cwd={:?}", cwd);
@@ -384,9 +409,19 @@ async fn main() {
                     println!("Scanning all processes for anything named 'claude':");
                     for p in sys.processes().values() {
                         let name = p.name().to_string_lossy().into_owned();
-                        let exe = p.exe().map(|e| e.display().to_string()).unwrap_or_else(|| "<none>".into());
-                        let cmd0 = p.cmd().first().map(|s| s.to_string_lossy().into_owned()).unwrap_or_else(|| "<none>".into());
-                        if name.contains("claude") || exe.contains("claude") || cmd0.contains("claude") {
+                        let exe = p
+                            .exe()
+                            .map(|e| e.display().to_string())
+                            .unwrap_or_else(|| "<none>".into());
+                        let cmd0 = p
+                            .cmd()
+                            .first()
+                            .map(|s| s.to_string_lossy().into_owned())
+                            .unwrap_or_else(|| "<none>".into());
+                        if name.contains("claude")
+                            || exe.contains("claude")
+                            || cmd0.contains("claude")
+                        {
                             print_process(p);
                         }
                     }
@@ -402,12 +437,4 @@ async fn main() {
             }
         },
     }
-}
-
-// @spec DAEMON-013
-async fn shutdown_signal() {
-    tokio::signal::ctrl_c()
-        .await
-        .expect("failed to install CTRL+C handler");
-    eprintln!("Shutting down gracefully...");
 }

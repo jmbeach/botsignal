@@ -45,7 +45,6 @@ impl MockPlatform {
         };
         (platform, log)
     }
-
 }
 
 impl Platform for MockPlatform {
@@ -75,15 +74,11 @@ impl Platform for MockPlatform {
         });
         match &self.navigate_error {
             None => Ok(()),
-            Some(msg) => Err(std::io::Error::new(std::io::ErrorKind::Other, msg.clone())),
+            Some(msg) => Err(std::io::Error::other(msg.clone())),
         }
     }
 
-    fn should_suppress_notification(
-        &self,
-        _tmux_pane: Option<&str>,
-        _terminal_app: &str,
-    ) -> bool {
+    fn should_suppress_notification(&self, _tmux_pane: Option<&str>, _terminal_app: &str) -> bool {
         let mut log = self.log.lock().unwrap();
         log.suppress_calls += 1;
         false

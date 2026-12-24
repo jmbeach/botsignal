@@ -1,0 +1,88 @@
+name: CI
+
+# The repository is public, so pull requests can run code from forks. Keep the
+# `pull_request` trigger (not `pull_request_target`), a read-only token, and no
+# secrets.
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+# A new push to a pull request cancels its previous run. Each push to main gets
+# its own group, so every merged commit has a result.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  CARGO_TERM_COLOR: always
+  RUST_BACKTRACE: 1
+  # The version used locally: a newer clippy adds lints, which `-D warnings` turns
+  # into failures. Bump it when upgrading Rust locally.
+  RUST_VERSION: 1.93.1
+
+# Both jobs run the same steps:
+#   - `cargo fetch --locked` fails on a stale Cargo.lock, which cargo would
+#     otherwise update on the runner.
+#   - scripts/lint.sh is the script behind `cargo make lint`, so local and CI run
+#     the same commands.
+#   - Tests run even when lint fails, so one run reports both.
+#
+# "lint and test" is the gate. It runs on Ubuntu because macOS runners can queue
+# for many minutes. "macos" reports but must not be a required check. It is the
+# only job that lints and tests src/platform/macos.rs, so look at it when it
+# fails. Tests that need macOS are marked #[cfg(target_os = "macos")].
+jobs:
+  check:
+    name: lint and test
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: ${{ env.RUST_VERSION }}
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-nextest
+      - name: Cargo.lock is up to date
+        run: cargo fetch --locked
+      - name: fmt and clippy
+        id: lint
+        run: ./scripts/lint.sh
+      - name: tests
+        if: ${{ !cancelled() && steps.lint.outcome != 'skipped' }}
+        run: cargo nextest run --no-fail-fast
+
+  macos:
+    name: macos
+    runs-on: macos-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: ${{ env.RUST_VERSION }}
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-nextest
+      - name: Cargo.lock is up to date
+        run: cargo fetch --locked
+      - name: fmt and clippy
+        id: lint
+        run: ./scripts/lint.sh
+      - name: tests
+        if: ${{ !cancelled() && steps.lint.outcome != 'skipped' }}
+        run: cargo nextest run --no-fail-fast

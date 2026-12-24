@@ -1,6 +1,10 @@
 // @spec PLAT-001, PLAT-002
 pub trait Platform: Send + Sync + 'static {
     fn check_prerequisites(&self);
+    // Each argument is a distinct field of the one notification being sent, and
+    // the list is the trait contract given in platform-design.md. Bundling them
+    // into a struct would be a design change to that contract.
+    #[allow(clippy::too_many_arguments)]
     fn send_notification(
         &self,
         title: &str,
@@ -13,11 +17,7 @@ pub trait Platform: Send + Sync + 'static {
     );
     fn run_poll_loop(&self);
     fn navigate_to_pane(&self, app_name: &str, pane_id: &str) -> Result<(), std::io::Error>;
-    fn should_suppress_notification(
-        &self,
-        tmux_pane: Option<&str>,
-        terminal_app: &str,
-    ) -> bool;
+    fn should_suppress_notification(&self, tmux_pane: Option<&str>, terminal_app: &str) -> bool;
 }
 
 pub struct NoopPlatform;
@@ -72,11 +72,7 @@ impl Platform for NoopPlatform {
         Ok(())
     }
 
-    fn should_suppress_notification(
-        &self,
-        _tmux_pane: Option<&str>,
-        _terminal_app: &str,
-    ) -> bool {
+    fn should_suppress_notification(&self, _tmux_pane: Option<&str>, _terminal_app: &str) -> bool {
         false
     }
 }

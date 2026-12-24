@@ -16,7 +16,8 @@ prefix: AUTH
 - [x] **AUTH-004**: When `ensure_api_key` is called and the settings file contains no `api_key` value, the system shall generate a new key, persist it as the `api_key` field of the settings file, and return it.
 - [x] **AUTH-005**: When `ensure_api_key` is called and the settings file does not exist, the system shall create the parent directory and the settings file containing the new `api_key` field.
 - [x] **AUTH-006**: When `regenerate_api_key` is called, the system shall generate a new key and persist it as the `api_key` field of the settings file, replacing any previously stored key.
-- [ ] **AUTH-007**: When the system creates or rewrites the settings file while persisting an API key, it shall set the file's permissions to owner-read/write only (0600) rather than inheriting the process umask.
+- [x] **AUTH-007**: When the system creates or rewrites the settings file while persisting an API key, it shall set the file's permissions to owner-read/write only (0600) rather than inheriting the process umask.
+- [x] **AUTH-021**: When `ensure_api_key` or `regenerate_api_key` writes the `api_key` field, the system shall parse the settings file's existing content as a TOML document and set the field within that parsed document, preserving every other key and table in the file, rather than performing textual line-based append or replace.
 
 ## Daemon startup
 
@@ -33,7 +34,7 @@ prefix: AUTH
 - [x] **AUTH-015**: If a request to an authenticated HTTP endpoint carries an `Authorization` header that does not begin with `Bearer ` or is not valid UTF-8, then the system shall respond `401` with the JSON body `{"error": "invalid authorization format"}`.
 - [x] **AUTH-016**: If a request to an authenticated HTTP endpoint carries an `Authorization: Bearer` header whose token does not equal the daemon's API key, then the system shall respond `401` with the JSON body `{"error": "invalid api key"}`.
 - [x] **AUTH-017**: When the Bearer middleware rejects a request, the system shall log a warning naming the request method, URI, and rejection reason.
-- [ ] **AUTH-018**: When the Bearer middleware compares a presented token against the daemon's API key, it shall use a constant-time comparison.
+- [x] **AUTH-018**: When the Bearer middleware compares a presented token against the daemon's API key, it shall use a constant-time comparison.
 
 ## Client key resolution
 

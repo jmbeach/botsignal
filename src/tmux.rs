@@ -115,7 +115,11 @@ pub fn build_pane_pid_map() -> HashMap<u32, String> {
 // @spec PLAT-TMUX-006, PLAT-TMUX-009
 pub trait CommandRunner: Send + Sync {
     fn run(&self, program: &str, args: &[&str]) -> Result<(), std::io::Error>;
-    fn run_with_output(&self, program: &str, args: &[&str]) -> Result<std::process::Output, std::io::Error>;
+    fn run_with_output(
+        &self,
+        program: &str,
+        args: &[&str],
+    ) -> Result<std::process::Output, std::io::Error>;
 
     /// Like `run_with_output`, but a command still running after `timeout` is
     /// killed and reported as an `ErrorKind::TimedOut` error.
@@ -139,14 +143,19 @@ impl CommandRunner for RealCommandRunner {
     fn run(&self, program: &str, args: &[&str]) -> Result<(), std::io::Error> {
         let status = Command::new(program).args(args).status()?;
         if !status.success() {
-            return Err(std::io::Error::other(
-                format!("{} {:?} failed", program, args),
-            ));
+            return Err(std::io::Error::other(format!(
+                "{} {:?} failed",
+                program, args
+            )));
         }
         Ok(())
     }
 
-    fn run_with_output(&self, program: &str, args: &[&str]) -> Result<std::process::Output, std::io::Error> {
+    fn run_with_output(
+        &self,
+        program: &str,
+        args: &[&str],
+    ) -> Result<std::process::Output, std::io::Error> {
         Command::new(program).args(args).output()
     }
 
@@ -215,7 +224,11 @@ impl CommandRunner for NoopCommandRunner {
         Ok(())
     }
 
-    fn run_with_output(&self, _program: &str, _args: &[&str]) -> Result<std::process::Output, std::io::Error> {
+    fn run_with_output(
+        &self,
+        _program: &str,
+        _args: &[&str],
+    ) -> Result<std::process::Output, std::io::Error> {
         Ok(std::process::Output {
             status: std::process::ExitStatus::default(),
             stdout: Vec::new(),
@@ -265,4 +278,3 @@ pub fn is_pane_focused(pane_id: &str, runner: &dyn CommandRunner) -> bool {
     let parts: Vec<&str> = stdout.split_whitespace().collect();
     parts.len() == 3 && parts[0] == "1" && parts[1] == "1" && parts[2] == "1"
 }
-

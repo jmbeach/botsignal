@@ -43,7 +43,10 @@ fn returns_branch_name_for_valid_git_repo() {
         .unwrap();
 
     let branch = resolve_git_branch(dir.to_str().unwrap());
-    assert!(branch.is_some(), "expected Some branch name for valid git repo");
+    assert!(
+        branch.is_some(),
+        "expected Some branch name for valid git repo"
+    );
     // Default branch could be "main" or "master" depending on git config
     let name = branch.unwrap();
     assert!(
@@ -69,10 +72,7 @@ fn returns_none_for_non_git_directory() {
 #[test]
 fn returns_none_for_nonexistent_path() {
     let branch = resolve_git_branch("/tmp/botsignal-nonexistent-path-abc123");
-    assert!(
-        branch.is_none(),
-        "expected None for nonexistent path"
-    );
+    assert!(branch.is_none(), "expected None for nonexistent path");
 }
 
 // @spec DISC-019

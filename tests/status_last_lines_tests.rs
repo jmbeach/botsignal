@@ -57,14 +57,19 @@ async fn status_includes_last_lines_from_transcript_file() {
     assert_eq!(resp.status(), 200);
 
     let body: serde_json::Value = resp.json().await.unwrap();
-    let claudes = body["claudes"].as_array().expect("claudes should be an array");
+    let claudes = body["claudes"]
+        .as_array()
+        .expect("claudes should be an array");
     assert_eq!(claudes.len(), 1);
 
     let last_lines = claudes[0]["last_lines"]
         .as_array()
         .expect("last_lines should be an array of JSON values");
     assert_eq!(last_lines.len(), 5, "should return the last 5 lines");
-    assert_eq!(*last_lines, expected_last_5, "should contain the last 5 JSON lines in order");
+    assert_eq!(
+        *last_lines, expected_last_5,
+        "should contain the last 5 JSON lines in order"
+    );
 }
 
 // ---------------------------------------------------------------------------
@@ -95,7 +100,9 @@ async fn status_returns_null_last_lines_for_missing_transcript() {
     assert_eq!(resp.status(), 200);
 
     let body: serde_json::Value = resp.json().await.unwrap();
-    let claudes = body["claudes"].as_array().expect("claudes should be an array");
+    let claudes = body["claudes"]
+        .as_array()
+        .expect("claudes should be an array");
     assert_eq!(claudes.len(), 1);
 
     assert!(
