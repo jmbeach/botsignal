@@ -30,6 +30,19 @@ fn make_process(pid: u32, cwd: &str) -> ProcessInfo {
     }
 }
 
+/// Helper: create a directory and a symlink to it, returning the link's path and
+/// the directory's canonical path. Both last as long as the returned `TempDir`.
+fn symlinked_dir() -> (tempfile::TempDir, String, String) {
+    let dir = tempfile::tempdir().unwrap();
+    let real = dir.path().canonicalize().unwrap().join("real");
+    let link = dir.path().join("link");
+    std::fs::create_dir(&real).unwrap();
+    std::os::unix::fs::symlink(&real, &link).unwrap();
+    let text = |p: &std::path::Path| p.to_str().unwrap().to_string();
+    let (link, real) = (text(&link), text(&real));
+    (dir, link, real)
+}
+
 /// Helper: build shared state pre-loaded with sessions.
 fn state_with_sessions(sessions: Vec<Session>) -> AppState {
     let mut state = State::with_platform(botsignal::platform::NoopPlatform);
@@ -150,21 +163,23 @@ fn dead_session_is_reaped_while_its_sibling_in_the_same_directory_stays() {
 // @spec REAP-020, REAP-022
 #[test]
 fn symlinked_cwd_matches_the_resolved_directory_and_is_not_rewritten() {
-    // The kernel reports /private/tmp for a process started in /tmp.
-    let state = state_with_sessions(vec![make_session("sess-1", "/tmp")]);
-    run_sweep_shared(&state, &[make_process(100, "/private/tmp")]);
+    // The kernel reports the real directory for a process started in a symlink.
+    let (_dir, link, real) = symlinked_dir();
+    let state = state_with_sessions(vec![make_session("sess-1", &link)]);
+    run_sweep_shared(&state, &[make_process(100, &real)]);
 
     let state = state.lock().unwrap();
-    assert!(state.stale_candidates.is_empty(), "/tmp is /private/tmp");
-    assert_eq!(state.sessions["sess-1"].cwd.as_deref(), Some("/tmp"));
+    assert!(state.stale_candidates.is_empty(), "{link} is {real}");
+    assert_eq!(state.sessions["sess-1"].cwd.as_deref(), Some(&*link));
 }
 
 // @spec REAP-020
 #[test]
 fn a_process_directory_is_canonicalized_too() {
+    let (_dir, link, real) = symlinked_dir();
     let stale = stale_after_one_sweep(
-        vec![make_session("sess-1", "/private/tmp")],
-        &[make_process(100, "/tmp")],
+        vec![make_session("sess-1", &real)],
+        &[make_process(100, &link)],
     );
     assert!(stale.is_empty(), "got stale: {stale:?}");
 }
@@ -227,17 +242,18 @@ fn relative_cwd_is_not_resolved_against_the_daemons_directory() {
 // @spec REAP-021
 #[test]
 fn the_locked_sweep_does_no_canonicalization_of_its_own() {
-    let processes = [make_process(100, "/private/tmp")];
+    let (_dir, link, real) = symlinked_dir();
+    let processes = [make_process(100, &real)];
     let sweep_with = |resolved| {
         let mut state = State::with_platform(botsignal::platform::NoopPlatform);
         state
             .sessions
-            .insert("sess-1".into(), make_session("sess-1", "/tmp"));
+            .insert("sess-1".into(), make_session("sess-1", &link));
         run_sweep(&mut state, &processes, &resolved);
         state.stale_candidates.is_empty()
     };
-    assert!(!sweep_with(Default::default()), "resolved /tmp by itself");
-    assert!(sweep_with(resolve_cwds(["/tmp", "/private/tmp"])));
+    assert!(!sweep_with(Default::default()), "resolved {link} by itself");
+    assert!(sweep_with(resolve_cwds([link.as_str(), real.as_str()])));
 }
 
 // ---------------------------------------------------------------------------
@@ -395,8 +411,9 @@ fn debug_log_of_one_sweep(sessions: Vec<Session>, processes: &[ProcessInfo]) -> 
 // @spec REAP-014
 #[test]
 fn each_sweep_logs_the_enumerated_processes_once_even_with_no_sessions() {
+    let (_dir, link, real) = symlinked_dir();
     let processes = [
-        make_process(4242, "/tmp"),
+        make_process(4242, &link),
         make_process(4343, "/no/such/dir"),
     ];
     for sessions in [
@@ -412,10 +429,7 @@ fn each_sweep_logs_the_enumerated_processes_once_even_with_no_sessions() {
         let line = snapshots[0];
         assert!(line.contains("DEBUG"), "{line}");
         assert!(line.contains("process_count=2"), "{line}");
-        assert!(
-            line.contains("/private/tmp"),
-            "canonical cwd missing: {line}"
-        );
+        assert!(line.contains(&real), "canonical cwd missing: {line}");
         assert!(line.contains("/no/such/dir"), "{line}");
     }
 }
