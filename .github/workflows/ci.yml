@@ -1,0 +1,48 @@
+name: CI
+
+# The repository is public, so pull requests can run code from forks. Keep the
+# `pull_request` trigger (not `pull_request_target`), a read-only token, and no
+# secrets.
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  CARGO_TERM_COLOR: always
+  RUST_BACKTRACE: 1
+
+jobs:
+  check:
+    name: lint and test
+    # macOS is the only supported platform: src/platform/macos.rs and its
+    # dependencies aren't compiled anywhere else.
+    runs-on: macos-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-nextest
+      # The script behind `cargo make lint`, so local and CI checks can't drift.
+      - name: fmt and clippy
+        id: lint
+        run: ./scripts/lint.sh
+      # Report test results even when lint fails.
+      - name: tests
+        if: ${{ !cancelled() && steps.lint.outcome != 'skipped' }}
+        run: cargo nextest run
