@@ -23,7 +23,7 @@ The captured text is normalized before classification:
 2. Empty lines at the bottom are dropped. A fresh or short session leaves the lower part of the screen blank.
 3. The **window** is the last 40 remaining lines.
 
-A capture that fails (tmux missing, the pane gone, a non-zero exit) or does not finish within 1 second yields an **unreadable** reading, not a state. A capture that runs past the second is killed. The timeout keeps a hung tmux server from stalling every session's polling. Session-state decides what an unreadable reading means.
+A capture that fails (tmux missing, the pane gone, a non-zero exit) or does not finish within 1 second yields an **unreadable** reading, not a state. A capture that runs past the second is killed. The timeout keeps a hung tmux server from stalling every session's polling. A pane id that is not `%<digits>` (`platform`, PLAT-TMUX-001) is unreadable without running tmux, since `-t` also accepts session and window targets and a malformed id could read some other pane. An unreadable reading carries its reason (invalid pane id, failed to start, exited non-zero, timed out) so session-state can name it when it logs a switch to the fallback. Session-state decides what an unreadable reading means.
 
 ## Screen landmarks
 
@@ -80,7 +80,7 @@ A reading is one of:
 
 ## Sample captures
 
-Real captures of Claude Code screens are this segment's test fixtures, kept under `tests/fixtures/pane/` and named by the state they show (`active-thinking.txt`, `perm-bash.txt`, `ask-single.txt`, `mode-auto.txt`, …). Every fixture is classified in the tests, and its expected state and mode come from its name. A Claude Code screen the rules misread is fixed by adding its capture as a fixture first.
+Real captures of Claude Code screens are this segment's test fixtures, kept under `tests/fixtures/pane/` and named by the state they show (`active-thinking.txt`, `perm-bash.txt`, `ask-single.txt`, `mode-auto.txt`, …). Every fixture is classified in the tests against an expected state and mode listed in the test's table, and the tests check that the table names every file in the directory. A fixture is named by the state it shows, which is usually its expected verdict; `perm-plan.txt` is the exception, a plan-approval prompt that reads `waiting_for_user`. A Claude Code screen the rules misread is fixed by adding its capture as a fixture first.
 
 ## Decisions & Alternatives
 
