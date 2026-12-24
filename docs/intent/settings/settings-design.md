@@ -19,19 +19,19 @@ Two properties shape everything below. First, **loading never fails** — a miss
 
 `config_path()` returns a path; it does not guarantee anything exists there. Resolution order:
 
-| Order | Candidate | Condition |
+| Order | Path | Condition |
 |---|---|---|
-| 1 | `$BOTSIGNAL_CONFIG` | env var is set and non-empty (existence **not** checked) |
-| 2 | `~/.config/botsignal/settings.toml` | the file already exists |
-| 3 | `dirs::config_dir()/botsignal/settings.toml` | unconditional fallback (`./botsignal/settings.toml` if there is no config dir) |
+| 1 | `$BOTSIGNAL_CONFIG` | the variable is set and non-empty |
+| 2 | `~/.config/botsignal/settings.toml` | a home directory can be determined |
+| 3 | `./botsignal/settings.toml` | no home directory can be determined |
 
-The asymmetry between rules 2 and 3 is the part that surprises people. The XDG-style path is checked **only for existence**, never created, so:
+The home directory is `$HOME` when that is set and non-empty, and otherwise the account's home directory.
 
-- On a **fresh install**, `~/.config/botsignal/settings.toml` does not exist, rule 2 fails, and the effective path is the platform location — `~/Library/Application Support/botsignal/settings.toml` on macOS. That is where `keygen` writes the first API key.
-- On a machine where the user **hand-created** `~/.config/botsignal/settings.toml` before first run, rule 2 wins and stays winning forever.
-- If both files exist, the XDG one wins and the platform one is silently ignored — including its `api_key`.
+No rule looks at the disk, so the path is the same before and after the file is created. On a fresh install the first writer (`keygen`, the daemon's first start, or a hook subcommand) creates the file, and its parent directory, at `~/.config/botsignal/settings.toml`: the path the README tells users to edit and `chmod`.
 
-`BOTSIGNAL_CONFIG` short-circuits both and is the seam every test uses to point the process at a temp file.
+The path is the same on every OS. The platform's own config directory (`~/Library/Application Support` on macOS) and `XDG_CONFIG_HOME` play no part; `BOTSIGNAL_CONFIG` is the one way to put the file somewhere else.
+
+`BOTSIGNAL_CONFIG` is also the seam tests use to point the process at a temp file.
 
 ## Schema and loading
 
@@ -82,7 +82,7 @@ The consequence is that the same setting resolves differently depending on which
 | Decision | Chosen | Alternatives Considered | Rationale |
 |---|---|---|---|
 | Load failure handling | Infallible: defaults + stderr warning | Return `Result`, refuse to start on malformed config | A monitoring daemon that will not start because of a config typo is worse than one running on defaults; the warning is on the path the user is already watching. [inferred] |
-| Config location | XDG path if it exists, else platform `config_dir()` | XDG only; platform only | [inferred] Honors a hand-made `~/.config` layout on any platform without violating macOS conventions for users who never made one. |
+| Config location | `~/.config/botsignal/settings.toml` on every OS | The platform config directory (`dirs::config_dir()`); `~/.config` only when a file already exists there, else the platform directory; honoring `XDG_CONFIG_HOME` | One fixed path is one the README can name and a user can `chmod` without first finding out which file the daemon reads. Choosing by existence makes the answer depend on what is on disk, and the platform directory differs per OS. `BOTSIGNAL_CONFIG` already covers anyone who wants the file elsewhere. |
 | `BOTSIGNAL_CONFIG` existence unchecked | Return the path as given | Fall through when the file is missing | The variable is also used to name a file that is about to be *written* (keygen, tests); requiring existence would make it useless for that. [inferred] |
 | Unknown keys | Silently accepted | `deny_unknown_fields` | Version skew between a running daemon and a hand-edited config should not be fatal; the cost is unreported typos. [inferred] |
 | Reload strategy | Re-read on every resolver call | Load once at startup into `AppState` | [inferred] Config edits apply without restarting the daemon, and the resolvers stay pure functions of `(path, argument, environment)`. |
@@ -97,22 +97,19 @@ The consequence is that the same setting resolves differently depending on which
 1. **Should there be a `[settings]` cache with mtime invalidation?** Per-notification disk reads are cheap in absolute terms and the reload-without-restart property is genuinely useful, so the current choice is defensible — but the cost scales with notification volume and nothing measures it.
 2. **Should the config file be writable through a typed path?** `Settings` derives only `Deserialize`; adding `Serialize` would let writers round-trip the struct instead of doing line surgery, at the cost of discarding user comments and key ordering on every write.
 3. **Should an explicitly-set `terminal` beat auto-detection?** Today it cannot, and the serde default makes the two indistinguishable anyway (see below). A tri-state (`Option<String>`) would allow "user said so, stop guessing" without changing the default behavior.
-4. **Should `BOTSIGNAL_CONFIG` also be honored by the fresh-install path?** A newly created config lands at the platform location, which is not the path the README documents.
 
 ## Technical Debt & Inconsistencies
 
-- **A fresh install writes its config where the docs say it isn't.** README, HLD, and the auth documentation all name `~/.config/botsignal/settings.toml`, but on a machine without that file the effective path is `dirs::config_dir()/botsignal/settings.toml`. Users following the docs `chmod 600` a file the daemon is not reading. Recorded as `CFG-004` (unimplemented).
 - **No caching.** `load_settings` re-reads and re-parses on every resolver call; `get_sound_for_type` runs on every notification, so each notification costs a disk read and a TOML parse.
 - **`Settings` has no `Serialize`.** Writers that need to persist a field (auth's `ensure_api_key` / `regenerate_api_key`) edit the settings file's parsed TOML document (`toml_edit::DocumentMut`) directly rather than round-tripping the typed struct — see `AUTH-021`. A future writer for a field this segment owns (e.g. `bind`, `sound`) would need the same document-level approach, or `Serialize` on `Settings`, since the struct alone still cannot be written back without losing comments and key order.
 - **The hand-written `Default` impl duplicates the serde defaults.** Two sources of truth for the same values; a field added to one and not the other diverges silently.
 - **Whole-file parse fallback is indistinguishable from an empty config.** A malformed file yields defaults, so a daemon whose API key just vanished behaves exactly like a first-run daemon apart from one stderr line.
 - **File-set and unset `terminal` cannot be told apart.** `#[serde(default = "default_terminal")]` means a file containing `terminal = "Terminal"` and a file containing nothing produce the same `Settings`, so no resolver can act on "the user chose this explicitly."
 - **Port has no resolver function.** It is the only setting whose precedence is implemented inline at the point of use (`lib.rs::get_port`), so it is absent from `settings.rs` and from the resolver test files, and it alone has the invalid-env-suppresses-file behavior.
-- **`config_path()`'s last-resort fallback is relative.** When `dirs::config_dir()` returns `None`, the path becomes `./botsignal/settings.toml`, making config resolution depend on the daemon's working directory.
+- **`config_path()`'s last-resort fallback is relative.** When no home directory can be determined, the path becomes `./botsignal/settings.toml`, making config resolution depend on the daemon's working directory.
 
 ## Behavioral Quirks
 
-- **The XDG path is checked, never created.** Its existence is a precondition for using it, so the documented location only becomes the real location if something outside botsignal put a file there first.
 - **`BOTSIGNAL_CONFIG` is not validated.** It may point at a nonexistent file (loads defaults), a directory (read fails, warning, defaults), or an unwritable path (keygen panics — auth's territory).
 - **Empty string means "unset" everywhere.** `BOTSIGNAL_BIND=`, `BOTSIGNAL_TERMINAL=`, `BOTSIGNAL_SOUND=`, and an empty resolver argument are all skipped rather than honored as empty values.
 - **Auto-detection outranks the config file for `terminal`** — the only place in this segment where a runtime signal beats written user configuration.

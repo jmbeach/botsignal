@@ -84,6 +84,7 @@ All errors are written to stderr with an `Error: ` prefix; nothing diagnostic go
 
 ## Relies on
 
+- Client subcommands read the settings file, and create it when it is missing, at the path settings resolves (`settings` § Config file location, CFG-004). Pinned by `a_hook_run_before_the_daemon_creates_the_settings_file_the_daemon_reads` in `tests/cli_tests.rs`.
 - `session-add` sends the pid that discovery identifies as the session's process (`discovery` § Process identity, DISC-026, DISC-027). Pinned by `a_hook_registered_session_lives_exactly_as_long_as_its_claude_process` in `tests/claude_ancestor_tests.rs`.
 - The pid travels in the registration request's field for it (`session-registry` § Registration: `POST /session-add`, REG-032). Pinned by `sends_the_pid_of_the_claude_process_above_an_intermediate_shell` in the same file.
 

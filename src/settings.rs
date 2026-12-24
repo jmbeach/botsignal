@@ -4,30 +4,26 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use toml_edit::{DocumentMut, value};
 
-/// Find the config file path with the following precedence:
-/// 1. `BOTSIGNAL_CONFIG` environment variable (useful for testing)
-/// 2. XDG-style `~/.config/botsignal/settings.toml`
-/// 3. Platform-specific `dirs::config_dir()` location (e.g. `~/Library/Application Support/` on macOS)
-// @spec CFG-001, CFG-002, CFG-003
+/// The config file path for this process: `resolve_config_path` applied to the
+/// `BOTSIGNAL_CONFIG` environment variable and the user's home directory.
 pub fn config_path() -> PathBuf {
-    // Check BOTSIGNAL_CONFIG environment variable first (useful for testing)
-    if let Ok(val) = std::env::var("BOTSIGNAL_CONFIG")
-        && !val.is_empty()
-    {
-        return PathBuf::from(val);
+    let env_override = std::env::var("BOTSIGNAL_CONFIG").ok();
+    resolve_config_path(env_override.as_deref(), dirs::home_dir().as_deref())
+}
+
+/// Determine the config file path with precedence:
+/// 1. `env_override`, when non-empty
+/// 2. `.config/botsignal/settings.toml` under `home`
+/// 3. `./botsignal/settings.toml`, when there is no home directory
+///
+/// The path is returned whether or not a file exists there.
+// @spec CFG-001, CFG-003, CFG-004
+pub fn resolve_config_path(env_override: Option<&str>, home: Option<&Path>) -> PathBuf {
+    if let Some(path) = env_override.filter(|p| !p.is_empty()) {
+        return PathBuf::from(path);
     }
 
-    // Check ~/.config/botsignal/settings.toml first (XDG-style, cross-platform convention)
-    if let Some(home) = dirs::home_dir() {
-        let xdg_path = home.join(".config").join("botsignal").join("settings.toml");
-        if xdg_path.exists() {
-            return xdg_path;
-        }
-    }
-
-    // Fall back to platform-specific config dir (~/Library/Application Support/ on macOS)
-    dirs::config_dir()
-        .unwrap_or_else(|| PathBuf::from("."))
+    home.map_or_else(|| PathBuf::from("."), |home| home.join(".config"))
         .join("botsignal")
         .join("settings.toml")
 }

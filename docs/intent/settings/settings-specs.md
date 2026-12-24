@@ -8,9 +8,8 @@ prefix: CFG
 ## Config file location
 
 - [x] **CFG-001**: When resolving the config file path and the `BOTSIGNAL_CONFIG` environment variable is set to a non-empty value, the system shall use that value as the config file path without checking that the file exists.
-- [x] **CFG-002**: When resolving the config file path and `BOTSIGNAL_CONFIG` is unset or empty, the system shall use `~/.config/botsignal/settings.toml` if and only if a file already exists at that path.
-- [x] **CFG-003**: When resolving the config file path and neither `BOTSIGNAL_CONFIG` nor an existing `~/.config/botsignal/settings.toml` applies, the system shall use `<platform config dir>/botsignal/settings.toml`, falling back to `./botsignal/settings.toml` when no platform config directory can be determined.
-- [ ] **CFG-004**: When resolving the config file path on a machine with no existing config file, the system shall resolve to `~/.config/botsignal/settings.toml` — the location documented in the README — rather than to the platform config directory.
+- [x] **CFG-003**: If `BOTSIGNAL_CONFIG` is unset or empty and no home directory can be determined, then the system shall use `./botsignal/settings.toml`, relative to the working directory, as the config file path.
+- [x] **CFG-004**: When resolving the config file path and `BOTSIGNAL_CONFIG` is unset or empty and a home directory can be determined, the system shall use `~/.config/botsignal/settings.toml` on every operating system, whether or not a file exists at that path or at any other location.
 
 ## Settings schema
 

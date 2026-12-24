@@ -17,13 +17,19 @@ fn binary_path() -> std::path::PathBuf {
     path
 }
 
-/// Helper: build a Command with BOTSIGNAL_PORT set.
+/// Helper: build a Command with BOTSIGNAL_PORT set. The config file it names does not exist,
+/// and the key comes from the environment, so the command neither reads nor writes one.
 fn cli_command(args: &[&str], port: u16) -> Command {
     let mut cmd = Command::new(binary_path());
     for arg in args {
         cmd.arg(arg);
     }
     cmd.env("BOTSIGNAL_PORT", port.to_string());
+    cmd.env(
+        "BOTSIGNAL_CONFIG",
+        concat!(env!("CARGO_TARGET_TMPDIR"), "/no-such-dir/settings.toml"),
+    );
+    cmd.env("BOTSIGNAL_API_KEY", "test-key");
     cmd.env_remove("TMUX");
     cmd
 }
@@ -123,10 +129,13 @@ async fn start_subcommand_is_accepted() {
 async fn start_subcommand_begins_listening() {
     let port = find_unused_port();
     let bin = binary_path();
+    let config_dir = tempfile::tempdir().unwrap();
+    let config = config_dir.path().join("settings.toml");
 
     let child = tokio::task::spawn_blocking(move || {
         Command::new(bin)
             .arg("start")
+            .env("BOTSIGNAL_CONFIG", config)
             .env("BOTSIGNAL_PORT", port.to_string())
             .env_remove("TMUX")
             .stderr(Stdio::piped())
@@ -463,4 +472,58 @@ async fn custom_port_via_env_var() {
     assert_eq!(session.tmux_pane.as_deref(), Some("%99"));
 
     server_handle.abort();
+}
+
+// ---------------------------------------------------------------------------
+// A hook run before the daemon has ever started creates the settings file, and
+// the daemon started afterwards must find it at the path settings resolves
+// (settings § Config file location, CFG-004). If the two looked in different
+// places, the daemon would generate and announce a key of its own.
+// ---------------------------------------------------------------------------
+// @spec CLI-026
+#[tokio::test]
+async fn a_hook_run_before_the_daemon_creates_the_settings_file_the_daemon_reads() {
+    use std::io::{BufRead, BufReader};
+
+    let home = tempfile::tempdir().unwrap();
+    let port = find_unused_port();
+    let command = |args: &[&str]| {
+        let mut cmd = cli_command(args, port);
+        cmd.current_dir(home.path())
+            .env("HOME", home.path())
+            .env("XDG_CONFIG_HOME", home.path().join("xdg"))
+            .env("BOTSIGNAL_BIND", "127.0.0.1")
+            .env_remove("BOTSIGNAL_CONFIG")
+            .env_remove("BOTSIGNAL_API_KEY");
+        cmd
+    };
+
+    let hook = run_with_stdin(command(&["session-remove"]), &hook_json("early-hook")).await;
+    assert!(!hook.status.success(), "no daemon should be running yet");
+
+    let mut daemon = command(&["start"])
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("failed to spawn start");
+    let stderr = BufReader::new(daemon.stderr.take().unwrap());
+    let mut startup = Vec::new();
+    for line in stderr.lines().map_while(Result::ok) {
+        let listening = line.contains("listening on");
+        startup.push(line);
+        if listening {
+            break;
+        }
+    }
+    daemon.kill().expect("failed to kill daemon");
+    daemon.wait().ok();
+
+    assert!(
+        startup.last().is_some_and(|l| l.contains("listening on")),
+        "daemon did not start: {startup:?}"
+    );
+    assert!(
+        !startup.iter().any(|l| l.contains("Generated new API key")),
+        "daemon did not find the hook's key: {startup:?}"
+    );
 }
