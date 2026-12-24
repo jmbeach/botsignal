@@ -90,7 +90,7 @@ async fn ws_upgrade_rejected_with_invalid_token() {
 // THEN the connection is upgraded
 // AND the first message received is a JSON snapshot event
 // ---------------------------------------------------------------------------
-// @spec WS-010,WS-013,WS-015
+// @spec WS-010,WS-013,WS-015, WS-014
 #[tokio::test]
 async fn ws_upgrade_succeeds_with_valid_token_on_loopback() {
     let state = empty_state();

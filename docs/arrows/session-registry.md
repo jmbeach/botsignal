@@ -27,6 +27,8 @@ The `Session` record and its wire format, plus the add / remove / status / pin /
 - `tests/session_pid_tests.rs` — the `pid` field and the strike clearing on registration and removal
 - `tests/pane_state_source_tests.rs` — permission mode and state from the pane at registration, and `last_updated` on poller writes
 - `tests/cli_tests.rs`, `tests/daemon_tests.rs`, `tests/session_state_tests.rs` — registration, removal, `/status`, and the record from other segments' tests (`REG-002`, `REG-005`, `REG-013`, `REG-017`)
+- `tests/ws_streaming_tests.rs` — `SessionAdded` on registration (`REG-012`)
+- `tests/reaper_integration_tests.rs` — a session leaving through the reaper (`REG-015`)
 - `tests/common/mod.rs` — the shared `Session` and `SessionAddRequest` builders this segment owns
 
 ### Code

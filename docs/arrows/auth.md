@@ -4,7 +4,7 @@ API key lifecycle, the Bearer-token middleware guarding the REST routes, and the
 
 ## Status
 
-**MAPPED** - 2026-08-02. The LLD and 21 EARS specs cover the key writers, the startup gate, the middleware, and client key resolution. No open gaps. Spec-to-test verification has not been run.
+**MAPPED** - 2026-12-24. The LLD and 21 EARS specs cover the key writers, the startup gate, the middleware, and client key resolution. No open gaps. Spec-to-test verification has not been run.
 
 ## References
 
@@ -22,6 +22,7 @@ API key lifecycle, the Bearer-token middleware guarding the REST routes, and the
 - `tests/auth_middleware_tests.rs` — the four middleware outcomes
 - `tests/auth_settings_tests.rs` — both key writers (persistence, TOML-safe edits, 0600 on write) and the permission check
 - `tests/auth_daemon_tests.rs` — authenticated requests to a served router
+- `tests/cli_tests.rs` — client key resolution, the Bearer header the CLI sends, and the daemon using a stored key (`AUTH-009`, `AUTH-019`, `AUTH-020`)
 - `tests/config_path_tests.rs` — the settings file the real binary creates (`AUTH-005`, `AUTH-007`)
 - `tests/navigate_tests.rs` — `/navigate` without a token (`AUTH-012`, `AUTH-014`)
 
@@ -62,7 +63,7 @@ API key lifecycle, the Bearer-token middleware guarding the REST routes, and the
 4. **Writing a key into a malformed settings file drops its other settings** — the write starts from an empty document after a warning on stderr. This is the documented fallback, and tests cover it for both writers.
 5. **`ensure_api_key` reads the file twice**, leaving a TOCTOU window between the two reads.
 6. **`build_router` is `pub` and unauthenticated** with nothing marking it test-only, so production code could build an unguarded app by mistake.
-7. **The startup half is unasserted** — tests start the real daemon, but none checks key generation, the printed key, or the permission gate's exit (`AUTH-008`, `AUTH-009`); `check_config_permissions` is tested only as a function (`AUTH-010`).
+7. **A few clauses have no test.** Generating, persisting, and printing a key at startup (`AUTH-008`), not reprinting an existing one (`AUTH-009`), the permission gate's error and exit status in `start` (`AUTH-010`, whose check is tested only as a function), the warning a rejected request logs (`AUTH-017`), and treating an empty `BOTSIGNAL_API_KEY` as unset (`AUTH-019`). The rest of `AUTH-009` and `AUTH-019` is tested.
 
 ## Work Required
 
@@ -72,7 +73,7 @@ None.
 ### Should Fix
 1. Replace the `.expect()` write panics with the `exit(1)` used elsewhere in the CLI.
 2. Decide whether the permission gate also runs on the hook subcommand path, not only in `start` (an open question in the LLD).
-3. Cover startup key generation and the permission gate against the real `start` path.
+3. Test the clauses listed in finding 7.
 
 ### Nice to Have
 4. Mark `build_router` test-only, or make the unauthenticated builder private.

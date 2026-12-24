@@ -41,13 +41,13 @@ arrows:
 
   auth:
     status: MAPPED
-    sampled: 2026-08-02
+    sampled: 2026-12-24
     audited: null
     blocks:
       - cli
     blockedBy: []
     detail: auth.md
-    next: "No open gap specs. Make a failed settings write exit 1 instead of panicking, then cover the implemented specs no test cites (AUTH-008, AUTH-009, AUTH-017, AUTH-019, AUTH-020)."
+    next: "No open gap specs. Make a failed settings write exit 1 instead of panicking, then test what is still untested: startup key generation (AUTH-008), the permission gate's exit (AUTH-010), the rejection log (AUTH-017), and the leftover clauses of AUTH-009 and AUTH-019."
     drift: null
 
   settings:
@@ -111,7 +111,7 @@ arrows:
     blocks: []
     blockedBy: []
     detail: activity-window.md
-    next: "No open gap specs. Bound the transcript read — this endpoint parses the entire transcript into memory per request, the only unbounded read in the HTTP path — and cover the malformed-line and absent-transcript_path branches before auditing."
+    next: "No open gap specs. Bound the transcript read — this endpoint parses the entire transcript into memory per request, the only read that holds a whole transcript in memory — and cover the malformed-line and absent-transcript_path branches before auditing."
     drift: null
 
   transcripts:

@@ -23,6 +23,7 @@ The `settings.toml` schema, config-path resolution, and the per-setting preceden
 - `tests/terminal_precedence_tests.rs` — the terminal resolver chain
 - `tests/sound_settings_tests.rs`, `tests/sound_resolution_tests.rs` — `sound` / `[sound_overrides]` schema and `get_sound_for_type`
 - `tests/notify_sound_tests.rs` — the sound resolver as `/notify` uses it (`CFG-017` to `CFG-020`)
+- `tests/cli_tests.rs` — the port from the environment (`CFG-022`)
 - `tests/auth_settings_tests.rs` — shared with the auth segment; exercises the file writers
 
 ### Code

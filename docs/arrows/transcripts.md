@@ -21,6 +21,7 @@ The JSONL reading utilities every other segment builds on — tail read, newest-
 - `tests/transcript_tail_tests.rs` — `read_last_lines`
 - `tests/status_last_lines_tests.rs`, `tests/ws_last_lines_tests.rs` — the tail as `/status` and `/ws` serve it
 - `tests/infer_session_state_tests.rs` — covers the bounded-tail read indirectly, via the session-state segment
+- `tests/anchor_discovery_tests.rs` — the newest uuid, and none, read through discovery (`TRANS-006`, `TRANS-007`)
 - `read_last_message_uuid` has no direct test file; it is exercised only through the anchor tests in `tests/anchor_*.rs`
 
 ### Code
@@ -48,8 +49,8 @@ The JSONL reading utilities every other segment builds on — tail read, newest-
 
 ## Key Findings
 
-1. **`read_last_message_uuid` scans the entire transcript on every real state transition and every discovered session** — the one full-file read on a hot path, sitting immediately beside inference's 128 KB tail. It has no semantic reason to be one (`TRANS-013`).
-2. **`read_last_message_uuid` has no direct test anywhere** — no coverage of a malformed tail, an empty file, a file with no trailing newline, or a file with no uuid-bearing entries. Its behaviour is exercised only indirectly through the anchor tests, which is the weakest coverage in the segment attached to the only unbounded reader.
+1. **`read_last_message_uuid` scans the entire transcript on every real state transition and every discovered session** — one of two full-file reads on a hot path; the other is `read_last_lines`, which scans the whole file for every session on every `GET /status`. Inference beside them reads a 128 KB tail. The uuid read has no semantic reason to scan everything (`TRANS-013`).
+2. **`read_last_message_uuid` has no direct test anywhere** — no coverage of a malformed tail, an empty file, a file with no trailing newline, or a file with no uuid-bearing entries. Its behaviour is exercised only indirectly through the anchor tests, which is the weakest coverage in the segment attached to one of its two full-file readers.
 3. **The doc comment on `infer_session_state` states a 16 KB tail; the code reads 128 KB** — and `TRANS-012` documents 128 KB, so the comment is the outlier.
 4. **A truncated final line is skipped with no signal** — correct for a transcript being appended to right now, but indistinguishable from a genuinely corrupt file. A transcript whose every line is garbage reads as "empty" to two readers and as `active` to the third (`SESS-017` in the session-state segment).
 5. **An unreadable transcript looks exactly like an empty one** to `read_last_message_uuid`, which returns `None` for both. Only `read_last_lines` separates the two cases (`TRANS-004` versus `TRANS-005`).

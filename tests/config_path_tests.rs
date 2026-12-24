@@ -33,7 +33,7 @@ fn platform_files(home: &Path) -> [PathBuf; 2] {
     ]
 }
 
-// @spec CFG-004, AUTH-005, AUTH-007
+// @spec CFG-004, AUTH-005, AUTH-007, CLI-004
 #[test]
 fn a_fresh_install_creates_the_settings_file_under_dot_config() {
     let home = tempfile::tempdir().unwrap();

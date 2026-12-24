@@ -105,7 +105,7 @@ Only the anchor line itself is excluded, and only lines that are empty or not va
 
 ## Technical Debt & Inconsistencies
 
-- The whole transcript is read and parsed into memory on every request, with no size cap and no pagination. This is the one unbounded read in the HTTP path.
+- The whole transcript is read and parsed into memory on every request, with no size cap and no pagination. The other transcript readers either read a bounded tail or stream the file and keep only a bounded number of entries.
 - `anchor_found: false` conflates three distinct conditions whose payloads differ (empty, empty, and the full transcript), so the flag alone does not tell a client what it received.
 - Malformed-line behavior is unspecified: `read_jsonl_entries` silently skips lines that fail to parse, and no test covers a transcript with malformed lines mixed into the window.
 - Authentication is never exercised for this route — the tests build the router without the auth layer, so the Bearer requirement is asserted only indirectly through the auth segment's own tests.

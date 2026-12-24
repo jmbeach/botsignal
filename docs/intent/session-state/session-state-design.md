@@ -117,7 +117,7 @@ The lagging pair exists so that the activity-window segment's endpoint (`MSGS-*`
 ## Technical Debt & Inconsistencies
 
 - The compare-and-retry anchor blocks in `notify` and `state_update` (`routes.rs`) are ~50 near-identical duplicated lines; the race re-check is also ABA-blind (a value changed away and back between snapshot and re-check is invisible).
-- `read_last_message_uuid` scans the entire transcript on every real transition — the one full-file read on a hot path, in contrast to inference's 128 KB tail.
+- `read_last_message_uuid` scans the entire transcript on every real transition — one of two full-file reads on a hot path (the other is `read_last_lines` on every `GET /status`), in contrast to inference's 128 KB tail.
 - Poller failures are silent: `stat()`/mtime errors and sessions vanishing between phases are swallowed with no logging, so a permanently unreadable transcript is invisible.
 - When the apply-phase re-check drops an update, the computed mtime is also dropped, so `last_updated` stays behind and the next tick redoes the inference.
 - The doc comment on `infer_session_state` claims a 16 KB tail; the code reads 128 KB.

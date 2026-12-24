@@ -137,7 +137,7 @@ async fn client_receives_snapshot_with_pre_populated_sessions() {
 // WHEN a session is added via POST /session-add
 // THEN all connected WebSocket clients SHALL receive a session_added event
 // ---------------------------------------------------------------------------
-// @spec WS-003,WS-018
+// @spec WS-003,WS-018, REG-012
 #[tokio::test]
 async fn session_added_event_sent_on_session_add() {
     let state = empty_state();

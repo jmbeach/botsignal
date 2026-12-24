@@ -72,7 +72,7 @@ Every one of these is called with the mutex released; no transcript read happens
 
 ## Technical Debt & Inconsistencies
 
-- `read_last_message_uuid` scans the entire transcript on every real state transition and on every discovered session, while inference next to it reads a 128 KB tail. It is the one full-file read on a hot path, with no semantic reason to be one.
+- `read_last_message_uuid` scans the entire transcript on every real state transition and on every discovered session, while inference next to it reads a 128 KB tail. It is one of two full-file reads on a hot path, with no semantic reason to be one; the other is `read_last_lines`, which scans the whole file for every session on every `GET /status`.
 - The efficiency intent ("read from the end, do not load large transcripts entirely") is only implemented for inference. `read_last_message_uuid`'s full scan is tracked as the open gap `TRANS-013`.
 - `read_last_message_uuid` has no direct test anywhere — no coverage of a malformed tail, an empty file, a file with no trailing newline, or a file with no uuid-bearing entries. Its behavior is exercised only indirectly through the anchor tests.
 - The doc comment on `infer_session_state` states a 16 KB tail; the code reads 128 KB.
