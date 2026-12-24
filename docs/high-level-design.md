@@ -8,13 +8,14 @@ Developers who run multiple Claude Code sessions at once — typically across tm
 
 A local daemon aggregates all Claude Code sessions on the machine and exposes their state through one REST/WebSocket API, plus native desktop notifications that jump you to the right pane when clicked.
 
-Three mechanisms feed the daemon, layered from most to least authoritative:
+Four mechanisms feed the daemon. Hooks are the fastest. The pane decides a tmux session's current state.
 
-1. **Hook events (fast path).** Claude Code hooks (`SessionStart`, `SessionEnd`, `Notification`, `Stop`, `UserPromptSubmit`, `PreToolUse`/`PostToolUse` for `AskUserQuestion`) pipe their JSON to thin `botsignal` CLI subcommands, which forward to the daemon over HTTP. Hooks give instant, event-driven state changes and notifications.
-2. **Transcript inference (safety net).** A state poller tails each session's transcript JSONL and infers state (active, idle, waiting, interrupted) so state stays correct even when a hook never fired or a session was already running before the daemon started.
-3. **Process/pane discovery (recovery).** On startup and via a reaper sweep, the daemon scans running Claude processes, tmux panes, and `~/.claude` session files to discover live sessions and remove dead ones. In-memory state is rebuilt from the machine's actual state, not persisted.
+1. **Hook events (fast path).** Claude Code hooks (`SessionStart`, `SessionEnd`, `Notification`, `Stop`, `UserPromptSubmit`, `PreToolUse`/`PostToolUse` for `AskUserQuestion`) pipe their JSON to thin `botsignal` CLI subcommands, which forward to the daemon over HTTP. Hooks give instant, event-driven state changes and notifications, and a later pane reading can overrule the state they set.
+2. **Pane reading (primary source of current state).** For a session running in tmux, a poller captures the last lines of its pane on a short interval and classifies what the user would see: the spinner means active, a permission dialog or question menu means waiting, neither means idle. The pane's status line also fills in the permission mode when no hook has reported it. See [`decisions/pane-output-drives-session-state.md`](decisions/pane-output-drives-session-state.md).
+3. **Transcript reading.** Each session's transcript JSONL supplies the recent lines shown in status and notifications, the state-change anchors, the window of entries since the last state change, and a rough last-active time at startup. For a session with no tmux pane, or whose pane cannot be captured, transcript inference also decides current state as the fallback, and that fallback is logged.
+4. **Process/pane discovery (recovery).** On startup and via a reaper sweep, the daemon scans running Claude processes, tmux panes, and `~/.claude` session files to discover live sessions and remove dead ones. In-memory state is rebuilt from the machine's actual state, not persisted.
 
-Notifications go through the macOS Notification Center; clicking one activates the terminal app and focuses the session's tmux pane.
+Notifications go through the macOS Notification Center, sent when a hook reports a session finishing or waiting, or when the pane shows a change no hook reported. A notification already showing for that session and state is not sent again. Clicking one activates the terminal app and focuses the session's tmux pane.
 
 ## Target Users
 
@@ -37,7 +38,7 @@ Notifications go through the macOS Notification Center; clicking one activates t
 
 ## Tenets
 
-- **Rebuild, don't persist.** When daemon state and machine reality can disagree, re-derive state from the machine (processes, panes, transcripts) rather than trusting stored state. A restart that rediscovers everything beats a database that can go stale.
+- **Rebuild, don't persist.** When daemon state and machine reality can disagree, re-derive state from the machine (processes, pane output, transcripts) rather than trusting stored state. A restart that rediscovers everything beats a database that can go stale.
 - **Hooks are the fast path, never the only path.** Any state a hook reports must also be inferable by polling; a user with unwired or partially wired hooks still gets correct (if slower) state.
 - **Degrade loudly, never silently.** When a capability is unavailable — unsupported platform, missing prerequisite, absent permission — say so in words at the moment it is discovered, rather than running on with the feature quietly inert. A user who gets no notifications should never have to guess why.
 - **Local-only by default, and enforce it.** Prefer designs that assume loopback (plaintext key on disk with 0600 enforcement, loopback-gated WebSocket) over designs that try to be safely remote.
@@ -60,7 +61,7 @@ graph LR
         A[Auth middleware<br/>Bearer token]
         R[Routes<br/>REST + /ws]
         S[(In-memory State<br/>Arc&lt;Mutex&gt; sessions +<br/>broadcast StateEvent)]
-        SP[State poller]
+        SP[State poller<br/>pane, transcript fallback]
         RP[Reaper]
         PD[Process discovery]
     end
@@ -72,6 +73,7 @@ graph LR
 
     H --> C -->|HTTP + API key| A --> R --> S
     T --> SP --> S
+    P --> SP
     P --> PD --> S
     P --> RP --> S
     R --> N
@@ -105,7 +107,8 @@ Configuration lives in a `settings.toml` (port, terminal, sound, `api_key`) with
 |---|---|---|
 | In-memory state, rebuilt by discovery on startup | SQLite or file persistence | Sessions are ephemeral OS processes; persisted rows outlive reality and lie. Discovery from tmux/processes/session-files makes restarts self-healing with no migration burden. |
 | Hooks call a thin CLI that POSTs to the daemon | Hooks curl the API directly; daemon watches hooks itself | The CLI centralizes stdin parsing, pane-ID capture, and API-key handling, so hook config stays one short command per event and payload-format changes live in one binary. |
-| Transcript polling infers state alongside hook-driven updates | Trust hooks exclusively | Hooks can be unwired, partially wired, or missed (pre-existing sessions); the poller converges state from the transcript ground truth. |
+| Pane output is the primary source of current state; transcript inference is the fallback for sessions without a readable pane | Transcript inference as primary; pane output only; trust hooks exclusively | See [`decisions/pane-output-drives-session-state.md`](decisions/pane-output-drives-session-state.md). The pane shows Claude Code's user-facing spinner and dialogs, which change rarely and visibly. The transcript's internal shape changes often and silently breaks inference. Hooks can be unwired or missed, so polling has to converge state regardless. |
+| Changes the pane detects notify too, unless Notification Center already shows that notification | Only hooks notify | A session whose hooks missed an event, or are not wired up, still produces a notification. Checking what Notification Center already shows avoids double notifications without tracking sent notifications in the daemon. |
 | Bearer key in `settings.toml`, 0600 enforced, generated by `keygen` | No auth (loopback-only trust); OS keychain | Loopback alone doesn't protect against other local users/processes; a plaintext key with enforced owner-only perms is the simplest guard that works headless. |
 | WebSocket only on loopback binds, token as query param | Allow any bind; header auth | Browser WS clients cannot set headers, so the token rides the URL; restricting to loopback keeps that token off the network. |
 | A native notification backend behind one `platform` interface | Calling a cross-platform notification crate directly | Click-to-focus (activate terminal, focus pane) needs AppKit and the Accessibility API, beyond what portable crates offer; the trait also keeps a side-effect-free `NoopPlatform` available to integration tests and to unsupported targets. |
@@ -114,7 +117,7 @@ Configuration lives in a `settings.toml` (port, terminal, sound, `api_key`) with
 ## Success Metrics
 
 - Fleet operators stop pane-cycling: session attention is driven by notifications and `/status`, not manual checking.
-- **Falsification signals:** `GET /status` shows a session as `active` that has been idle (or dead) for minutes; a `Stop` event produces no notification; a notification click lands in the wrong pane; the daemon requires manual cleanup after a restart.
+- **Falsification signals:** `GET /status` shows a session as `active` that has been idle (or dead) for minutes, or a state that differs from what its pane shows; a `Stop` event produces no notification; a notification click lands in the wrong pane; the daemon requires manual cleanup after a restart.
 
 ## References
 
