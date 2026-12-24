@@ -4,7 +4,7 @@ The `current_state` values, the hook and poller transitions that write them, cho
 
 ## Status
 
-**MAPPED** - 2026-12-23. The LLD and EARS specs were drafted from a line-by-line reading of the transition handlers, the poller, and `infer_session_state`. Spec-to-test verification has not been run. bts-2p0 makes the pane the primary state source: SESS-003, SESS-011, SESS-018, SESS-019 and SESS-023 to SESS-032 are open gaps until it lands.
+**MAPPED** - 2026-12-23. The LLD and EARS specs were drafted from a line-by-line reading of the transition handlers, the poller, and `infer_session_state`. Spec-to-test verification has not been run. bts-2p0 makes the pane the primary state source: SESS-003, SESS-011, SESS-018, SESS-019 and SESS-023 to SESS-035 are open gaps until it lands.
 
 ## References
 

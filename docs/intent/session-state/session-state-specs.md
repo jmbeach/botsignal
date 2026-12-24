@@ -9,7 +9,7 @@ prefix: SESS
 
 - [x] **SESS-002**: The system shall track a `current_state` for each session; valid values are `active`, `idle`, `waiting_for_user`, and `waiting_for_permission`, and the field MAY be null for sessions inserted without inference.
 - [ ] **SESS-003**: When a session is registered via `POST /session-add`, the system shall set `current_state` from a pane reading of its tmux pane when it owns that pane (SESS-028) and the reading is readable, otherwise by transcript inference when a transcript path is supplied, and otherwise to `active`.
-- [ ] **SESS-011**: When a session is discovered at daemon startup, the system shall set `current_state` from a pane reading of its tmux pane when it owns that pane (SESS-028) and the reading is readable, otherwise by transcript inference when it has a transcript path, and otherwise to `active`, taking one pane reading per session for both its state and its permission mode (DISC-017).
+- [ ] **SESS-011**: When a session is discovered at daemon startup, the system shall set `current_state` from a pane reading of its tmux pane when it owns that pane (SESS-028) and the reading is readable, otherwise by transcript inference when it has a transcript path, and otherwise to `active`, taking one pane reading per session for both its state and its permission mode (DISC-017), with the readings for different sessions taken concurrently.
 
 ## Hook-driven transitions
 
@@ -37,17 +37,17 @@ prefix: SESS
 
 ## State source selection
 
-- [ ] **SESS-023**: When the state poller evaluates a session that owns its tmux pane (SESS-028) and the pane reading is readable, the system shall take the session's state from the pane reading.
+- [ ] **SESS-023**: When the state poller evaluates a session that owns its tmux pane (SESS-028) and the pane reading is readable, the system shall take the session's state from the pane reading, provided the session still owns the pane when the state is applied.
 - [ ] **SESS-024**: When the state poller evaluates a session that has no tmux pane, names a pane it does not own, or whose pane reading is unreadable, the system shall take the session's state from transcript inference.
 - [ ] **SESS-034**: When the state poller would take a session's state from transcript inference and the session has no transcript path, the system shall leave the session's `current_state` unchanged.
-- [ ] **SESS-025**: While fewer than 3 seconds have passed since the system last successfully handled a `/notify` or `/state-update` request for a session, including one that left its `current_state` unchanged, the state poller shall leave that session's `current_state` unchanged, taking it neither from a pane reading nor from transcript inference.
-- [ ] **SESS-026**: When the state source the poller uses for a session changes from the pane reading to transcript inference, or back, the system shall log the change, naming the session and the reason; a session that owns a tmux pane and whose first evaluation finds the pane unreadable counts as such a change.
-- [ ] **SESS-027**: When the state poller first evaluates a session that has no tmux pane, the system shall log once that the session's state comes from transcript inference.
+- [ ] **SESS-025**: While fewer than 3 seconds have passed since the system last successfully handled a `/notify` or `/state-update` request for a session, including one that left its `current_state` unchanged, the state poller shall leave that session's `current_state` unchanged, taking it neither from a pane reading nor from transcript inference, including when the request is handled while a poller cycle is already under way.
+- [ ] **SESS-026**: When the state source the poller uses for a session changes from the pane reading to transcript inference, or back, the system shall emit an `info`-level log of the change, naming the session and the reason; a session that owns a tmux pane and whose first evaluation finds the pane unreadable counts as such a change.
+- [ ] **SESS-027**: When the state poller first evaluates a session that has no tmux pane, the system shall emit an `info`-level log, once, that the session's state comes from transcript inference.
 
 ## Pane ownership
 
 - [ ] **SESS-028**: When a session is registered via `POST /session-add` or discovered at daemon startup with a tmux pane, the system shall record that session as the pane's owner, replacing any earlier owner of that pane, before taking the session's first pane reading; when several sessions discovered at the same startup name one pane, the session of the most recently started process shall own it.
-- [ ] **SESS-029**: When the state poller evaluates a session that names a tmux pane another session owns, the system shall log the conflict, naming both sessions, once for each pair of sessions.
+- [ ] **SESS-029**: When the state poller evaluates a session that names a tmux pane another session owns, the system shall emit an `info`-level log of the conflict, naming both sessions, once for each pair of sessions.
 - [ ] **SESS-030**: When a session that owns a tmux pane is removed, the system shall leave that pane without an owner until another session is registered or discovered with it.
 
 ## Permission mode from the pane
