@@ -4,7 +4,7 @@ This project's backlog is managed by `vat` (Versioned Addressable Tasks) — pla
 
 ## Build, test, and lint results
 
-Don't run cargo yourself. The user runs these watchers, and you read the log each one writes in the worktree root:
+You can run cargo yourself, including `cargo make lint` for the fmt and clippy checks. The user may also have these watchers running; each writes a log in the worktree root that you can read instead:
 
 | Task | Log | Contents |
 |---|---|---|
@@ -12,7 +12,7 @@ Don't run cargo yourself. The user runs these watchers, and you read the log eac
 | `cargo make watch-tests` | `watch-tests.log` | `cargo nextest run` |
 | `cargo make watch-lint` (`cargo make lint` runs once) | `lint.log` | `cargo fmt --all -- --check` and `cargo clippy --all-targets -- -D warnings` |
 
-`lint.log` ends with `lint: PASS` or `lint: FAIL` and both exit codes. If that line is missing, the run is unfinished or was interrupted. If the `started` time is older than your last edit, the result is stale: ask the user to start the watcher.
+`lint.log` ends with `lint: PASS` or `lint: FAIL` and both exit codes. If that line is missing, the run is unfinished or was interrupted. If the `started` time is older than your last edit, the result is stale: run `cargo make lint`.
 
 ## LID
 - Mode: Full
