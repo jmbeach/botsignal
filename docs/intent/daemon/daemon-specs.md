@@ -26,5 +26,8 @@ prefix: DAEMON
 ## Shutdown
 
 - [x] **DAEMON-013**: When the daemon receives SIGINT (Ctrl-C), the system shall stop accepting new connections, complete in-flight requests, and exit with status 0.
-- [ ] **DAEMON-014**: When the daemon receives SIGTERM, the system shall shut down by the same graceful path as SIGINT.
-- [ ] **DAEMON-015**: If the HTTP server terminates with an error while serving, then the system shall print the error to stderr and exit with a non-zero status rather than panicking.
+- [x] **DAEMON-014**: When the daemon receives SIGTERM on a Unix target, the system shall shut down by the same graceful path as SIGINT (`DAEMON-013`).
+- [x] **DAEMON-015**: If the HTTP server terminates with an error while serving, then the system shall print the error to stderr and exit with a non-zero status rather than panicking.
+- [x] **DAEMON-016**: If `botsignal start` cannot install a stop-signal handler (SIGINT, or SIGTERM on a Unix target), then the system shall print the error to stderr and exit with a non-zero status without binding the HTTP listener.
+- [x] **DAEMON-017**: When `botsignal start` runs, the system shall install its stop-signal handlers (SIGINT, and SIGTERM on a Unix target) before binding the HTTP listener, so a stop signal received at any time while the daemon is reachable takes the graceful path (`DAEMON-013`).
+- [x] **DAEMON-018**: While the daemon is shutting down gracefully, the system shall not wait for established `/ws` connections to close before exiting.

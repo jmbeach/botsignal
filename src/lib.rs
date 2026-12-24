@@ -1,3 +1,4 @@
+pub mod daemon;
 pub mod icon;
 pub mod models;
 pub mod platform;

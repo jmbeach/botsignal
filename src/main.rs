@@ -130,6 +130,15 @@ async fn main() {
             let addr = format!("{}:{}", bind_addr, port);
             eprintln!("botsignal listening on {}", addr);
 
+            // Installed before the bind, so a reachable daemon always drains.
+            // @spec DAEMON-016, DAEMON-017
+            let stop_signals = botsignal::daemon::report_failure(
+                "could not install signal handlers",
+                botsignal::daemon::StopSignals::install(),
+                &mut std::io::stderr(),
+            )
+            .unwrap_or_else(|status| std::process::exit(status));
+
             let listener = match tokio::net::TcpListener::bind(&addr).await {
                 Ok(l) => l,
                 Err(e) => {
@@ -138,10 +147,12 @@ async fn main() {
                 }
             };
 
-            axum::serve(listener, app)
-                .with_graceful_shutdown(shutdown_signal())
-                .await
-                .unwrap();
+            // @spec DAEMON-013, DAEMON-014, DAEMON-015, DAEMON-018
+            let served = axum::serve(listener, app)
+                .with_graceful_shutdown(stop_signals.received())
+                .await;
+            botsignal::daemon::report_failure("server failed", served, &mut std::io::stderr())
+                .unwrap_or_else(|status| std::process::exit(status));
         }
         Commands::SessionAdd { tmux_pane } => {
             let (api_key, bind_addr) = load_client_config();
@@ -426,12 +437,4 @@ async fn main() {
             }
         },
     }
-}
-
-// @spec DAEMON-013
-async fn shutdown_signal() {
-    tokio::signal::ctrl_c()
-        .await
-        .expect("failed to install CTRL+C handler");
-    eprintln!("Shutting down gracefully...");
 }
