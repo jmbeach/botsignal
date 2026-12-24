@@ -29,7 +29,7 @@ Two details in that table carry weight beyond their size.
 
 ## Reading from the end
 
-Transcripts grow to many megabytes over a long session, and the daemon re-reads them on a 5-second cadence. The intended posture is therefore to read from the end: touch only as much of the tail as the question requires, and never hold the whole file in memory.
+Transcripts grow to many megabytes over a long session, and the daemon re-reads them on a 2-second cadence. The intended posture is therefore to read from the end: touch only as much of the tail as the question requires, and never hold the whole file in memory.
 
 That posture is fully realized in exactly one place. `infer_session_state` stats the file, seeks to `len - 128 KB` (or to the start for smaller files), reads from there, and scans the resulting lines in reverse. Reverse scanning is what makes the blind seek safe: the seek almost certainly lands mid-line, but that partial first line is the *last* thing the reverse scan would reach, and it fails to parse anyway. The scan returns from the first line that yields a verdict, so the common case reads a handful of lines out of a 128 KB buffer.
 
@@ -59,7 +59,7 @@ Every one of these is called with the mutex released; no transcript read happens
 | Malformed-line policy | Skip silently, keep scanning | Fail the read; log each bad line | [inferred] The last line of a live transcript is routinely half-written; treating that as an error would make every reader fail intermittently on exactly the sessions that are most active. Logging would be per-line noise at poll cadence. |
 | Failure signalling | Return the empty answer (`None` / `vec![]` / `"active"`), never `Result` | Propagate `io::Error` to callers | [inferred] Every caller's recovery from a bad transcript is identical — carry on without the value — so the error type would be ceremony at every call site. |
 | Empty vs unopenable in `read_last_lines` | Distinguish: `Some(vec![])` vs `None` | Collapse both to `None` | An empty transcript is an expected state for a just-started session; a missing one is a wrong path. `/status` consumers can render those differently. |
-| Tail size for inference | 128 KB fixed | 16 KB; whole file; adaptive growth | [inferred] Large enough that a verdict-bearing entry is essentially always inside it even with long tool outputs, small enough to be one cheap read at 5-second cadence. |
+| Tail size for inference | 128 KB fixed | 16 KB; whole file; adaptive growth | [inferred] Large enough that a verdict-bearing entry is essentially always inside it even with long tool outputs, small enough to be one cheap read at 2-second cadence. |
 | Tail-seek safety | Seek blind, scan lines in reverse | Scan backwards for a newline before parsing; index line offsets | [inferred] Reverse scanning makes the truncated head line harmless for free — it is reached last and skipped as malformed — so no boundary arithmetic is needed. |
 | Uuid scan direction | Forward through the whole file, last hit wins | Reverse tail scan, first hit wins | [inferred] Not a considered choice: the loop is shared with the tail-preview reader; see Technical Debt. |
 | Reader placement | All three in `src/process_discovery.rs` | A dedicated `transcript.rs` module | [inferred] Discovery was the first consumer and the functions accreted there; nothing but history keeps them from a module of their own. |

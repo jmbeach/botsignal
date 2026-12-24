@@ -11,7 +11,7 @@ This segment owns the registry itself: the `Session` record, the map it lives in
 
 Storage is a `HashMap<String, Session>` keyed by `session_id`, inside `Arc<Mutex<State>>` (`src/models.rs`). Nothing is persisted; per the HLD's rebuild-don't-persist tenet, a daemon restart repopulates the map from process/pane discovery rather than from disk. The handlers live in `src/routes.rs`.
 
-Registration is an upsert with enrichment: the request carries only `session_id`, `transcript_path`, `cwd`, `permission_mode`, `tmux_pane`, `terminal_app`, and `pid`, and the handler fills in everything else it can derive — permission mode from a pane reading when the body omits it, git branch from the cwd, tmux session and window names from the pane, initial state and the first state-change anchor from the transcript.
+Registration is an upsert with enrichment: the request carries only `session_id`, `transcript_path`, `cwd`, `permission_mode`, `tmux_pane`, `terminal_app`, and `pid`, and the handler fills in everything else it can derive — permission mode from a pane reading when the body omits it, git branch from the cwd, tmux session and window names from the pane, initial state from a pane reading (else the transcript, else `active`), and the first state-change anchor from the transcript.
 
 ## The `Session` record
 
@@ -56,12 +56,13 @@ Request body (`SessionAddRequest`):
 
 The response is `200 OK` with an empty body, unconditionally — there is no failure mode short of a body that will not deserialize (which axum rejects with `422` before the handler runs), such as one whose `pid` is negative, fractional, too large, or not a number.
 
-Enrichment happens before the lock is taken:
+Registration first records the session as its pane's owner in `State` (SESS-028), then takes one pane reading for both state and permission mode, as discovery does (SESS-011); the rest of the enrichment happens before the lock is taken again:
 
 - **`permission_mode`** — the body value wins; when absent, it comes from a pane reading of the session's tmux pane (pane-reading segment), and stays null when there is no pane or the reading shows no mode. After registration the state poller keeps it current from the pane (session-state segment, SESS-031), and later hooks that report a mode set it too; the most recent wins.
 - **`branch`** — `resolve_git_branch(cwd)`, which shells out to git; `None` outside a repo or when `cwd` is absent.
 - **`tmux_session_name` / `tmux_window_name`** — resolved from `tmux_pane`; both `None` together when the pane is absent or unresolvable.
-- **`current_state` and `last_state_change_message_uuid`** — seeded from the transcript per the session-state segment's rules (`SESS-003`, `SESS-001`); `prev_state_change_message_uuid` starts `null`.
+- **`current_state`** — from the pane reading when it is readable, else from transcript inference, else `active` (`SESS-003`).
+- **`last_state_change_message_uuid`** — seeded from the transcript (`SESS-001`); `prev_state_change_message_uuid` starts `null`.
 - **`terminal_app`** — stored verbatim from the body. The CLI sets it to the literal `"tmux"` when the session has a pane, marking "focus this through tmux, not through a terminal window"; consumers that need a real application name (`/notify`, `/navigate`) filter that sentinel out and fall back to the daemon's configured default terminal.
 - **`pid`** — stored verbatim from the body; `null` when the body omits it, including when an earlier registration of the same session had one.
 - **`last_updated`** — current UTC, RFC3339.
