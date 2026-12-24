@@ -7,30 +7,46 @@ prefix: SESS
 
 ## Context and Current State
 
-This segment owns the answer to "what is each Claude Code session doing right now?" — the `current_state` value on every session, the rules that set it, and the transcript anchors that delimit each state transition. Two producers write state: hook-driven HTTP requests (`/notify`, `/state-update`) push transitions the moment Claude Code reports them, and the state poller pulls transitions out of transcript files for everything hooks miss (sessions started before the daemon, unwired hooks, interruptions). Per the HLD tenet, hooks are the fast path but never the only path — every state a hook can report must also be inferable from the transcript.
+This segment owns the answer to "what is each Claude Code session doing right now?" — the `current_state` value on every session, the rules that set it, and the transcript anchors that delimit each state transition. Two producers write state: hook-driven HTTP requests (`/notify`, `/state-update`) push transitions the moment Claude Code reports them, and the state poller reads each session for everything hooks miss (sessions started before the daemon, unwired hooks, interruptions, changes no hook reports). For a session with a tmux pane, the poller reads the pane, and the pane is the authority on current state (see [`docs/decisions/pane-output-drives-session-state.md`](../../decisions/pane-output-drives-session-state.md)). For a session without a readable pane, the poller falls back to transcript inference. Per the HLD tenet, hooks are the fast path but never the only path — every state a hook can report is also reachable by polling.
 
 State values are `active`, `idle`, `waiting_for_user`, and `waiting_for_permission`. `current_state` is stored as `Option<String>` on the session; `None` is possible for sessions inserted without inference and renders as `"unknown"` in some outputs. There is no state enum in code — validation exists only on the `/state-update` path (`VALID_STATES` in `routes.rs`).
 
-Implementation lives in `src/routes.rs` (hook-driven transitions, anchor rotation), `src/state_poller.rs` (the polling loop), and `src/process_discovery.rs::infer_session_state` (the inference rules — the function lives in the discovery module, but its *rules* are this segment's intent; the mechanical file-reading utilities it rides on belong to the transcripts segment).
+Implementation lives in `src/routes.rs` (hook-driven transitions, anchor rotation), `src/state_poller.rs` (the polling loop and source selection), and `src/process_discovery.rs::infer_session_state` (the transcript inference rules — the function lives in the discovery module, but its *rules* are this segment's intent; the mechanical file-reading utilities it rides on belong to the transcripts segment). What a pane shows, and which state that means, is the pane-reading segment's.
 
 ## State transition sources
 
 | Source | Trigger | Resulting state |
 |---|---|---|
-| `POST /session-add` | SessionStart hook | inferred from transcript; `active` when no transcript |
+| `POST /session-add` | SessionStart hook | the pane reading when the session has a readable pane; else inferred from transcript; `active` when neither |
 | `POST /notify`, `notification_type: "stop"` | Stop hook | `idle` |
 | `POST /notify`, `notification_type: "permission_prompt"` | Notification hook | `waiting_for_permission` |
 | `POST /notify`, any other / absent type | Notification hook, AskUserQuestion PreToolUse | `waiting_for_user` |
 | `POST /state-update`, `state: "active"` | UserPromptSubmit / AskUserQuestion PostToolUse hooks (via `botsignal state-active`) | `active` |
 | `POST /state-update`, other valid state | API clients | as given |
-| State poller | transcript changed on disk | inferred from transcript |
-| Startup discovery | daemon start | inferred from transcript |
+| State poller, pane source | every tick, for a session with a readable pane | the pane reading |
+| State poller, transcript fallback | transcript changed on disk, for a session without a readable pane | inferred from transcript |
+| Startup discovery | daemon start | the pane reading when readable; else inferred from transcript |
 
 `/state-update` rejects values outside the valid set with `400` and returns `404` for unknown sessions. `/notify` returns `404` for unknown sessions (the notification side of `/notify` belongs to the notifications segment; only its state effect is specified here).
 
-## Transcript inference rules
+## Choosing a session's state source
 
-`infer_session_state` reads the tail of the transcript JSONL (last 128 KB) and scans entries in reverse, returning a verdict from the first entry that yields one:
+Each tick, the poller picks one source per session:
+
+1. **Pane.** When the session has a `tmux_pane` it owns (see *One session per pane*) and the pane-reading segment returns a reading with a state, that is the session's state. A reading the pane-reading segment reports as unrecognised (a screen that is not Claude Code's normal one) leaves the state as it was: the pane stays the source, and the daemon logs once that the session's screen is unrecognised, until a reading next reports a state.
+2. **Transcript fallback.** When the session has no `tmux_pane`, does not own its pane, or its pane has been unreadable on 3 consecutive ticks, the state comes from transcript inference (below), gated by the transcript's modification time as before.
+
+A single unreadable reading (one slow capture on a busy tmux server) does not move the session: for its first two unreadable ticks the session keeps its state and stays on the pane, and only the third falls back. That keeps one timeout from flipping a working session to whatever the transcript last implied and back again, which would shift the anchors twice and broadcast two false changes. A pane that becomes readable again takes over on the next tick. On the first fallback tick after the pane, inference runs even when the transcript is unchanged, so the session doesn't keep the pane's last state indefinitely. A session on the fallback with no transcript path keeps its state as it is. The daemon logs each switch from pane to transcript fallback, and back, naming the session and the reason, so a session quietly running on the weaker source is visible. A session that has no pane at all is logged once, the first time the poller evaluates it.
+
+**One session per pane.** A pane shows one Claude Code process, so its readings apply to one session. This segment keeps a map from pane to its owning session: every registration or discovery that names a pane makes that session the pane's owner before its first pane reading is taken, replacing any earlier owner unless that owner's process is still running and the newcomer's process is known to be a different one (a Claude process started from inside the owner's session, which inherits its pane). Startup readings for different sessions are taken concurrently, so a hung tmux server delays the listener by one capture timeout, not one per session. When several sessions found at one startup name the same pane, the most recently started process owns it, matching discovery's newest-first assignment. A session that names a pane it does not own takes the transcript fallback, and the daemon logs the conflict once for each pair of sessions. When the owner is removed, the pane has no owner until a session registers it again. This keeps a session left behind by `/resume` in the same pane from reading the new session's live state; removing such a session is the reaper's and registry's concern.
+
+**Permission mode.** When a pane reading reports a permission mode that differs from the session's, the poller writes it to the session's `permission_mode`, with or without a state change and even during the hook grace window, which protects only the state. A reading with no mode (a dialog is open) leaves the mode alone. A change of mode alone does not touch `last_updated`, so the transcript fallback's mtime gate is unaffected. Hooks still set the mode when they report one, so the most recent of the two wins. The poller broadcasts one `SessionUpdated` per session per cycle, whatever changed.
+
+**Hook grace window.** For 3 seconds after the daemon accepts a hook-driven request (`/notify`, `/state-update`) for a session, the poller does not apply a pane reading that disagrees with the session's state. A request that repeats the current state restarts the window too: it is the hook's latest word on the session. This covers the moment between a hook firing and the pane redrawing. During the window the poller leaves the session's state alone entirely: neither the pane nor transcript inference sets it. Only successfully handled requests start the window; a rejected one does not. After the window, the pane overrules whatever a hook set. A state an API client sets through `/state-update` is treated the same way: the pane is the authority on what a tmux session is doing, whoever wrote the last value.
+
+## Transcript inference rules (fallback)
+
+These rules decide state only for sessions without a readable pane. `infer_session_state` reads the tail of the transcript JSONL (last 128 KB) and scans entries in reverse, returning a verdict from the first entry that yields one:
 
 - **user entry** — skipped when `isMeta: true` or when its string content contains local-command markup (`<command-name>`, `<local-command-stdout>`, `<local-command-caveat>`). Content exactly `[Request interrupted by user]` (string form, or array content block with that text) → `idle`. Any other user message → `active`.
 - **assistant entry** — by `stop_reason`: `end_turn` / `stop_sequence` → `idle`; `tool_use` → `waiting_for_user` if the content holds an `AskUserQuestion` tool use, else `waiting_for_permission`; absent/null (still streaming) → keep scanning backwards; any other value → `active`.
@@ -41,11 +57,15 @@ Reverse scanning makes the 128 KB tail-seek safe: a partial first line simply fa
 
 ## The state poller
 
-Every 5 seconds the poller runs a three-phase cycle designed to never hold the state mutex across file I/O:
+Two seconds after its previous cycle finishes, the poller runs a three-phase cycle designed to never hold the state mutex across subprocess or file I/O:
 
-1. **Collect** (lock held): snapshot `(session_id, transcript_path, current_state, last_updated)` for every session with a transcript path.
-2. **Check** (lock released): `stat()` each transcript; skip the session when its mtime is not newer than `last_updated`; otherwise re-run inference, and — only when the inferred state differs — read the newest transcript uuid for the anchor shift.
-3. **Apply** (lock re-acquired): re-compare `current_state` against the phase-1 snapshot and drop the update if a concurrent writer (e.g. `/notify`) already moved it; otherwise write the new state, shift the anchors, set `last_updated` to the transcript mtime, and emit a `SessionUpdated` broadcast.
+1. **Collect** (lock held): snapshot `(session_id, tmux_pane, transcript_path, current_state, last_updated, time of last hook write)` for every session with a pane or a transcript path.
+2. **Check** (lock released): for each session, take a pane reading when it owns a pane, with captures for different panes running concurrently so one hung capture costs the cycle at most its 1-second timeout; when it has none or the reading is unreadable, `stat()` the transcript, skip the session when its mtime is not newer than `last_updated`, and otherwise re-run inference. Only when the resulting state differs from the snapshot, and is not held back by the hook grace window, read the newest transcript uuid for the anchor shift.
+3. **Apply** (lock re-acquired): re-compare `current_state` against the phase-1 snapshot and drop the update if a concurrent writer (e.g. `/notify`) already moved it; otherwise write the new state, shift the anchors, set `last_updated`, and emit a `SessionUpdated` broadcast. Because a capture can hold phase 2 open for up to a second, the apply phase also re-checks, under the lock, the two facts the reading depended on: a hook-driven request handled since phase 1 starts the grace window and holds the state (SESS-025), and a pane reading is dropped if the session no longer owns the pane, for example because a `/session-add` during phase 2 claimed it (SESS-023).
+
+The poller's own bookkeeping (pane owners, the time it last accepted a hook-driven request for each session, and which switches and conflicts it has already logged) lives in a session-state field of `State`, not on the `Session` record, so `/status` and the WebSocket payloads are unchanged.
+
+The 2-second tick bounds how late a change no hook reports shows up. A pane capture is one short `tmux` subprocess per pane per tick; the transcript fallback stays mtime-gated, so the faster tick costs it only a `stat()`.
 
 ## State-change anchors
 
@@ -54,39 +74,44 @@ Each session carries a lagging pair of transcript-uuid anchors, maintained by ev
 - `last_state_change_message_uuid` — the newest uuid-bearing transcript entry observed at the moment of the most recent transition.
 - `prev_state_change_message_uuid` — the value `last` held before that transition.
 
-On every real transition: `prev ← last; last ← newest transcript uuid` (or `null` when the transcript has no uuid-bearing entries), atomically with the state write. Idempotent same-state calls advance neither anchor. At registration/discovery, `last` is initialized from the transcript and `prev` starts `null`. Both fields always appear in `GET /status` (null allowed).
+On every real transition, whichever source produced it: `prev ← last; last ← newest transcript uuid` (or `null` when the transcript has no uuid-bearing entries), atomically with the state write. Idempotent same-state calls advance neither anchor. At registration/discovery, `last` is initialized from the transcript and `prev` starts `null`. Both fields always appear in `GET /status` (null allowed).
 
 The lagging pair exists so that the activity-window segment's endpoint (`MSGS-*`) can return the messages of the *most recent activity window*: reading from `prev` includes the message that triggered the latest transition, which a single at-transition anchor would exclude. The `/notify` and `/state-update` handlers use a compare-and-retry pattern so the transcript read for the new anchor happens outside the mutex and is re-validated under it.
 
 ## Segment boundaries
 
 - **session-registry** owns the `Session` data model, `last_updated` semantics, and registration/removal; this segment only specifies how registration seeds `current_state` and the anchors.
-- **transcripts** owns the mechanical JSONL reading utilities (tail windows, last-uuid scan, permission-mode parse); this segment owns what the read content *means* for state.
+- **pane-reading** owns capturing a pane and classifying it into a state (`PANE-*`); this segment owns when readings are taken and how they combine with hooks and the transcript fallback.
+- **transcripts** owns the mechanical JSONL reading utilities (tail windows, last-uuid scan); this segment owns what the read content *means* for state.
 - **websocket** owns broadcast event types and emission guarantees; this segment's transitions are among its triggers.
 - **activity-window** consumes `prev_state_change_message_uuid`; the endpoint contract is specified there (`MSGS-*`).
-- **reaper** removes dead sessions; staleness-to-`idle` (deferred below) is deliberately this segment's concern, not the reaper's — the reaper handles dead processes, staleness handles live-but-abandoned sessions.
+- **reaper** removes dead sessions; this segment never removes a session.
 
 ## Decisions & Alternatives
 
 | Decision | Chosen | Alternatives Considered | Rationale |
 |----------|--------|------------------------|-----------|
-| State source of truth | Dual: hooks push, poller pulls from transcripts | Hooks only; polling only | Hooks are instant but can be unwired or missed; the transcript is ground truth the poller can always converge on. Polling alone would add seconds of latency to every transition. |
+| State source of truth | Hooks push; the poller reads the pane, falling back to the transcript for sessions without a readable pane | Hooks plus transcript polling; pane only; hooks only | See [`docs/decisions/pane-output-drives-session-state.md`](../../decisions/pane-output-drives-session-state.md). Hooks are instant but can be unwired or missed; the pane shows Claude Code's own stable markers, while transcript inference breaks silently as the transcript's shape changes. Polling alone would add seconds of latency to every transition. |
+| Hook vs pane | Pane overrules a hook-set state after a 3-second grace window | Pane overrules immediately; hook state sticks until the next hook | A hook can fire a moment before the pane redraws, and overruling at once would flip the state back for one tick. Letting hook state stick would let a missed or wrong hook outlive what the screen shows. |
+| Two sessions naming one pane | The most recent registration or discovery owns the pane, unless the current owner's process is still running and the newcomer's process is known to be a different one; others take the transcript fallback | Read the pane for every session naming it; decide by pid alone; always let the newest registration win | Every session naming the pane would report the live session's state, so a leftover session looks alive. A nested `claude -p` started from a session's Bash tool inherits `TMUX_PANE` and registers on the same pane, but the screen is still the outer session's, so a live owner keeps the pane against a different process. `/resume` changes the session id inside the same process, so a newcomer with the owner's own process still takes over. A newcomer whose process is unknown takes over too, since registration order is always available while pids are not. |
+| Unreadable pane | Keep the state for 2 unreadable ticks; fall back on the 3rd | Fall back at once; fall back only when the pane is gone | One capture over its timeout should not flip a working session; three ticks (about 6 seconds) still catch a pane that is really gone. |
+| Permission mode source | Pane reading and hook both write it; latest wins | Hook only, pane as fallback when absent | A mode changed with shift+tab fires no hook, so a hook-only value goes stale for the rest of the session. |
+| Fallback switches | Logged per switch, and once for a session with no pane | Silent | HLD tenet *degrade loudly, never silently*: a session on the weaker source should be visible as such. |
+| Poller tick | 2 seconds | 5 seconds; 1 second | Pane-detected changes are the ones no hook reported, so the tick is their whole latency. One `tmux` call per pane every 2 seconds is cheap at tens of panes; 1 second doubles that for little gain when hooks cover the common transitions. |
 | Anchor semantics | Lagging two-anchor pair; endpoint reads `prev` | Single anchor captured at transition | A single anchor excludes the message that *triggered* the transition — callers saw only post-transition entries (often just an `away_summary` line). Reading from the previous transition's anchor captures the whole activity window. |
 | Poller locking | Three-phase collect/check/apply; no mutex across file I/O | Hold lock for the whole cycle | Transcript reads can be slow (large files, cold cache); holding the session mutex across them would stall every HTTP handler. The apply-phase re-check handles the resulting race. |
-| Poller work-skip | Skip re-inference when transcript mtime ≤ `last_updated` | Re-infer every session every tick | [inferred] Most sessions are unchanged most ticks; the stat is cheap, inference + uuid scan are not. |
+| Transcript fallback work-skip | Skip re-inference when transcript mtime ≤ `last_updated` | Re-infer every session every tick | [inferred] Most sessions are unchanged most ticks; the stat is cheap, inference + uuid scan are not. Pane readings have no equivalent cheap check, so they run every tick. |
 | Anchor capture point | Read the new anchor uuid lock-free in the check phase; re-validate state under the lock before applying | Read under the lock in apply | [inferred] Keeps the full-file uuid scan out of the critical section; the same-state re-check prevents redundant anchor shifts when a hook won the race. |
 | Inference read strategy | 128 KB tail, reverse line scan, first verdict wins | Full-file parse; forward scan | [inferred] Transcripts grow to many MB; only the newest entries matter for state. Reverse scan tolerates the mid-line seek start. |
 | `tool_use` mapping | Any pending non-AskUserQuestion `tool_use` → `waiting_for_permission` | Distinguish running-tool from permission-blocked | [inferred] The transcript alone cannot distinguish a tool that is executing from one blocked on approval; the pessimistic reading was chosen. A session merely running a long tool therefore shows `waiting_for_permission`. |
-| Staleness detection home (deferred work) | State poller compares transcript mtime against a threshold | Teach `infer_session_state` about wall-clock time | Inference is a pure content function; time-based staleness is the poller's concern, and the poller already has the mtime. |
-| Staleness clock (deferred work) | Transcript file mtime | JSONL entry `timestamp` fields | mtime is already available from the existing stat, reliably reflects the last write, and entry timestamps can be missing or malformed. |
+| Transcript fallback's known misreadings | Kept as they are | Fix compaction, skill-command, oversized-attachment and stuck-active cases | The fallback serves only sessions without a readable pane, and each fix extends the list of transcript shapes the pane source exists to avoid. |
 
 ## Open Questions & Future Decisions
 
 ### Deferred
 
-1. **Staleness detection (`SESS-020`–`SESS-022`).** Sessions whose last meaningful entry is a user message infer `active` forever when the process dies mid-turn or the user walks away — the mtime skip means they are never re-evaluated, and inference has no concept of time. The deferred design: a per-cycle poller pass transitions `active` sessions to `idle` when the transcript mtime is older than `stale_session_timeout_secs` (settings.toml, default 300, 0 disables), regardless of the mtime skip. Only `active` sessions are affected. Queued as backlog item.
-2. **Should a state enum replace stringly-typed states?** `None`, validated-only-on-one-path strings, and the `"unknown"` rendering are three symptoms of the same gap.
-3. **Should idempotent hook calls broadcast?** Today a same-state `/notify` or `/state-update` still emits a `StateChanged` event and refreshes `last_updated` (see Behavioral Quirks); whether subscribers want that signal is undecided.
+1. **Should a state enum replace stringly-typed states?** `None`, validated-only-on-one-path strings, and the `"unknown"` rendering are three symptoms of the same gap.
+2. **Should idempotent hook calls broadcast?** Today a same-state `/notify` or `/state-update` still emits a `StateChanged` event and refreshes `last_updated` (see Behavioral Quirks); whether subscribers want that signal is undecided.
 
 ## Technical Debt & Inconsistencies
 
@@ -101,14 +126,22 @@ The lagging pair exists so that the activity-window segment's endpoint (`MSGS-*`
 ## Behavioral Quirks
 
 - **The anchor names read backwards.** Consumers wanting "messages since the last state change" must read `prev_state_change_message_uuid`, not `last_…` — `last` is the newest anchor and becomes `prev` on the next shift. The activity-window docs and specs are written accordingly.
-- **`last_updated` means "last hook or poll touched me", not "last state change".** Idempotent same-state calls refresh it (and still broadcast a `StateChanged`), and the poller writes the transcript mtime rather than wall-clock now.
+- **`last_updated` means "last hook or poll touched me", not "last state change".** Idempotent same-state calls refresh it (and still broadcast a `StateChanged`), and the poller writes the transcript mtime for a change it took from the transcript, but the current time for one it took from the pane, which has no file time of its own and must not move `last_updated` backwards.
+- **A pane-driven change can anchor one entry early.** The pane can show a change a moment before Claude Code writes the matching transcript entry: the spinner disappears just before the final assistant message lands. The anchor then records the entry before it, and the next activity window starts with the previous turn's final message. The overlap is one entry and is accepted rather than delaying anchors.
+- **A fallback session can read `active` forever.** On the transcript fallback, a session whose last meaningful entry is a user message infers `active` until the transcript changes, including when the user walks away mid-turn. Sessions with a readable pane are not affected.
 - **Two producers, two event types.** Hook-driven transitions broadcast `StateChanged`; poller-driven transitions broadcast `SessionUpdated` with the full session. A UI treating these as the same thing must handle both shapes.
 - **Discovered sessions have no activity-window baseline** — `prev` starts `null` until the first observed transition, so the activity-window endpoint returns the full transcript for them.
 - **`unknown` is a rendering, not a state.** `current_state: None` exists in the map (e.g. sessions inserted by tests or old discovery paths) and is rendered as `"unknown"` by `/pin`'s broadcast; nothing can set it via the API.
+
+## Relies on
+
+- Adding a field of its own to `State` (`platform` § The Platform trait and compile-time selection, PLAT-004), which keeps only platform working state out of `State`. Unpinned: PLAT-004 constrains what `State` holds, which no behavioral test can drive.
+- Pane readings, the states they report, the unrecognised outcome and the unreadable case (`pane-reading` § Classification and § The reading, `PANE-*`). Pinned by the poller tests that feed fixture captures through a fake runner (to be written with the specs).
 
 ## References
 
 - `session-state-specs.md` — this segment's EARS specs (`SESS-*`).
 - `docs/intent/activity-window/` — the endpoint consuming the anchors (`MSGS-*`).
-- `docs/high-level-design.md` — tenets; the three-mechanism approach this segment implements two-thirds of.
+- `docs/high-level-design.md` — tenets; the hook, pane and transcript mechanisms this segment combines.
+- `docs/intent/pane-reading/` — pane capture and classification (`PANE-*`).
 - `src/routes.rs`, `src/state_poller.rs`, `src/process_discovery.rs` (`infer_session_state`).

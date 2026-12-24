@@ -11,7 +11,7 @@ This segment owns the registry itself: the `Session` record, the map it lives in
 
 Storage is a `HashMap<String, Session>` keyed by `session_id`, inside `Arc<Mutex<State>>` (`src/models.rs`). Nothing is persisted; per the HLD's rebuild-don't-persist tenet, a daemon restart repopulates the map from process/pane discovery rather than from disk. The handlers live in `src/routes.rs`.
 
-Registration is an upsert with enrichment: the request carries only `session_id`, `transcript_path`, `cwd`, `permission_mode`, `tmux_pane`, `terminal_app`, and `pid`, and the handler fills in everything else it can derive — permission mode from the transcript when the body omits it, git branch from the cwd, tmux session and window names from the pane, initial state and the first state-change anchor from the transcript.
+Registration is an upsert with enrichment: the request carries only `session_id`, `transcript_path`, `cwd`, `permission_mode`, `tmux_pane`, `terminal_app`, and `pid`, and the handler fills in everything else it can derive — permission mode from a pane reading when the body omits it, git branch from the cwd, tmux session and window names from the pane, initial state from a pane reading (else the transcript, else `active`), and the first state-change anchor from the transcript.
 
 ## The `Session` record
 
@@ -21,7 +21,7 @@ Registration is an upsert with enrichment: the request carries only `session_id`
 | `transcript_path` | `Option<String>` | request / discovery | emit null |
 | `cwd` | `Option<String>` | request / discovery | emit null |
 | `pid` | `Option<u32>` | request (CLI-resolved) / discovery | emit null |
-| `permission_mode` | `Option<String>` | request body, else transcript parse | emit null |
+| `permission_mode` | `Option<String>` | request body, else pane reading; kept current by the state poller (SESS-031) | emit null |
 | `tmux_pane` | `Option<String>` | request / discovery | emit null |
 | `terminal_app` | `Option<String>` | request body (CLI-resolved), else discovery | emit null |
 | `current_state` | `Option<String>` | inference / hooks / poller (`SESS-*`) | emit null |
@@ -56,12 +56,13 @@ Request body (`SessionAddRequest`):
 
 The response is `200 OK` with an empty body, unconditionally — there is no failure mode short of a body that will not deserialize (which axum rejects with `422` before the handler runs), such as one whose `pid` is negative, fractional, too large, or not a number.
 
-Enrichment happens before the lock is taken:
+Registration first records the session as its pane's owner in `State` (SESS-028), then takes one pane reading for both state and permission mode, as discovery does (SESS-011); the rest of the enrichment happens before the lock is taken again:
 
-- **`permission_mode`** — the body value wins; when absent, the transcript is parsed for its most recent `permissionMode` (transcripts segment).
+- **`permission_mode`** — the body value wins; when absent, it comes from a pane reading of the session's tmux pane (pane-reading segment), and stays null when there is no pane or the reading shows no mode. After registration the state poller keeps it current from the pane (session-state segment, SESS-031), and later hooks that report a mode set it too; the most recent wins.
 - **`branch`** — `resolve_git_branch(cwd)`, which shells out to git; `None` outside a repo or when `cwd` is absent.
 - **`tmux_session_name` / `tmux_window_name`** — resolved from `tmux_pane`; both `None` together when the pane is absent or unresolvable.
-- **`current_state` and `last_state_change_message_uuid`** — seeded from the transcript per the session-state segment's rules (`SESS-003`, `SESS-001`); `prev_state_change_message_uuid` starts `null`.
+- **`current_state`** — from the pane reading when it is readable, else from transcript inference, else `active` (`SESS-003`).
+- **`last_state_change_message_uuid`** — seeded from the transcript (`SESS-001`); `prev_state_change_message_uuid` starts `null`.
 - **`terminal_app`** — stored verbatim from the body. The CLI sets it to the literal `"tmux"` when the session has a pane, marking "focus this through tmux, not through a terminal window"; consumers that need a real application name (`/notify`, `/navigate`) filter that sentinel out and fall back to the daemon's configured default terminal.
 - **`pid`** — stored verbatim from the body; `null` when the body omits it, including when an earlier registration of the same session had one.
 - **`last_updated`** — current UTC, RFC3339.
@@ -106,11 +107,15 @@ The field means "when did the daemon last observe this session", not "when did i
 | State poller | the transcript file's modification time |
 | Process discovery | the transcript file's modification time; `None` when it cannot be read |
 
-Mixing wall-clock and file-mtime into one field is intentional and load-bearing: the poller compares each transcript's mtime against `last_updated` to decide whether re-inference is needed (`SESS-019`), which only works if poller-written values are on the mtime clock. The cost is that `last_updated` is not a uniform clock across sessions, and a hook-driven update can push it ahead of any mtime and suppress the next poll cycle's re-inference for that session.
+Mixing wall-clock and file-mtime into one field is intentional and load-bearing: the poller compares each transcript's mtime against `last_updated` to decide whether re-inference is needed (`SESS-019`), which only works if poller-written values from the transcript are on the mtime clock. A state change the poller takes from a pane reading has no file time, and writing the transcript's mtime for it could move `last_updated` backwards past a hook's wall-clock write, so it writes the current time; that only makes the next fallback tick skip a transcript older than the change, which SESS-019's first-fallback rule already overrides. The cost is that `last_updated` is not a uniform clock across sessions, and a hook-driven update can push it ahead of any mtime and suppress the next poll cycle's re-inference for that session.
 
 ## Shared test builders
 
 `tests/common/mod.rs` builds the two records this segment owns for any test that needs one. `session(id)` returns a `Session` with that id, `pinned` false, and every optional field `None`; `session_add_request(id)` returns a `SessionAddRequest` with that id and every optional field `None`. Tests override only the fields they care about, so a new field on either record is added to the tests in one place. Segments whose tests call these builders do not declare it under `## Relies on`.
+
+## Relies on
+
+- Registration's permission-mode fallback is the pane reading's status-bar mode (`pane-reading` § Permission mode from the status bar, PANE-020, PANE-021). Pinned by a registration test that feeds a fixture capture through a fake runner (to be written with this change).
 
 ## Segment boundaries
 
@@ -137,7 +142,7 @@ Mixing wall-clock and file-mtime into one field is intentional and load-bearing:
 | Stale-candidate record on re-registration | Cleared by `/session-add` and `/session-remove` | Leave clearing to the reaper's next sweep | A sweep that listed processes just before a session re-registered cannot see its new process; a surviving record would make that sweep delete a live session. |
 | Pin as a `Session` field | Boolean on the record, set by a dedicated endpoint | Separate pinned-ids set in `State` | [inferred] Every consumer that reads a session wants the flag with it; a side table would need joining in `/status`, `/ws` snapshots, and every event payload. |
 | Pin broadcast | Reuse `StateChanged` with the session's current state | New `SessionPinned` event | [inferred] Reuse let clients pick the change up with no new event handling. The trade is that pin toggles are indistinguishable from real transitions. |
-| `last_updated` clock | Wall clock for hook writes, transcript mtime for poller/discovery writes | Wall clock everywhere | The poller's mtime-vs-`last_updated` skip (`SESS-019`) is the mechanism that keeps polling cheap; it requires poller writes on the mtime clock. |
+| `last_updated` clock | Wall clock for hook writes and pane-driven poller changes, transcript mtime for transcript-driven poller writes and discovery | Wall clock everywhere; transcript mtime for every poller write | The poller's mtime-vs-`last_updated` skip (`SESS-019`) is the mechanism that keeps polling cheap; it requires poller writes on the mtime clock. |
 
 ## Open Questions & Future Decisions
 

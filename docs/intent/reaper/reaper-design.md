@@ -14,7 +14,7 @@ reporting that session in `GET /status` forever. The reaper is the garbage colle
 closes that gap — a background task that periodically compares the session map against
 the set of running Claude processes and removes the sessions that no longer have one.
 
-It is the third of the HLD's three mechanisms (process/pane discovery) running in its
+It is the last of the HLD's four mechanisms (process/pane discovery) running in its
 recovery role: discovery adds what the daemon missed at startup, the reaper subtracts
 what has since died.
 
@@ -141,10 +141,10 @@ applied, so it under-reports by the number of sessions reaped in that sweep.
 - **session-registry** owns the session map, the `stale_candidates` field, and the
   `SessionRemoved` event contract; the reaper's removals are one of that event's
   triggers, alongside `/session-remove`.
-- **session-state** owns staleness-to-`idle` for sessions that are still running but
-  abandoned (`SESS-020`–`SESS-022`, deferred). The division: the reaper handles *dead
-  processes* and deletes; state staleness handles *live-but-abandoned sessions* and
-  re-labels. A session being reaped is a statement about the OS, not about the transcript.
+- **session-state** owns what a live session is doing, read from its pane or, without
+  one, its transcript. The division: the reaper handles *dead processes* and deletes;
+  session-state labels live ones. A session being reaped is a statement about the OS,
+  not about the pane or the transcript.
 - **platform / tmux** owns pane enumeration and validation; the reaper does not consult
   tmux (see Decisions & Alternatives).
 - **websocket** owns delivery of the broadcast the reaper emits.
@@ -191,8 +191,8 @@ applied, so it under-reports by the number of sessions reaped in that sweep.
 
 ### Deferred
 
-None. Live-but-abandoned session handling is deliberately not this segment's work; it is
-tracked as `SESS-020`–`SESS-022` in session-state.
+None. What a live session is doing is deliberately not this segment's work; session-state
+owns it.
 
 ## Technical Debt & Inconsistencies
 
@@ -242,7 +242,6 @@ tracked as `SESS-020`–`SESS-022` in session-state.
 - `docs/intent/discovery/` — process enumeration this segment consumes (`DISC-*`).
 - `docs/intent/session-registry/` — the session map, `stale_candidates`, and the
   `SessionRemoved` event (`REG-*`).
-- `docs/intent/session-state/` — staleness-to-`idle` for live-but-abandoned sessions
-  (`SESS-020`–`SESS-022`).
-- `docs/high-level-design.md` — the three mechanisms; the rebuild-don't-persist tenet.
+- `docs/intent/session-state/` — the state of live sessions (`SESS-*`).
+- `docs/high-level-design.md` — the four mechanisms; the rebuild-don't-persist tenet.
 - `src/reaper.rs`, `src/main.rs` (spawn point), `src/models.rs` (`stale_candidates`).

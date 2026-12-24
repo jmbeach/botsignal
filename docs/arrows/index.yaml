@@ -1,5 +1,5 @@
 schema_version: 1
-last_updated: 2026-12-23
+last_updated: 2026-12-24
 
 # Arrow overlay for botsignal. One arrow per leaf segment of the design tree
 # (docs/intent/<segment>/). Every segment is MAPPED: its code was read
@@ -63,7 +63,8 @@ arrows:
       - cli
       - discovery
       - reaper
-    blockedBy: []
+    blockedBy:
+      - pane-reading
     detail: session-registry.md
     next: "Revisit REG-028 (currently deferred): a duplicate POST /session-add resets pinned and both state-change anchors, which the LLD records as a real defect rather than an accepted behaviour."
     drift: "WS-016 says a /ws snapshot carries last_lines: null for a missing transcript, while REG-003, REG-019 and the code omit the key on every payload. The existing /status test cannot tell the two apart."
@@ -73,10 +74,26 @@ arrows:
     sampled: 2026-12-23
     audited: null
     blocks: []
-    blockedBy: []
+    blockedBy:
+      - pane-reading
+      - platform
     detail: session-state.md
-    next: "No open gap specs. Decide the deferred staleness trio (SESS-020 to SESS-022) — an active session whose transcript has gone quiet stays active forever today, which is a listed falsification signal in the HLD."
+    next: "Implement the pane-primary state source (bts-2p0): SESS-003, SESS-011, SESS-018, SESS-019, SESS-023 to SESS-037 and REG-025, after pane-reading's PANE specs and PLAT-TMUX-009."
     drift: "The LLD says the poller drops an update when any concurrent writer moved the state; apply_state_updates drops it only when the stored state already equals the inferred one."
+
+  pane-reading:
+    status: PARTIAL
+    sampled: 2026-12-24
+    audited: null
+    blocks:
+      - discovery
+      - session-registry
+      - session-state
+    blockedBy:
+      - platform
+    detail: pane-reading.md
+    next: "Implement PANE-001 to PANE-021 (bts-2p0), tests first against the captures in tests/fixtures/pane/."
+    drift: null
 
   activity-window:
     status: MAPPED
@@ -106,6 +123,7 @@ arrows:
       - cli
       - reaper
     blockedBy:
+      - pane-reading
       - session-registry
     detail: discovery.md
     next: "Close the coverage hole before auditing: build_pane_pid_map and the pane/parent-pid join have no tests anywhere, and enumerate_claude_processes and is_claude_process are exercised only by one nested-pair test."
@@ -140,6 +158,8 @@ arrows:
     audited: null
     blocks:
       - notifications
+      - pane-reading
+      - session-state
     blockedBy: []
     detail: platform.md
     next: "No open gap specs. Write the Accessibility-denied warning unconditionally to stderr and name the channel in PLAT-MAC-024, then verify specs against tests to reach AUDITED."

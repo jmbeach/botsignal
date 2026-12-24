@@ -7,8 +7,9 @@ prefix: SESS
 
 ## State model & registration
 
-- [x] **SESS-002**: The system shall track a `current_state` for each session; valid values are `active`, `idle`, `waiting_for_user`, and `waiting_for_permission`, and the field MAY be null for sessions inserted without inference.
-- [x] **SESS-003**: When a session is registered via `POST /session-add`, the system shall set `current_state` by transcript inference when a transcript path is supplied, and to `active` when none is.
+- [x] **SESS-002**: The system shall track a `current_state` for each session, taking one of the four session states the HLD names (`docs/high-level-design.md` § Approach, *Session states*): `active`, `idle`, `waiting_for_user` or `waiting_for_permission`; the field MAY be null for sessions inserted without inference.
+- [ ] **SESS-003**: When a session is registered via `POST /session-add`, the system shall set `current_state` from a pane reading of its tmux pane when it owns that pane (SESS-028) and the reading reports a state, otherwise by transcript inference when a transcript path is supplied, and otherwise to `active`.
+- [ ] **SESS-011**: When a session is discovered at daemon startup, the system shall set `current_state` from a pane reading of its tmux pane when it owns that pane (SESS-028) and the reading reports a state, otherwise by transcript inference when it has a transcript path, and otherwise to `active`, taking one pane reading per session for both its state and its permission mode (DISC-017), with the readings for different sessions taken concurrently.
 
 ## Hook-driven transitions
 
@@ -19,9 +20,7 @@ prefix: SESS
 - [x] **SESS-009**: If `POST /state-update` carries a state outside the valid set, then the system shall respond `400` and mutate nothing.
 - [x] **SESS-010**: When a `/notify` or `/state-update` request resolves to the session's current state (idempotent call), the system shall refresh the session's `last_updated` and shall not advance the state-change anchors.
 
-## Transcript inference (used at discovery, registration, and by the state poller)
-
-- [x] **SESS-011**: When a session is discovered at daemon startup, the system shall set its `current_state` by transcript inference.
+## Transcript inference (the fallback for sessions without a readable pane)
 - [x] **SESS-012**: During transcript state inference, when the last meaningful entry is an assistant message with `stop_reason` `end_turn` or `stop_sequence`, the system shall infer `idle`.
 - [x] **SESS-004**: During transcript state inference, when the last meaningful entry is a user message whose content is exactly `[Request interrupted by user]` (string form or array content block), the system shall infer `idle`.
 - [x] **SESS-013**: During transcript state inference, when the last meaningful entry is any other user message, the system shall infer `active`.
@@ -32,15 +31,36 @@ prefix: SESS
 
 ## State poller
 
-- [x] **SESS-018**: The state poller shall re-infer each transcript-bearing session's state from its transcript every 5 seconds and apply the inferred state when it differs from the stored state.
-- [x] **SESS-019**: While a session's transcript modification time is not newer than its `last_updated`, the state poller shall skip re-inference for that session.
+- [ ] **SESS-018**: Starting 2 seconds after its previous cycle finishes, the state poller shall evaluate each session that has a tmux pane or a transcript path, and shall apply the state it obtains when that state differs from the session's stored state.
+- [ ] **SESS-033**: Within one state poller cycle, the system shall take the pane readings for different panes concurrently, so that one capture running to its timeout does not delay the others.
+- [ ] **SESS-019**: While a session evaluated by the state poller takes its state from transcript inference and its transcript modification time is not newer than its `last_updated`, the state poller shall skip re-inference for that session, except on the first evaluation after the session's state source changed from the pane reading to transcript inference, when it shall run inference regardless.
+
+## State source selection
+
+- [ ] **SESS-023**: When the state poller evaluates a session that owns its tmux pane (SESS-028) and the pane reading reports a state, the system shall take the session's state from the pane reading, provided the session still owns the pane when the state is applied.
+- [ ] **SESS-024**: When the state poller evaluates a session that has no tmux pane, names a pane it does not own, or whose pane readings have been unreadable on 3 consecutive evaluations, the system shall take the session's state from transcript inference.
+- [ ] **SESS-034**: When the state poller would take a session's state from transcript inference and the session has no transcript path, the system shall leave the session's `current_state` unchanged.
+- [ ] **SESS-036**: While a session that owns its tmux pane has had fewer than 3 consecutive unreadable pane readings, the state poller shall leave that session's `current_state` unchanged and keep the pane as its state source.
+- [ ] **SESS-037**: When the state poller takes a pane reading that reports the screen as unrecognised (PANE-018) for a session that owns the pane, the system shall leave that session's `current_state` unchanged, keep the pane as its state source, and emit an `info`-level log once, naming the session, until a pane reading for that session next reports a state.
+- [ ] **SESS-025**: While fewer than 3 seconds have passed since the system last successfully handled a `/notify` or `/state-update` request for a session, including one that left its `current_state` unchanged, the state poller shall leave that session's `current_state` unchanged, taking it neither from a pane reading nor from transcript inference, including when the request is handled while a poller cycle is already under way.
+- [ ] **SESS-026**: When the state source the poller uses for a session changes from the pane reading to transcript inference, or back, the system shall emit an `info`-level log of the change, naming the session and the reason; a session that owns a tmux pane and whose first 3 evaluations find the pane unreadable counts as such a change.
+- [ ] **SESS-027**: When the state poller first evaluates a session that has no tmux pane, the system shall emit an `info`-level log, once, that the session's state comes from transcript inference.
+
+## Pane ownership
+
+- [ ] **SESS-028**: When a session is registered via `POST /session-add` or discovered at daemon startup with a tmux pane, the system shall record that session as the pane's owner before taking the session's first pane reading, replacing any earlier owner of that pane unless that owner's recorded process is still running and the registering session's process is known to be a different one (a Claude process started from within the owner's session); when several sessions discovered at the same startup name one pane, the session of the most recently started process shall own it.
+- [ ] **SESS-029**: When the state poller evaluates a session that names a tmux pane another session owns, the system shall emit an `info`-level log of the conflict, naming both sessions, once for each pair of sessions.
+- [ ] **SESS-030**: When a session that owns a tmux pane is removed, the system shall leave that pane without an owner until another session is registered or discovered with it.
+
+## Permission mode from the pane
+
+- [ ] **SESS-031**: When the state poller takes a readable pane reading of a pane the session owns and the reading reports a permission mode different from the session's `permission_mode`, the system shall set the session's `permission_mode` to the reported mode, whether or not its state also changed and including while SESS-025 holds its state, and shall not change its `last_updated` for a permission-mode change alone.
+- [ ] **SESS-035**: When a pane reading reports no permission mode, the system shall leave the session's `permission_mode` unchanged.
+
+## Bookkeeping
+
+- [ ] **SESS-032**: The system shall keep the session-state segment's bookkeeping (pane owners, the time the system last accepted a `/notify` or `/state-update` request for each session, and which source switches and conflicts have been logged) in a session-state field of `State`, not on the `Session` record, and shall not expose it in `GET /status`.
 
 ## State-change anchors
 
 - [x] **SESS-001**: Each session shall carry the anchor pair `prev_state_change_message_uuid` and `last_state_change_message_uuid`; on every real `current_state` transition — via `/notify`, `/state-update`, or the state poller — the system shall shift `prev ← last` and set `last` to the uuid of the newest uuid-bearing transcript entry at that moment (null when none exists), initialize `last` from the transcript and `prev` to null at registration or discovery, and always include both fields in `GET /status`.
-
-## Staleness detection (deferred)
-
-- [D] **SESS-020**: When the state poller evaluates a session whose `current_state` is `active` and whose transcript modification time is older than the configured staleness threshold, the system shall set that session's `current_state` to `idle`.
-- [D] **SESS-021**: The staleness check shall apply only to sessions whose `current_state` is `active`; sessions in any other state shall not be changed by it.
-- [D] **SESS-022**: The staleness threshold shall be configurable as `stale_session_timeout_secs` in `settings.toml`, defaulting to 300 seconds, with 0 disabling staleness detection.

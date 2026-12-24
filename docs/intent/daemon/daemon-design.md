@@ -7,7 +7,7 @@ prefix: DAEMON
 
 ## Context and Current State
 
-This segment owns the process lifecycle of `botsignal start`: everything between the user typing the command and a serving HTTP listener, and everything between a stop signal (SIGINT or SIGTERM) and process exit. It is the only subcommand that does work in-process — the rest of the CLI is thin HTTP clients — so it is where the three mechanisms of the HLD (hooks, transcript inference, discovery) are actually assembled into a running system.
+This segment owns the process lifecycle of `botsignal start`: everything between the user typing the command and a serving HTTP listener, and everything between a stop signal (SIGINT or SIGTERM) and process exit. It is the only subcommand that does work in-process — the rest of the CLI is thin HTTP clients — so it is where the four mechanisms of the HLD (hooks, pane reading, transcript reading, discovery) are actually assembled into a running system.
 
 The whole sequence is the `Commands::Start` arm of `src/main.rs`, roughly seventy lines, with stop-signal handling and failure reporting in `src/daemon.rs`: build state, seed it from discovery, check platform prerequisites, spawn the two background loops, resolve the API key and gate on config permissions, resolve bind address and port, install the stop-signal handlers, bind, and serve until a stop signal arrives. It owns no data structures of its own; it is ordering, failure handling, and the choice of which builder to hand the router.
 

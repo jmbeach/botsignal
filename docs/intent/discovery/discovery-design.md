@@ -65,8 +65,8 @@ Dropping unmatched processes is deliberate. A session with no transcript would c
 | `tmux_session_name`, `tmux_window_name` | `resolve_tmux_context(pane)`, both `None` when no pane |
 | `terminal_app` | `"tmux"` when a pane was found; otherwise `detect_terminal_from_env()` (may be `None`) |
 | `branch` | `resolve_git_branch(cwd)` |
-| `permission_mode` | last `permissionMode` on a `user` entry in the transcript |
-| `current_state` | transcript inference; `active` when there is no transcript path |
+| `permission_mode` | the pane reading's permission mode when the session has a pane and the reading reports one; otherwise `None` |
+| `current_state` | per session-state's startup rule (SESS-011): the pane reading when readable, else transcript inference, else `active` |
 | `last_updated` | transcript mtime as RFC3339; `None` when the transcript cannot be stat'd |
 | `last_state_change_message_uuid` | newest uuid-bearing transcript entry |
 | `prev_state_change_message_uuid` | `None` |
@@ -111,7 +111,8 @@ The same function enriches sessions registered through `/session-add`, so branch
 
 - **daemon** owns *when* discovery runs (once, before the reaper and poller are spawned) and how its results are merged into the session map; this segment owns what a discovery pass returns.
 - **session-state** owns transcript state inference and its rules; discovery only applies them to each session it builds. Anchor semantics, including the `prev = None` baseline that discovery leaves behind, are specified there (`SESS-*`).
-- **transcripts** owns the mechanical JSONL readers this segment calls (`parse_permission_mode`, `read_last_message_uuid`, tail reads).
+- **transcripts** owns the mechanical JSONL readers this segment calls (`read_last_message_uuid`, tail reads).
+- **pane-reading** owns the pane reading this segment takes for each discovered session with a pane (`PANE-*`).
 - **reaper** reuses this segment's process enumeration for its liveness sweeps; the sweep cadence, liveness test, and grace period are its own (`REAP-*`).
 - **cli** calls `find_claude_ancestor` to learn which process a hook ran under; what it sends is its own (`CLI-*`).
 - **settings** owns the terminal *precedence resolver* (`get_terminal_app`) that consumes this segment's auto-detection as its highest-priority input, along with the `BOTSIGNAL_TERMINAL` and config-file fallbacks (`CFG-*`).
@@ -120,6 +121,7 @@ The same function enriches sessions registered through `/session-add`, so branch
 
 ## Relies on
 
+- A discovered session's permission mode comes from the pane reading's status-bar mode (`pane-reading` § Permission mode from the status bar, PANE-020, PANE-021). Pinned by a discovery test that feeds a fixture capture through a fake runner (to be written with this change).
 - Discovered sessions are built as registry records, with an unknown pid left null (`session-registry` § The `Session` record, REG-001). Pinned by `processes_sharing_a_directory_leave_the_pid_null` in `tests/discovery_pid_tests.rs`.
 
 ## Decisions & Alternatives
@@ -157,7 +159,7 @@ The same function enriches sessions registered through `/session-add`, so branch
 - `deduplicate_sessions` returns results in newest-first order, not input order, so callers must join on pid — the current caller does, but the ordering is undocumented in the signature.
 - The post-dedup transcript lookup searches every process's candidate list flattened together rather than the claiming process's own list. It is harmless only because session ids are unique across the tree.
 - `enumerate_session_files` falls back from `sessions-index.json` to the encoded directory name silently: a malformed index is indistinguishable from an absent one, and the resulting "project path" is not a path at all, which quietly forces the lossy match branch.
-- Per discovered session, `parse_permission_mode` and `read_last_message_uuid` each scan the whole transcript file, while state inference reads a 128 KB tail — three passes over files that can be many megabytes, on the startup path.
+- Per discovered session, `read_last_message_uuid` scans the whole transcript file, while state inference reads a 128 KB tail — two passes over files that can be many megabytes, on the startup path.
 - Test coverage is thin outside the pure functions. `enumerate_claude_processes`, `is_claude_process`, and the child-process pruning are exercised only end to end, with a stand-in Claude binary (`tests/claude_ancestor_tests.rs`); `build_pane_pid_map` and the pane/parent-pid join have no tests anywhere; `detect_terminal_from_env` is covered for the trigger variables `GHOSTTY_RESOURCES_DIR`, `ALACRITTY_LOG`, `KITTY_PID`, `WEZTERM_EXECUTABLE` and three `TERM_PROGRAM` values, leaving the alternate variables (`ALACRITTY_SOCKET`, `KITTY_WINDOW_ID`, `WEZTERM_PANE`), the unrecognized-`TERM_PROGRAM` case, the specific-over-`TERM_PROGRAM` precedence, and the entire process-tree walk unexercised.
 - The `sessions-index.json` project-path test asserts only that the resulting path is non-empty, which the encoded-name fallback also satisfies — the behavior it is named for is not actually pinned.
 - The tie-break when two processes report identical start times is unspecified and untested; it falls out of the sort's stability.

@@ -56,9 +56,9 @@ OS-specific mechanics for desktop notifications, terminal activation, tmux pane 
 |----------|----------|-------------|----------|------|
 | Platform abstraction and selection | PLAT-001 to PLAT-010 | 10 | 0 | 0 |
 | macOS — notification dispatch, poll loop, activation, suppression, prerequisites | PLAT-MAC-001 to PLAT-MAC-027 | 27 | 0 | 0 |
-| tmux utilities | PLAT-TMUX-001 to PLAT-TMUX-008 | 8 | 0 | 0 |
+| tmux utilities | PLAT-TMUX-001 to PLAT-TMUX-009 | 8 | 0 | 1 |
 
-**Summary:** 45 of 45 specs implemented; no open gaps.
+**Summary:** 45 of 46 specs implemented; 1 open gap (PLAT-TMUX-009, the capture timeout bts-2p0 needs).
 
 ## Key Findings
 

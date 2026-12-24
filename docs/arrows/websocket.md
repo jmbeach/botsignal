@@ -45,13 +45,13 @@ The in-process event bus and the `GET /ws` endpoint that streams state changes t
 | Category | Spec IDs | Implemented | Deferred | Gaps |
 |----------|----------|-------------|----------|------|
 | Event bus | WS-001 to WS-002 | 2 | 0 | 0 |
-| Event emission | WS-003 to WS-009 | 7 | 0 | 0 |
+| Event emission | WS-003 to WS-009 | 6 | 0 | 1 |
 | `GET /ws` admission | WS-010 to WS-014, WS-028 | 4 | 0 | 2 |
 | Initial snapshot | WS-015 to WS-017 | 3 | 0 | 0 |
 | Streamed event frames | WS-018 to WS-022 | 4 | 0 | 1 |
 | Lag recovery and lifecycle | WS-023 to WS-027 | 4 | 0 | 1 |
 
-**Summary:** 24 of 28 specs implemented; 0 deferred; 4 open gaps.
+**Summary:** 23 of 28 specs implemented; 0 deferred; 5 open gaps (WS-009's permission-mode broadcast is bts-2p0's).
 
 ## Key Findings
 
