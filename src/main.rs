@@ -79,7 +79,7 @@ fn load_client_config() -> (String, String) {
 /// POST `body` to the daemon at `path` on behalf of `subcommand`, returning
 /// only if the daemon accepts it. Otherwise report why to stderr and exit 1:
 /// Claude Code would take exit 2 from a hook as a request to block.
-// @spec CLI-022, CLI-023, CLI-024, CLI-027, CLI-028, CLI-031
+// @spec CLI-022, CLI-023, CLI-024, CLI-027, CLI-028, CLI-031, CLI-032, CLI-033
 async fn post_to_daemon(
     subcommand: &str,
     path: &str,
@@ -87,8 +87,16 @@ async fn post_to_daemon(
     api_key: &str,
     bind_addr: &str,
 ) {
+    const TIME_LIMIT: std::time::Duration = std::time::Duration::from_secs(5);
+
     let url = format!("http://{}:{}{}", bind_addr, botsignal::get_port(), path);
-    let result = reqwest::Client::new()
+    // The daemon is on this machine, so a proxy could only expose the key.
+    let client = reqwest::Client::builder()
+        .timeout(TIME_LIMIT)
+        .no_proxy()
+        .build()
+        .expect("HTTP client should build");
+    let result = client
         .post(&url)
         .header("Authorization", format!("Bearer {}", api_key))
         .json(body)
@@ -98,6 +106,14 @@ async fn post_to_daemon(
         Ok(resp) if resp.status().is_success() => {}
         Ok(resp) => {
             eprintln!("Error: {} failed with status {}", subcommand, resp.status());
+            std::process::exit(1);
+        }
+        Err(e) if e.is_timeout() => {
+            eprintln!(
+                "Error: {} timed out after {} seconds waiting for the botsignal daemon",
+                subcommand,
+                TIME_LIMIT.as_secs()
+            );
             std::process::exit(1);
         }
         Err(e) => {

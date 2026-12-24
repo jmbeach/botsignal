@@ -56,8 +56,10 @@ echo '{"session_id":"abc"}' | botsignal session-remove
 
 ### 5. Query active sessions
 
+The API needs your key, which `botsignal start` generated if you had none. Copy `api_key` from `~/.config/botsignal/settings.toml`:
+
 ```sh
-curl http://127.0.0.1:3456/status
+curl -H "Authorization: Bearer <your-api-key>" http://127.0.0.1:3456/status
 ```
 
 ## Wiring Up Claude Code Hooks
@@ -147,6 +149,8 @@ If the daemon rejects a request, the hook command prints an error such as `Error
 
 - `401`: the hook's API key differs from the running daemon's, usually after `botsignal keygen`. Restart the daemon.
 - `404` from `notify` or `state-active`: the daemon isn't tracking the session. The error repeats on each of these events until it is.
+
+If the daemon accepts the request but doesn't answer within 5 seconds, the command prints an error such as `Error: notify timed out after 5 seconds waiting for the botsignal daemon` and exits 1. Restart the daemon. Claude Code cancels `SessionEnd` hooks after 1.5 seconds by default, so `session-remove` rarely gets to print this.
 
 ## API Reference
 
