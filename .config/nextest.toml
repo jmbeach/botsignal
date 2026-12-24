@@ -1,6 +1,8 @@
 [profile.default]
 retries = 0
-slow-timeout = { period = "60s" }
+# Tests wait for what they need without deadlines of their own, so that a busy
+# machine can't fail them. This stops one that hangs, after five periods.
+slow-timeout = { period = "60s", terminate-after = 5 }
 
 # Used by scripts/checks.py: runs every test and reports to target/nextest/watch/junit.xml.
 [profile.watch]

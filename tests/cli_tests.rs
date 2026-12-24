@@ -215,34 +215,29 @@ async fn start_subcommand_begins_listening() {
     let config_dir = tempfile::tempdir().unwrap();
     let config = config_dir.path().join("settings.toml");
 
-    let child = tokio::task::spawn_blocking(move || {
+    let mut child = tokio::task::spawn_blocking(move || {
         Command::new(bin)
             .arg("start")
             .env("BOTSIGNAL_CONFIG", config)
             .env("BOTSIGNAL_PORT", port.to_string())
             .env_remove("TMUX")
-            .stderr(Stdio::piped())
-            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .stdout(Stdio::null())
             .spawn()
             .expect("failed to spawn start")
     })
     .await
     .unwrap();
 
-    // Poll until the server is listening (up to 10 seconds)
+    // Poll until the server is listening, however long a busy machine takes.
     let url = format!("http://127.0.0.1:{}/status", port);
-    let mut reachable = false;
-    for _ in 0..50 {
-        tokio::time::sleep(std::time::Duration::from_millis(200)).await;
-        if reqwest::get(&url).await.is_ok() {
-            reachable = true;
-            break;
-        }
+    while reqwest::get(&url).await.is_err() {
+        let exited = child.try_wait().unwrap();
+        assert!(exited.is_none(), "daemon exited before listening on {port}");
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
     }
-    assert!(reachable, "daemon should be reachable on port {}", port);
 
     // Clean up: kill the child process
-    let mut child = child;
     child.kill().expect("failed to kill daemon");
     child.wait().ok();
 }
@@ -591,25 +586,25 @@ async fn a_hook_run_before_the_daemon_creates_the_settings_file_the_daemon_reads
         .stderr(Stdio::null())
         .spawn()
         .expect("failed to spawn start");
-    // Poll until the daemon answers (up to 10 seconds)
+    // Poll until the daemon answers, however long a busy machine takes.
     let client = reqwest::Client::new();
-    let mut status = None;
-    for _ in 0..100 {
+    let status = loop {
         let request = client
             .get(format!("http://127.0.0.1:{port}/status"))
             .bearer_auth(&hook_key);
         if let Ok(response) = request.send().await {
-            status = Some(response.status());
-            break;
+            break response.status();
         }
-        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
-    }
+        let exited = daemon.try_wait().unwrap();
+        assert!(exited.is_none(), "daemon exited before listening on {port}");
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    };
     daemon.kill().expect("failed to kill daemon");
     daemon.wait().ok();
 
     assert_eq!(
         status,
-        Some(reqwest::StatusCode::OK),
+        reqwest::StatusCode::OK,
         "the daemon should accept the hook's key"
     );
     assert_eq!(stored_key(), Some(hook_key), "the daemon replaced the key");

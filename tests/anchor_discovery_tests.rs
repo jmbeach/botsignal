@@ -3,12 +3,16 @@ use std::collections::HashMap;
 use std::fs;
 use std::time::{Duration, SystemTime};
 
+// Both tests point HOME at their own directory, so they take turns.
+static HOME_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 // ---------------------------------------------------------------------------
 // Test: anchors initialized correctly on session discovery (transcript has UUIDs)
 // @spec SESS-001
 // ---------------------------------------------------------------------------
 #[test]
 fn anchors_initialized_on_session_discovery_with_uuid_entries() {
+    let _home = HOME_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     // @spec SESS-001
     let tmp = std::env::temp_dir().join(format!("botsignal_anchor_uuid_{}", std::process::id()));
     let _ = fs::remove_dir_all(&tmp);
@@ -85,6 +89,7 @@ fn anchors_initialized_on_session_discovery_with_uuid_entries() {
 // ---------------------------------------------------------------------------
 #[test]
 fn anchors_are_none_when_transcript_has_no_uuid_entries() {
+    let _home = HOME_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     // @spec SESS-001
     let tmp = std::env::temp_dir().join(format!("botsignal_anchor_no_uuid_{}", std::process::id()));
     let _ = fs::remove_dir_all(&tmp);

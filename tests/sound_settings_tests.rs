@@ -11,7 +11,8 @@ use botsignal::settings::load_settings;
 // @spec CFG-005
 #[test]
 fn settings_deserializes_named_sound_from_toml() {
-    let path = std::env::temp_dir().join("botsignal_test_sound_named.toml");
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("settings.toml");
     let mut file = std::fs::File::create(&path).expect("failed to create temp config file");
     file.write_all(b"sound = \"Ping\"\n")
         .expect("failed to write config");
@@ -23,14 +24,13 @@ fn settings_deserializes_named_sound_from_toml() {
         Some("Ping"),
         "sound should deserialize to 'Ping' when set in config"
     );
-
-    let _ = std::fs::remove_file(&path);
 }
 
 // @spec CFG-005
 #[test]
 fn settings_deserializes_sound_none_from_toml() {
-    let path = std::env::temp_dir().join("botsignal_test_sound_none.toml");
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("settings.toml");
     let mut file = std::fs::File::create(&path).expect("failed to create temp config file");
     file.write_all(b"sound = \"none\"\n")
         .expect("failed to write config");
@@ -42,14 +42,13 @@ fn settings_deserializes_sound_none_from_toml() {
         Some("none"),
         "sound should deserialize to 'none' string when set to 'none' in config"
     );
-
-    let _ = std::fs::remove_file(&path);
 }
 
 // @spec CFG-005
 #[test]
 fn settings_deserializes_sound_default_from_toml() {
-    let path = std::env::temp_dir().join("botsignal_test_sound_default.toml");
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("settings.toml");
     let mut file = std::fs::File::create(&path).expect("failed to create temp config file");
     file.write_all(b"sound = \"default\"\n")
         .expect("failed to write config");
@@ -61,14 +60,13 @@ fn settings_deserializes_sound_default_from_toml() {
         Some("default"),
         "sound should deserialize to 'default' when set to 'default' in config"
     );
-
-    let _ = std::fs::remove_file(&path);
 }
 
 // @spec CFG-005
 #[test]
 fn settings_deserializes_sound_file_path_from_toml() {
-    let path = std::env::temp_dir().join("botsignal_test_sound_filepath.toml");
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("settings.toml");
     let mut file = std::fs::File::create(&path).expect("failed to create temp config file");
     file.write_all(b"sound = \"/path/to/custom.aiff\"\n")
         .expect("failed to write config");
@@ -80,14 +78,13 @@ fn settings_deserializes_sound_file_path_from_toml() {
         Some("/path/to/custom.aiff"),
         "sound should deserialize to the file path when set to an absolute path in config"
     );
-
-    let _ = std::fs::remove_file(&path);
 }
 
 // @spec CFG-005
 #[test]
 fn settings_sound_defaults_to_none_when_absent() {
-    let path = std::env::temp_dir().join("botsignal_test_sound_absent.toml");
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("settings.toml");
     let mut file = std::fs::File::create(&path).expect("failed to create temp config file");
     file.write_all(b"terminal = \"Ghostty\"\n")
         .expect("failed to write config");
@@ -98,8 +95,6 @@ fn settings_sound_defaults_to_none_when_absent() {
         settings.sound.is_none(),
         "sound should default to None when not present in config"
     );
-
-    let _ = std::fs::remove_file(&path);
 }
 
 // ---------------------------------------------------------------------------
@@ -109,7 +104,8 @@ fn settings_sound_defaults_to_none_when_absent() {
 // @spec CFG-005
 #[test]
 fn settings_deserializes_sound_overrides_table_from_toml() {
-    let path = std::env::temp_dir().join("botsignal_test_sound_overrides.toml");
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("settings.toml");
     let mut file = std::fs::File::create(&path).expect("failed to create temp config file");
     file.write_all(
         b"sound = \"default\"\n\
@@ -136,14 +132,13 @@ fn settings_deserializes_sound_overrides_table_from_toml() {
         Some("Ping"),
         "sound_overrides should map 'permission_prompt' to 'Ping'"
     );
-
-    let _ = std::fs::remove_file(&path);
 }
 
 // @spec CFG-005
 #[test]
 fn settings_sound_overrides_defaults_to_none_when_absent() {
-    let path = std::env::temp_dir().join("botsignal_test_sound_overrides_absent.toml");
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("settings.toml");
     let mut file = std::fs::File::create(&path).expect("failed to create temp config file");
     file.write_all(b"sound = \"default\"\n")
         .expect("failed to write config");
@@ -154,14 +149,13 @@ fn settings_sound_overrides_defaults_to_none_when_absent() {
         settings.sound_overrides.is_none(),
         "sound_overrides should default to None when [sound_overrides] table is absent"
     );
-
-    let _ = std::fs::remove_file(&path);
 }
 
 // @spec CFG-005
 #[test]
 fn settings_sound_overrides_accepts_file_paths() {
-    let path = std::env::temp_dir().join("botsignal_test_sound_overrides_paths.toml");
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("settings.toml");
     let mut file = std::fs::File::create(&path).expect("failed to create temp config file");
     file.write_all(
         b"[sound_overrides]\n\
@@ -181,14 +175,13 @@ fn settings_sound_overrides_accepts_file_paths() {
         Some("/home/user/sounds/done.aiff"),
         "sound_overrides should store absolute file paths as-is"
     );
-
-    let _ = std::fs::remove_file(&path);
 }
 
 // @spec CFG-005
 #[test]
 fn settings_sound_overrides_supports_none_value_to_silence_type() {
-    let path = std::env::temp_dir().join("botsignal_test_sound_overrides_silence.toml");
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("settings.toml");
     let mut file = std::fs::File::create(&path).expect("failed to create temp config file");
     file.write_all(
         b"sound = \"Ping\"\n\
@@ -209,6 +202,4 @@ fn settings_sound_overrides_supports_none_value_to_silence_type() {
         Some("none"),
         "sound_overrides should allow 'none' to silence a specific notification type"
     );
-
-    let _ = std::fs::remove_file(&path);
 }

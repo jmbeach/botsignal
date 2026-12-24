@@ -1,17 +1,19 @@
 //! Stops a real `botsignal start` process with real signals.
+//!
+//! Nothing here has a deadline, since a busy machine can take any time to get
+//! there: nextest stops a test that hangs.
 #![cfg(unix)]
 
 use std::io::{self, BufRead, BufReader, Read, Write};
 use std::net::TcpStream;
 use std::process::{Child, Command, ExitStatus, Stdio};
 use std::sync::mpsc::{self, Receiver};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use botsignal::daemon::report_failure;
 use futures_util::StreamExt;
 
 const API_KEY: &str = "shutdown-test-key";
-const TIMEOUT: Duration = Duration::from_secs(10);
 
 /// A running daemon with its own config file, killed if the test panics.
 struct Daemon {
@@ -55,15 +57,15 @@ impl Daemon {
             }
         });
 
-        let daemon = Self {
+        let mut daemon = Self {
             child,
             port,
             stderr,
             _config_dir: config_dir,
         };
-        let deadline = Instant::now() + TIMEOUT;
         while TcpStream::connect(("127.0.0.1", port)).is_err() {
-            assert!(Instant::now() < deadline, "daemon never started listening");
+            let exited = daemon.child.try_wait().unwrap();
+            assert!(exited.is_none(), "daemon exited before listening");
             std::thread::sleep(Duration::from_millis(1));
         }
         daemon
@@ -79,13 +81,11 @@ impl Daemon {
 
     /// Wait until the daemon says on stderr that it is shutting down.
     fn wait_for_shutdown_notice(&self) {
-        let deadline = Instant::now() + TIMEOUT;
         loop {
-            let left = deadline.saturating_duration_since(Instant::now());
             let line = self
                 .stderr
-                .recv_timeout(left)
-                .expect("daemon exited or went quiet without announcing a graceful shutdown");
+                .recv()
+                .expect("daemon exited without announcing a graceful shutdown");
             if line.contains("Shutting down gracefully") {
                 return;
             }
@@ -93,14 +93,7 @@ impl Daemon {
     }
 
     fn wait_for_exit(&mut self) -> ExitStatus {
-        let deadline = Instant::now() + TIMEOUT;
-        loop {
-            if let Some(status) = self.child.try_wait().unwrap() {
-                return status;
-            }
-            assert!(Instant::now() < deadline, "daemon did not exit");
-            std::thread::sleep(Duration::from_millis(10));
-        }
+        self.child.wait().unwrap()
     }
 }
 
@@ -117,7 +110,6 @@ fn assert_signal_drains_in_flight_request(signal: &str) {
     let body = r#"{"session_id":"in-flight"}"#;
 
     let mut conn = TcpStream::connect(("127.0.0.1", daemon.port)).unwrap();
-    conn.set_read_timeout(Some(TIMEOUT)).unwrap();
     write!(
         conn,
         "POST /session-add HTTP/1.1\r\nHost: localhost\r\nAuthorization: Bearer {API_KEY}\r\n\
@@ -137,12 +129,7 @@ fn assert_signal_drains_in_flight_request(signal: &str) {
     daemon.wait_for_shutdown_notice();
 
     // The listener closes just after the notice is printed.
-    let deadline = Instant::now() + TIMEOUT;
     while TcpStream::connect(("127.0.0.1", daemon.port)).is_ok() {
-        assert!(
-            Instant::now() < deadline,
-            "daemon still accepts connections"
-        );
         std::thread::sleep(Duration::from_millis(10));
     }
     assert!(

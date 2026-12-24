@@ -98,7 +98,8 @@ async fn start_server(platform: MockPlatform) -> (String, Arc<Mutex<Vec<Recorded
 async fn notify_route_passes_configured_sound_to_platform() {
     let _lock = ENV_MUTEX.lock().await;
     // Write a temp config file with sound = "TestSound"
-    let config_path = std::env::temp_dir().join("botsignal_sound_test_config.toml");
+    let dir = tempfile::tempdir().unwrap();
+    let config_path = dir.path().join("settings.toml");
     {
         let mut file =
             std::fs::File::create(&config_path).expect("failed to create temp config file");
@@ -149,7 +150,6 @@ async fn notify_route_passes_configured_sound_to_platform() {
     unsafe {
         std::env::remove_var("BOTSIGNAL_CONFIG");
     }
-    let _ = std::fs::remove_file(&config_path);
 }
 
 // ---------------------------------------------------------------------------
@@ -162,7 +162,8 @@ async fn notify_route_passes_configured_sound_to_platform() {
 async fn notify_route_passes_none_sound_when_not_configured() {
     let _lock = ENV_MUTEX.lock().await;
     // Write a temp config file with no sound key
-    let config_path = std::env::temp_dir().join("botsignal_no_sound_test_config.toml");
+    let dir = tempfile::tempdir().unwrap();
+    let config_path = dir.path().join("settings.toml");
     {
         let mut file =
             std::fs::File::create(&config_path).expect("failed to create temp config file");
@@ -210,7 +211,6 @@ async fn notify_route_passes_none_sound_when_not_configured() {
     unsafe {
         std::env::remove_var("BOTSIGNAL_CONFIG");
     }
-    let _ = std::fs::remove_file(&config_path);
 }
 
 // ---------------------------------------------------------------------------
@@ -222,7 +222,8 @@ async fn notify_route_passes_none_sound_when_not_configured() {
 async fn notify_route_uses_botsignal_sound_env_var() {
     let _lock = ENV_MUTEX.lock().await;
     // Write a temp config file with no sound key
-    let config_path = std::env::temp_dir().join("botsignal_env_sound_test_config.toml");
+    let dir = tempfile::tempdir().unwrap();
+    let config_path = dir.path().join("settings.toml");
     {
         let mut file =
             std::fs::File::create(&config_path).expect("failed to create temp config file");
@@ -277,7 +278,6 @@ async fn notify_route_uses_botsignal_sound_env_var() {
     unsafe {
         std::env::remove_var("BOTSIGNAL_CONFIG");
     }
-    let _ = std::fs::remove_file(&config_path);
 }
 
 // ---------------------------------------------------------------------------
@@ -289,7 +289,8 @@ async fn notify_route_uses_botsignal_sound_env_var() {
 async fn notify_route_uses_sound_override_for_notification_type() {
     let _lock = ENV_MUTEX.lock().await;
     // Write a temp config file with a default sound and a per-type override
-    let config_path = std::env::temp_dir().join("botsignal_sound_override_test_config.toml");
+    let dir = tempfile::tempdir().unwrap();
+    let config_path = dir.path().join("settings.toml");
     {
         let mut file =
             std::fs::File::create(&config_path).expect("failed to create temp config file");
@@ -342,5 +343,4 @@ async fn notify_route_uses_sound_override_for_notification_type() {
     unsafe {
         std::env::remove_var("BOTSIGNAL_CONFIG");
     }
-    let _ = std::fs::remove_file(&config_path);
 }

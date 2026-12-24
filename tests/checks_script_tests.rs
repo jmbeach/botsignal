@@ -7,10 +7,11 @@
 #![cfg(unix)]
 
 use std::fs;
-use std::os::unix::fs::PermissionsExt;
+use std::io::{BufRead, BufReader, Read};
+use std::os::unix::fs::symlink;
 use std::path::Path;
-use std::process::{Command, Stdio};
-use std::time::{Duration, Instant};
+use std::process::{Child, Command, Stdio};
+use std::time::Duration;
 
 const ALL_PASS: &str = r#"<testcase name="a"/><testcase name="b"/>"#;
 
@@ -25,17 +26,21 @@ note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace</f
 struct Sandbox(tempfile::TempDir);
 
 impl Sandbox {
-    /// A directory whose `cargo` is a shell script with the given body.
+    /// A directory whose `cargo` runs the given shell commands.
     fn new(cargo: &str) -> Self {
         let sandbox = Sandbox(tempfile::tempdir().unwrap());
+        let bin = sandbox.0.path().join("bin");
+        fs::create_dir(&bin).unwrap();
+        let stub = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/stubs/cargo");
+        symlink(stub, bin.join("cargo")).unwrap();
         sandbox.set_cargo(cargo);
         sandbox
     }
 
     fn set_cargo(&self, body: &str) {
-        self.write("bin/cargo", &format!("#!/bin/sh\n{body}\n"));
-        let mode = fs::Permissions::from_mode(0o755);
-        fs::set_permissions(self.0.path().join("bin/cargo"), mode).unwrap();
+        // A new file, so a shell still running the old commands keeps reading those.
+        let _ = fs::remove_file(self.0.path().join("bin/cargo.sh"));
+        self.write("bin/cargo.sh", &format!("{body}\n"));
     }
 
     fn write(&self, name: &str, text: &str) {
@@ -70,18 +75,25 @@ impl Sandbox {
         (status.success(), self.read(&format!("{name}.signal")))
     }
 
-    fn wait_for(&self, file: &str, text: &str) -> String {
-        let deadline = Instant::now() + Duration::from_secs(20);
+    /// Wait until `file` contains `text`, which the running `child` should write.
+    /// There is no deadline, since a busy machine can take any time to get there:
+    /// nextest stops a test that hangs.
+    fn wait_for(&self, child: &mut Child, file: &str, text: &str) -> String {
         loop {
+            let exited = child.try_wait().unwrap();
             let content = self.read(file);
             if content.contains(text) {
                 return content;
             }
-            assert!(Instant::now() < deadline, "no {text:?} in {content:?}");
+            assert!(exited.is_none(), "exited without {text:?} in {content:?}");
             std::thread::sleep(Duration::from_millis(20));
         }
     }
 }
+
+/// Shell commands that block until the test deletes the file `hold`, or the sandbox
+/// is deleted because the test failed.
+const HOLD: &str = "while [ -e hold ]; do sleep 0.1; done";
 
 /// Shell commands that act like nextest: write a JUnit report, then exit.
 fn nextest(cases: &str, exit: i32) -> String {
@@ -223,24 +235,30 @@ fn a_run_that_cannot_start_replaces_the_last_result() {
 
 #[test]
 fn a_second_run_waits_for_the_first() {
-    let slow = format!(
-        "echo first; touch started; sleep 2\n{}",
-        nextest(TWO_FAIL, 100)
-    );
-    let sandbox = Sandbox::new(&slow);
+    let sandbox = Sandbox::new(&format!("echo first; {HOLD}\n{}", nextest(TWO_FAIL, 100)));
+    sandbox.write("hold", "");
     let mut first = sandbox.command("checks.py", &["tests"]).spawn().unwrap();
-    sandbox.wait_for("watch-tests.log", "first\n");
-    // The second run's cargo keeps what the first one left behind.
+    sandbox.wait_for(&mut first, "watch-tests.log", "first\n");
+    // The second run's cargo keeps what the first one left behind. The first run
+    // records how long it took once it has its result.
     sandbox.set_cargo(&format!(
-        "cp watch-tests.log seen.log\n{}",
+        "cp watch-tests.log seen.log; cp target/checks/tests.json seen.json\n{}",
         nextest(ALL_PASS, 0)
     ));
     let mut command = sandbox.command("checks.py", &["tests"]);
-    let output = command.stdout(Stdio::piped()).output().unwrap();
-    assert!(output.status.success());
-    // It finished only after the first did, and started a clean log.
-    assert!(first.try_wait().unwrap().is_some());
-    assert!(output.stdout.starts_with(b"Waiting for another run"));
+    let mut second = command.stdout(Stdio::piped()).spawn().unwrap();
+    let mut stdout = BufReader::new(second.stdout.take().unwrap());
+    let mut line = String::new();
+    stdout.read_line(&mut line).unwrap();
+    assert!(line.starts_with("Waiting for another run"), "{line}");
+
+    // Only now that the second run is waiting may the first one finish.
+    fs::remove_file(sandbox.0.path().join("hold")).unwrap();
+    stdout.read_to_string(&mut line).unwrap();
+    assert!(second.wait().unwrap().success());
+    assert!(!first.wait().unwrap().success());
+    // The second run's cargo started after the first run's result, with a clean log.
+    assert_ne!(sandbox.read("seen.json"), "");
     assert!(!sandbox.read("seen.log").contains("first"));
     assert_has(&sandbox.read("tests.signal"), &["All tests passed (2)."]);
 }
@@ -265,22 +283,31 @@ fn a_report_that_cannot_be_summarized_is_never_a_pass() {
 fn a_running_check_replaces_the_last_result_and_becomes_overdue() {
     let sandbox = Sandbox::new(&nextest(TWO_FAIL, 100));
     sandbox.check("tests");
-    sandbox.write("target/checks/tests.json", "[2.0]");
-    sandbox.set_cargo("exec sleep 30");
-    let mut child = sandbox.command("checks.py", &["tests"]).spawn().unwrap();
+    sandbox.set_cargo(HOLD);
+    sandbox.write("hold", "");
+    // The last run took an hour, so this one can't be overdue yet however slow the
+    // machine is. Then it took a second, so this one becomes overdue.
+    for (history, expected) in [
+        ("[3600.0]", ", expected done about "),
+        ("[1.0]", ", overdue: expected done about "),
+    ] {
+        sandbox.write("target/checks/tests.json", history);
+        let mut child = sandbox.command("checks.py", &["tests"]).spawn().unwrap();
+        let signal = sandbox.wait_for(&mut child, "tests.signal", expected);
+        assert!(
+            signal.starts_with("Tests are running. Started "),
+            "{signal}"
+        );
+        assert!(!signal.contains("fail"), "{signal}");
 
-    let signal = sandbox.wait_for("tests.signal", "Tests are running. Started ");
-    assert_has(&signal, &[", expected done about "]);
-    assert!(!signal.contains("fail"), "{signal}");
-    sandbox.wait_for("tests.signal", "overdue: expected done about ");
-
-    let pid = child.id().to_string();
-    Command::new("kill").arg(pid).status().unwrap();
-    assert!(!child.wait().unwrap().success());
-    assert_has(
-        &sandbox.read("tests.signal"),
-        &["Tests interrupted at ", "No result."],
-    );
+        let pid = child.id().to_string();
+        Command::new("kill").arg(pid).status().unwrap();
+        assert!(!child.wait().unwrap().success());
+        assert_has(
+            &sandbox.read("tests.signal"),
+            &["Tests interrupted at ", "No result."],
+        );
+    }
 }
 
 #[test]
@@ -289,7 +316,8 @@ fn the_expected_finish_is_unknown_without_history() {
     sandbox.check("tests");
     assert_has(&sandbox.read("seen"), &["expected finish unknown"]);
     sandbox.check("tests");
-    assert_has(&sandbox.read("seen"), &[", expected done about "]);
+    // The first run was so short that this one may already be overdue.
+    assert_has(&sandbox.read("seen"), &["expected done about "]);
 }
 
 #[test]
@@ -433,7 +461,7 @@ fn stopping_the_daemon_logs_its_shutdown() {
     let sandbox =
         Sandbox::new("trap 'echo bye; exit 0' TERM; echo up; while :; do sleep 0.1; done");
     let mut child = sandbox.command("checks.py", &["daemon"]).spawn().unwrap();
-    sandbox.wait_for("daemon.log", "up\n");
+    sandbox.wait_for(&mut child, "daemon.log", "up\n");
     let pid = child.id().to_string();
     Command::new("kill").arg(pid).status().unwrap();
     assert!(child.wait().unwrap().success());

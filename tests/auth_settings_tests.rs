@@ -11,7 +11,8 @@ use botsignal::settings::{ensure_api_key, get_bind_address, load_settings, regen
 // @spec CFG-005
 #[test]
 fn settings_deserializes_api_key_and_bind_from_toml() {
-    let path = std::env::temp_dir().join("botsignal_test_auth_settings_deser.toml");
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("settings.toml");
     let mut file = std::fs::File::create(&path).expect("failed to create temp config file");
     file.write_all(b"api_key = \"abc123\"\nbind = \"0.0.0.0\"\n")
         .expect("failed to write config");
@@ -28,14 +29,13 @@ fn settings_deserializes_api_key_and_bind_from_toml() {
         Some("0.0.0.0"),
         "bind should be deserialized from TOML"
     );
-
-    let _ = std::fs::remove_file(&path);
 }
 
 // @spec CFG-005
 #[test]
 fn settings_defaults_api_key_and_bind_to_none_when_absent() {
-    let path = std::env::temp_dir().join("botsignal_test_auth_settings_defaults.toml");
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("settings.toml");
     let mut file = std::fs::File::create(&path).expect("failed to create temp config file");
     file.write_all(b"terminal = \"Ghostty\"\n")
         .expect("failed to write config");
@@ -50,8 +50,6 @@ fn settings_defaults_api_key_and_bind_to_none_when_absent() {
         settings.bind.is_none(),
         "bind should default to None when not in config"
     );
-
-    let _ = std::fs::remove_file(&path);
 }
 
 // ---------------------------------------------------------------------------
@@ -61,7 +59,8 @@ fn settings_defaults_api_key_and_bind_to_none_when_absent() {
 // @spec AUTH-004, AUTH-001
 #[test]
 fn ensure_api_key_generates_key_when_missing() {
-    let path = std::env::temp_dir().join("botsignal_test_ensure_key_missing.toml");
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("settings.toml");
     let mut file = std::fs::File::create(&path).expect("failed to create temp config file");
     file.write_all(b"terminal = \"Ghostty\"\n")
         .expect("failed to write config");
@@ -82,15 +81,13 @@ fn ensure_api_key_generates_key_when_missing() {
         content.contains(&format!("api_key = \"{}\"", key)),
         "generated key should be written to config file"
     );
-
-    let _ = std::fs::remove_file(&path);
 }
 
 // @spec AUTH-005
 #[test]
 fn ensure_api_key_creates_file_when_missing() {
-    let path = std::env::temp_dir().join("botsignal_test_ensure_key_no_file.toml");
-    let _ = std::fs::remove_file(&path);
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("settings.toml");
 
     let key = ensure_api_key(&path);
 
@@ -100,8 +97,6 @@ fn ensure_api_key_creates_file_when_missing() {
         "generated key should be a valid hex string"
     );
     assert!(path.exists(), "config file should be created");
-
-    let _ = std::fs::remove_file(&path);
 }
 
 // ---------------------------------------------------------------------------
@@ -111,7 +106,8 @@ fn ensure_api_key_creates_file_when_missing() {
 // @spec AUTH-003
 #[test]
 fn ensure_api_key_returns_existing_key() {
-    let path = std::env::temp_dir().join("botsignal_test_ensure_key_existing.toml");
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("settings.toml");
     let mut file = std::fs::File::create(&path).expect("failed to create temp config file");
     file.write_all(b"api_key = \"existing-key-abc123\"\n")
         .expect("failed to write config");
@@ -122,8 +118,6 @@ fn ensure_api_key_returns_existing_key() {
         key, "existing-key-abc123",
         "ensure_api_key should return the existing key unchanged"
     );
-
-    let _ = std::fs::remove_file(&path);
 }
 
 // ---------------------------------------------------------------------------
@@ -133,8 +127,8 @@ fn ensure_api_key_returns_existing_key() {
 // @spec CFG-012
 #[test]
 fn get_bind_address_returns_default_when_no_config_and_no_env() {
-    let path = std::env::temp_dir().join("botsignal_test_bind_default.toml");
-    let _ = std::fs::remove_file(&path);
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("settings.toml");
 
     let addr = get_bind_address(&path, None);
     assert_eq!(
@@ -146,7 +140,8 @@ fn get_bind_address_returns_default_when_no_config_and_no_env() {
 // @spec CFG-012
 #[test]
 fn get_bind_address_reads_from_config_file() {
-    let path = std::env::temp_dir().join("botsignal_test_bind_config.toml");
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("settings.toml");
     let mut file = std::fs::File::create(&path).expect("failed to create temp config file");
     file.write_all(b"bind = \"0.0.0.0\"\n")
         .expect("failed to write config");
@@ -157,14 +152,13 @@ fn get_bind_address_reads_from_config_file() {
         addr, "0.0.0.0",
         "get_bind_address should read bind from config file"
     );
-
-    let _ = std::fs::remove_file(&path);
 }
 
 // @spec CFG-012
 #[test]
 fn get_bind_address_env_override_takes_precedence() {
-    let path = std::env::temp_dir().join("botsignal_test_bind_env_override.toml");
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("settings.toml");
     let mut file = std::fs::File::create(&path).expect("failed to create temp config file");
     file.write_all(b"bind = \"0.0.0.0\"\n")
         .expect("failed to write config");
@@ -175,8 +169,6 @@ fn get_bind_address_env_override_takes_precedence() {
         addr, "192.168.1.100",
         "env override should take precedence over config file value"
     );
-
-    let _ = std::fs::remove_file(&path);
 }
 
 // ---------------------------------------------------------------------------
@@ -189,7 +181,8 @@ fn get_bind_address_env_override_takes_precedence() {
 fn check_config_permissions_rejects_group_readable() {
     use std::os::unix::fs::PermissionsExt;
 
-    let path = std::env::temp_dir().join("botsignal_test_perms_644.toml");
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("settings.toml");
     let mut file = std::fs::File::create(&path).expect("failed to create temp config file");
     file.write_all(b"api_key = \"secret\"\n")
         .expect("failed to write config");
@@ -202,8 +195,6 @@ fn check_config_permissions_rejects_group_readable() {
     assert!(result.is_err(), "mode 644 should be rejected");
     let msg = result.unwrap_err();
     assert!(msg.contains("chmod 600"), "error should suggest chmod 600");
-
-    let _ = std::fs::remove_file(&path);
 }
 
 // @spec AUTH-010
@@ -212,7 +203,8 @@ fn check_config_permissions_rejects_group_readable() {
 fn check_config_permissions_accepts_owner_only() {
     use std::os::unix::fs::PermissionsExt;
 
-    let path = std::env::temp_dir().join("botsignal_test_perms_600.toml");
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("settings.toml");
     let mut file = std::fs::File::create(&path).expect("failed to create temp config file");
     file.write_all(b"api_key = \"secret\"\n")
         .expect("failed to write config");
@@ -223,8 +215,6 @@ fn check_config_permissions_accepts_owner_only() {
 
     let result = check_config_permissions(&path);
     assert!(result.is_ok(), "mode 600 should be accepted");
-
-    let _ = std::fs::remove_file(&path);
 }
 
 // ---------------------------------------------------------------------------

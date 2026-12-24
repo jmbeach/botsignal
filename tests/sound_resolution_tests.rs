@@ -17,7 +17,8 @@ static ENV_MUTEX: Mutex<()> = Mutex::new(());
 #[test]
 fn get_sound_for_type_returns_none_when_no_config_no_env_no_override() {
     let _lock = ENV_MUTEX.lock().unwrap();
-    let path = std::env::temp_dir().join("botsignal_test_sound_res_nothing.toml");
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("settings.toml");
     // Write a config with no sound fields at all
     let mut file = std::fs::File::create(&path).expect("failed to create temp config file");
     file.write_all(b"terminal = \"Ghostty\"\n")
@@ -43,15 +44,14 @@ fn get_sound_for_type_returns_none_when_no_config_no_env_no_override() {
         result.is_none(),
         "get_sound_for_type should return None when no sound is configured anywhere"
     );
-
-    let _ = std::fs::remove_file(&path);
 }
 
 // @spec CFG-020
 #[test]
 fn get_sound_for_type_returns_none_with_no_notification_type_and_no_config() {
     let _lock = ENV_MUTEX.lock().unwrap();
-    let path = std::env::temp_dir().join("botsignal_test_sound_res_nothing_no_type.toml");
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("settings.toml");
     let mut file = std::fs::File::create(&path).expect("failed to create temp config file");
     file.write_all(b"terminal = \"Terminal\"\n")
         .expect("failed to write config");
@@ -74,8 +74,6 @@ fn get_sound_for_type_returns_none_with_no_notification_type_and_no_config() {
         result.is_none(),
         "get_sound_for_type should return None when notification_type is None and nothing configured"
     );
-
-    let _ = std::fs::remove_file(&path);
 }
 
 // ---------------------------------------------------------------------------
@@ -86,7 +84,8 @@ fn get_sound_for_type_returns_none_with_no_notification_type_and_no_config() {
 #[test]
 fn get_sound_for_type_returns_default_sound_when_no_per_type_override() {
     let _lock = ENV_MUTEX.lock().unwrap();
-    let path = std::env::temp_dir().join("botsignal_test_sound_res_default.toml");
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("settings.toml");
     let mut file = std::fs::File::create(&path).expect("failed to create temp config file");
     file.write_all(b"sound = \"Ping\"\n")
         .expect("failed to write config");
@@ -110,15 +109,14 @@ fn get_sound_for_type_returns_default_sound_when_no_per_type_override() {
         Some("Ping"),
         "get_sound_for_type should return the default sound when no per-type override exists"
     );
-
-    let _ = std::fs::remove_file(&path);
 }
 
 // @spec CFG-019
 #[test]
 fn get_sound_for_type_returns_default_sound_when_notification_type_is_none() {
     let _lock = ENV_MUTEX.lock().unwrap();
-    let path = std::env::temp_dir().join("botsignal_test_sound_res_default_no_type.toml");
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("settings.toml");
     let mut file = std::fs::File::create(&path).expect("failed to create temp config file");
     file.write_all(b"sound = \"Glass\"\n")
         .expect("failed to write config");
@@ -142,15 +140,14 @@ fn get_sound_for_type_returns_default_sound_when_notification_type_is_none() {
         Some("Glass"),
         "get_sound_for_type should return the default sound even when notification_type is None"
     );
-
-    let _ = std::fs::remove_file(&path);
 }
 
 // @spec CFG-019
 #[test]
 fn get_sound_for_type_returns_default_sound_when_no_matching_override() {
     let _lock = ENV_MUTEX.lock().unwrap();
-    let path = std::env::temp_dir().join("botsignal_test_sound_res_default_no_match.toml");
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("settings.toml");
     let mut file = std::fs::File::create(&path).expect("failed to create temp config file");
     file.write_all(
         b"sound = \"Hero\"\n\
@@ -179,8 +176,6 @@ fn get_sound_for_type_returns_default_sound_when_no_matching_override() {
         Some("Hero"),
         "get_sound_for_type should return the default sound when notification_type has no matching override"
     );
-
-    let _ = std::fs::remove_file(&path);
 }
 
 // ---------------------------------------------------------------------------
@@ -191,7 +186,8 @@ fn get_sound_for_type_returns_default_sound_when_no_matching_override() {
 #[test]
 fn get_sound_for_type_returns_per_type_override_when_present() {
     let _lock = ENV_MUTEX.lock().unwrap();
-    let path = std::env::temp_dir().join("botsignal_test_sound_res_override.toml");
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("settings.toml");
     let mut file = std::fs::File::create(&path).expect("failed to create temp config file");
     file.write_all(
         b"sound = \"default\"\n\
@@ -220,15 +216,14 @@ fn get_sound_for_type_returns_per_type_override_when_present() {
         Some("Hero"),
         "get_sound_for_type should return per-type override 'Hero' for 'stop' notification type"
     );
-
-    let _ = std::fs::remove_file(&path);
 }
 
 // @spec CFG-017
 #[test]
 fn get_sound_for_type_override_takes_precedence_over_default() {
     let _lock = ENV_MUTEX.lock().unwrap();
-    let path = std::env::temp_dir().join("botsignal_test_sound_res_override_wins.toml");
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("settings.toml");
     let mut file = std::fs::File::create(&path).expect("failed to create temp config file");
     file.write_all(
         b"sound = \"Glass\"\n\
@@ -256,15 +251,14 @@ fn get_sound_for_type_override_takes_precedence_over_default() {
         Some("Ping"),
         "per-type override should take precedence over the default sound"
     );
-
-    let _ = std::fs::remove_file(&path);
 }
 
 // @spec CFG-017
 #[test]
 fn get_sound_for_type_override_none_silences_notification_type() {
     let _lock = ENV_MUTEX.lock().unwrap();
-    let path = std::env::temp_dir().join("botsignal_test_sound_res_override_silent.toml");
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("settings.toml");
     let mut file = std::fs::File::create(&path).expect("failed to create temp config file");
     file.write_all(
         b"sound = \"Ping\"\n\
@@ -292,8 +286,6 @@ fn get_sound_for_type_override_none_silences_notification_type() {
         Some("none"),
         "per-type override of 'none' should be returned to indicate silence for that type"
     );
-
-    let _ = std::fs::remove_file(&path);
 }
 
 // ---------------------------------------------------------------------------
@@ -304,7 +296,8 @@ fn get_sound_for_type_override_none_silences_notification_type() {
 #[test]
 fn get_sound_for_type_uses_botsignal_sound_env_var_when_set() {
     let _lock = ENV_MUTEX.lock().unwrap();
-    let path = std::env::temp_dir().join("botsignal_test_sound_res_env.toml");
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("settings.toml");
     let mut file = std::fs::File::create(&path).expect("failed to create temp config file");
     file.write_all(b"terminal = \"Ghostty\"\n")
         .expect("failed to write config");
@@ -328,15 +321,14 @@ fn get_sound_for_type_uses_botsignal_sound_env_var_when_set() {
         Some("Glass"),
         "BOTSIGNAL_SOUND env var should be used as the sound when no config sound is set"
     );
-
-    let _ = std::fs::remove_file(&path);
 }
 
 // @spec CFG-018
 #[test]
 fn get_sound_for_type_env_var_takes_precedence_over_config_sound() {
     let _lock = ENV_MUTEX.lock().unwrap();
-    let path = std::env::temp_dir().join("botsignal_test_sound_res_env_over_config.toml");
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("settings.toml");
     let mut file = std::fs::File::create(&path).expect("failed to create temp config file");
     file.write_all(b"sound = \"Ping\"\n")
         .expect("failed to write config");
@@ -359,15 +351,14 @@ fn get_sound_for_type_env_var_takes_precedence_over_config_sound() {
         Some("Hero"),
         "BOTSIGNAL_SOUND env var should take precedence over the 'sound' config key"
     );
-
-    let _ = std::fs::remove_file(&path);
 }
 
 // @spec CFG-021
 #[test]
 fn get_sound_for_type_per_type_override_takes_precedence_over_env_var() {
     let _lock = ENV_MUTEX.lock().unwrap();
-    let path = std::env::temp_dir().join("botsignal_test_sound_res_override_over_env.toml");
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("settings.toml");
     let mut file = std::fs::File::create(&path).expect("failed to create temp config file");
     file.write_all(
         b"sound = \"default\"\n\
@@ -394,15 +385,14 @@ fn get_sound_for_type_per_type_override_takes_precedence_over_env_var() {
         Some("Hero"),
         "per-type override should take precedence over BOTSIGNAL_SOUND env var"
     );
-
-    let _ = std::fs::remove_file(&path);
 }
 
 // @spec CFG-018
 #[test]
 fn get_sound_for_type_env_var_used_when_no_matching_per_type_override() {
     let _lock = ENV_MUTEX.lock().unwrap();
-    let path = std::env::temp_dir().join("botsignal_test_sound_res_env_fallback.toml");
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("settings.toml");
     let mut file = std::fs::File::create(&path).expect("failed to create temp config file");
     file.write_all(
         b"[sound_overrides]\n\
@@ -429,6 +419,4 @@ fn get_sound_for_type_env_var_used_when_no_matching_per_type_override() {
         Some("Ping"),
         "BOTSIGNAL_SOUND env var should be used when no per-type override matches"
     );
-
-    let _ = std::fs::remove_file(&path);
 }

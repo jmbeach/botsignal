@@ -156,10 +156,10 @@ class Run:
         temporary.write_text(text, encoding="utf-8")
         os.replace(temporary, self.signal)
 
-    def write_running(self) -> None:
+    def write_running(self, overdue: bool = False) -> None:
         if self.expected is None:
             when = "expected finish unknown (no recent runs)"
-        elif datetime.now() < self.expected:
+        elif not overdue and datetime.now() < self.expected:
             when = f"expected done about {self.expected:%H:%M:%S}"
         else:
             when = f"overdue: expected done about {self.expected:%H:%M:%S}"
@@ -239,7 +239,9 @@ class Run:
                 try:
                     process.wait((self.expected - datetime.now()).total_seconds())
                 except subprocess.TimeoutExpired:
-                    self.write_running()
+                    # Don't ask the clock again: it can differ slightly from the one
+                    # `wait` uses, and this is the only update.
+                    self.write_running(overdue=True)
             output.code = process.wait()
         except Interrupted:
             process.terminate()
