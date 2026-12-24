@@ -56,7 +56,7 @@ Request body (`SessionAddRequest`):
 
 The response is `200 OK` with an empty body, unconditionally — there is no failure mode short of a body that will not deserialize (which axum rejects with `422` before the handler runs), such as one whose `pid` is negative, fractional, too large, or not a number.
 
-Registration first records the session as its pane's owner in `State` (SESS-028), then takes one pane reading for both state and permission mode, as discovery does (SESS-011); the rest of the enrichment happens before the lock is taken again:
+Registration first records the session as its pane's owner in `State` (SESS-028), then takes one pane reading for both state and permission mode, as discovery does (SESS-011); the rest of the enrichment happens before the lock is taken again. The pane reading and the tmux lookups run subprocesses, so registration waits on them with the pane already claimed; it runs as its own task that the request handler awaits, so a client that disconnects during that wait (a hook cancelled by Claude Code, or a CLI timeout) cannot leave the pane owned by a session that was never saved:
 
 - **`permission_mode`** — the body value wins; when absent, it comes from a pane reading of the session's tmux pane (pane-reading segment), and stays null when there is no pane or the reading shows no mode. After registration the state poller keeps it current from the pane (session-state segment, SESS-031), and later hooks that report a mode set it too; the most recent wins.
 - **`branch`** — `resolve_git_branch(cwd)`, which shells out to git; `None` outside a repo or when `cwd` is absent.
@@ -134,6 +134,7 @@ Mixing wall-clock and file-mtime into one field is intentional and load-bearing:
 
 | Decision | Chosen | Alternatives Considered | Rationale |
 |----------|--------|------------------------|-----------|
+| Client disconnect during registration | Registration runs as a spawned task the handler awaits | Claim the pane only when saving the session | Claiming first keeps SESS-028's order, so the poller never reads the pane for its previous owner while the new session is being enriched; a spawned task finishes whether or not the handler is dropped, and costs one task per registration. |
 | Registry storage | In-memory `HashMap` behind one mutex, rebuilt by discovery | SQLite; file-backed map | Per the HLD tenet, sessions are OS processes and persisted rows outlive them. Restart-and-rediscover is self-healing; nothing needs migration. |
 | `session-add` on an existing id | Whole-record overwrite | Merge non-null fields into the existing record | [inferred] The hook can re-fire (resume, `/clear`) with the authoritative current payload; overwrite guarantees stale enrichment never survives. The cost — losing `pinned` and the anchors — was not weighed at the time and is now tracked as debt. |
 | Two serde policies on one struct | Omit context/enrichment fields; emit identity/lifecycle fields as null | One policy for all fields | Absence of `branch`/`tmux_*` is itself the information ("no repo", "no tmux"), while consumers of the anchors and `current_state` need those keys unconditionally to distinguish "not set" from "not supported". |

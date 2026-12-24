@@ -914,6 +914,43 @@ fn owner(state: &AppState, pane: &str) -> Option<String> {
         .cloned()
 }
 
+// @spec REG-036
+#[tokio::test(flavor = "multi_thread")]
+async fn registration_finishes_when_the_client_disconnects_mid_request() {
+    let state = app_state(&Readings::default(), vec![]);
+    // A slow capture keeps the handler waiting with the pane already claimed.
+    state.lock().unwrap().pane_reader = Arc::new(|_pane: &str| {
+        std::thread::sleep(Duration::from_millis(600));
+        readable("idle", None)
+    });
+    let base = start_server(state.clone()).await;
+
+    let mut req = common::session_add_request("hasty");
+    req.tmux_pane = Some("%5".into());
+    let sent = reqwest::Client::new()
+        .post(format!("{base}/session-add"))
+        .timeout(Duration::from_millis(100))
+        .json(&req)
+        .send()
+        .await;
+    assert!(sent.is_err(), "the client gave up before the response");
+
+    tokio::time::sleep(Duration::from_millis(1200)).await;
+    let guard = state.lock().unwrap();
+    assert_eq!(
+        guard.tracking.pane_owners.get("%5").map(String::as_str),
+        Some("hasty")
+    );
+    assert_eq!(
+        guard
+            .sessions
+            .get("hasty")
+            .and_then(|s| s.current_state.as_deref()),
+        Some("idle"),
+        "the claimed pane's owner was saved"
+    );
+}
+
 // @spec SESS-028
 #[tokio::test(flavor = "multi_thread")]
 async fn a_live_owner_keeps_its_pane_against_a_different_process() {

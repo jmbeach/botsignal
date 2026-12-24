@@ -32,11 +32,21 @@ fn lock_state(state: &AppState) -> std::sync::MutexGuard<'_, crate::models::Stat
     })
 }
 
-// @spec REG-005, REG-006, REG-007, REG-008, REG-009, REG-010, REG-011, REG-012, REG-024, REG-032, REG-033, SESS-003, SESS-028, WS-003
+// @spec REG-036
 pub async fn session_add(
     State(state): State<AppState>,
     Json(req): Json<SessionAddRequest>,
 ) -> StatusCode {
+    // Run as its own task: if the client disconnects, axum drops this
+    // handler, but the registration still finishes and the pane it claimed
+    // is never left with an unsaved owner.
+    tokio::spawn(register_session(state, req))
+        .await
+        .unwrap_or(StatusCode::INTERNAL_SERVER_ERROR)
+}
+
+// @spec REG-005, REG-006, REG-007, REG-008, REG-009, REG-010, REG-011, REG-012, REG-024, REG-032, REG-033, SESS-003, SESS-028, WS-003
+async fn register_session(state: AppState, req: SessionAddRequest) -> StatusCode {
     info!(session_id = %req.session_id, "POST /session-add");
     debug!(?req, "session-add request details");
     // Claim the pane before reading it, so the reading belongs to this

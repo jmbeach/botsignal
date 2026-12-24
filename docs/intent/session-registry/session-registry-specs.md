@@ -25,6 +25,7 @@ prefix: REG
 - [x] **REG-032**: When registering a session via `POST /session-add`, the system shall set the session's `pid` to the request's `pid` without checking that such a process exists, and to null when the request omits it, including when the record being replaced had one.
 - [x] **REG-033**: When registering a session via `POST /session-add`, the system shall clear any stale-candidate record held for that `session_id`, in the same critical section that stores the session.
 - [x] **REG-035**: If a `POST /session-add` request carries a non-null `pid` that is not a whole number from 0 to 4294967295, then the system shall respond `422 Unprocessable Entity` and leave the registry unchanged.
+- [x] **REG-036**: When the system has started handling a `POST /session-add` request, it shall finish registering the session, saving the record of a session it has made a pane's owner (SESS-028), even if the client disconnects before the response is sent.
 - [D] **REG-028**: When a `POST /session-add` request is received for a `session_id` that already exists, the system shall preserve that session's `pinned` flag and both state-change anchors while refreshing the payload-derived fields.
 
 ## Deregistration — `POST /session-remove`
