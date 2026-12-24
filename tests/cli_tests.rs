@@ -17,19 +17,24 @@ fn binary_path() -> std::path::PathBuf {
     path
 }
 
-/// Helper: build a Command with BOTSIGNAL_PORT set. The config file it names does not exist,
-/// and the key comes from the environment, so the command neither reads nor writes one.
+/// The API key every client subcommand under test sends.
+const TEST_KEY: &str = "cli-test-key";
+
+/// Helper: build a Command aimed at the daemon on `port`, sending TEST_KEY and
+/// isolated from the machine's own botsignal config.
 fn cli_command(args: &[&str], port: u16) -> Command {
     let mut cmd = Command::new(binary_path());
     for arg in args {
         cmd.arg(arg);
     }
     cmd.env("BOTSIGNAL_PORT", port.to_string());
+    cmd.env("BOTSIGNAL_BIND", "127.0.0.1");
+    cmd.env("BOTSIGNAL_API_KEY", TEST_KEY);
     cmd.env(
         "BOTSIGNAL_CONFIG",
-        concat!(env!("CARGO_TARGET_TMPDIR"), "/no-such-dir/settings.toml"),
+        std::env::temp_dir().join(format!("botsignal-cli-tests-{}.toml", std::process::id())),
     );
-    cmd.env("BOTSIGNAL_API_KEY", "test-key");
+    cmd.env_remove("RUST_LOG");
     cmd.env_remove("TMUX");
     cmd
 }
@@ -39,7 +44,23 @@ async fn spawn_test_server() -> (u16, AppState, tokio::task::JoinHandle<()>) {
     let state: AppState = Arc::new(Mutex::new(State::with_platform(
         botsignal::platform::NoopPlatform,
     )));
-    let app = botsignal::build_router(state.clone());
+    let (port, handle) = serve(botsignal::build_router(state.clone())).await;
+    (port, state, handle)
+}
+
+/// Helper: spawn a test server that requires `api_key`, as the daemon does.
+async fn spawn_authenticated_server(api_key: &str) -> (u16, AppState, tokio::task::JoinHandle<()>) {
+    let state: AppState = Arc::new(Mutex::new(State::with_platform(
+        botsignal::platform::NoopPlatform,
+    )));
+    let app = botsignal::build_authenticated_router(state.clone(), api_key);
+    let (port, handle) = serve(app).await;
+    (port, state, handle)
+}
+
+/// Helper: serve `app` on a random port. The listener is bound on return, so
+/// connections made before the first accept wait in its backlog.
+async fn serve(app: axum::Router) -> (u16, tokio::task::JoinHandle<()>) {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
         .await
         .expect("failed to bind to random port");
@@ -47,9 +68,71 @@ async fn spawn_test_server() -> (u16, AppState, tokio::task::JoinHandle<()>) {
     let handle = tokio::spawn(async move {
         axum::serve(listener, app).await.unwrap();
     });
-    // Give the server a moment to start accepting connections
-    tokio::time::sleep(std::time::Duration::from_millis(100)).await;
-    (port, state, handle)
+    (port, handle)
+}
+
+/// Helper: put a session the daemon tracks into its state.
+fn track_session(state: &AppState, session: Session) {
+    let mut s = state.lock().unwrap();
+    s.sessions.insert(session.session_id.clone(), session);
+}
+
+/// The four hook subcommands and the daemon path each one posts to.
+const HOOK_SUBCOMMANDS: [(&str, &str); 4] = [
+    ("session-add", "/session-add"),
+    ("notify", "/notify"),
+    ("state-active", "/state-update"),
+    ("session-remove", "/session-remove"),
+];
+
+/// Helper: stdin that every hook subcommand accepts.
+fn any_hook_json(session_id: &str) -> String {
+    serde_json::json!({
+        "session_id": session_id,
+        "title": "Permission needed",
+        "message": "Claude needs your permission to use Bash",
+        "notification_type": "permission_prompt"
+    })
+    .to_string()
+}
+
+/// Helper: the status the daemon itself gives a well-formed request to `path`.
+async fn daemon_status(port: u16, path: &str, session_id: &str) -> reqwest::StatusCode {
+    reqwest::Client::new()
+        .post(format!("http://127.0.0.1:{port}{path}"))
+        .bearer_auth(TEST_KEY)
+        .json(&serde_json::json!({
+            "session_id": session_id,
+            "state": "active",
+            "title": "t",
+            "message": "m"
+        }))
+        .send()
+        .await
+        .expect("daemon should answer")
+        .status()
+}
+
+/// Helper: assert the CLI reported `status` for `subcommand`, and only that.
+fn assert_reports_status(output: &std::process::Output, subcommand: &str, status: &str) {
+    assert_eq!(
+        String::from_utf8_lossy(&output.stderr),
+        format!("Error: {subcommand} failed with status {status}\n"),
+        "{subcommand} stderr"
+    );
+    assert_eq!(output.stdout, b"", "{subcommand} stdout");
+    assert_eq!(output.status.code(), Some(1), "{subcommand} exit code");
+}
+
+/// Helper: assert the CLI exited 0 without printing anything.
+fn assert_silent_success(output: &std::process::Output, subcommand: &str) {
+    assert_eq!(
+        String::from_utf8_lossy(&output.stderr),
+        "",
+        "{subcommand} stderr"
+    );
+    assert_eq!(output.stdout, b"", "{subcommand} stdout");
+    assert_eq!(output.status.code(), Some(0), "{subcommand} exit code");
 }
 
 /// Helper: create a minimal valid hook JSON payload.
@@ -323,7 +406,8 @@ async fn successful_session_remove() {
 // @spec CLI-014
 #[tokio::test]
 async fn cli_notify_with_tmux_pane_forwards_to_daemon() {
-    let (port, _state, server_handle) = spawn_test_server().await;
+    let (port, state, server_handle) = spawn_test_server().await;
+    track_session(&state, common::session("notify-session-1"));
 
     let notify_json = serde_json::json!({
         "session_id": "notify-session-1",
@@ -353,7 +437,8 @@ async fn cli_notify_with_tmux_pane_forwards_to_daemon() {
 // @spec CLI-014
 #[tokio::test]
 async fn cli_notify_without_tmux_pane_forwards_to_daemon() {
-    let (port, _state, server_handle) = spawn_test_server().await;
+    let (port, state, server_handle) = spawn_test_server().await;
+    track_session(&state, common::session("notify-no-pane-1"));
 
     let notify_json = serde_json::json!({
         "session_id": "notify-no-pane-1",
@@ -419,7 +504,8 @@ async fn cli_notify_fails_when_daemon_not_running() {
 // @spec CLI-024
 #[tokio::test]
 async fn cli_notify_respects_botsignal_port() {
-    let (port, _state, server_handle) = spawn_test_server().await;
+    let (port, state, server_handle) = spawn_test_server().await;
+    track_session(&state, common::session("port-notify-1"));
 
     let notify_json = serde_json::json!({
         "session_id": "port-notify-1",
@@ -489,7 +575,6 @@ async fn a_hook_run_before_the_daemon_creates_the_settings_file_the_daemon_reads
         cmd.current_dir(home.path())
             .env("HOME", home.path())
             .env("XDG_CONFIG_HOME", home.path().join("xdg"))
-            .env("BOTSIGNAL_BIND", "127.0.0.1")
             .env_remove("BOTSIGNAL_CONFIG")
             .env_remove("BOTSIGNAL_API_KEY");
         cmd
@@ -528,4 +613,149 @@ async fn a_hook_run_before_the_daemon_creates_the_settings_file_the_daemon_reads
         "the daemon should accept the hook's key"
     );
     assert_eq!(stored_key(), Some(hook_key), "the daemon replaced the key");
+}
+
+// ---------------------------------------------------------------------------
+// Daemon response status
+// ---------------------------------------------------------------------------
+
+/// The stub answers with a body too, which must not reach the output.
+// @spec CLI-028
+#[tokio::test]
+async fn every_hook_subcommand_reports_any_non_2xx_status() {
+    use axum::http::StatusCode;
+
+    for (code, status) in [
+        (StatusCode::NOT_FOUND, "404 Not Found"),
+        (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "500 Internal Server Error",
+        ),
+    ] {
+        let app = axum::Router::new().fallback(move || async move { (code, "response body") });
+        let (port, server_handle) = serve(app).await;
+
+        for (subcommand, _) in HOOK_SUBCOMMANDS {
+            let output =
+                run_with_stdin(cli_command(&[subcommand], port), &any_hook_json("s")).await;
+            assert_reports_status(&output, subcommand, status);
+        }
+
+        server_handle.abort();
+    }
+}
+
+/// Pins reliance on auth's Bearer middleware rejecting a wrong key.
+// @spec CLI-023, CLI-028
+#[tokio::test]
+async fn every_hook_subcommand_reports_a_rejected_key() {
+    let (port, state, server_handle) = spawn_authenticated_server("a-rotated-key").await;
+    track_session(&state, common::session("known"));
+
+    for (subcommand, path) in HOOK_SUBCOMMANDS {
+        let status = daemon_status(port, path, "known").await;
+        assert!(!status.is_success(), "{path} should reject a wrong key");
+
+        let output =
+            run_with_stdin(cli_command(&[subcommand], port), &any_hook_json("known")).await;
+        assert_reports_status(&output, subcommand, &status.to_string());
+    }
+
+    server_handle.abort();
+}
+
+/// Pins reliance on how notifications (`/notify`) and session-state
+/// (`/state-update`) answer for a session the daemon does not track.
+// @spec CLI-028
+#[tokio::test]
+async fn notify_and_state_active_report_an_untracked_session() {
+    let (port, _state, server_handle) = spawn_authenticated_server(TEST_KEY).await;
+
+    for (subcommand, path) in [("notify", "/notify"), ("state-active", "/state-update")] {
+        let status = daemon_status(port, path, "untracked").await;
+        assert!(!status.is_success(), "{path} should reject the session");
+
+        let output = run_with_stdin(
+            cli_command(&[subcommand], port),
+            &any_hook_json("untracked"),
+        )
+        .await;
+        assert_reports_status(&output, subcommand, &status.to_string());
+    }
+
+    server_handle.abort();
+}
+
+/// Pins reliance on session-registry accepting removal of an unknown session.
+// @spec CLI-031
+#[tokio::test]
+async fn session_remove_of_an_untracked_session_exits_zero_and_prints_nothing() {
+    let (port, _state, server_handle) = spawn_authenticated_server(TEST_KEY).await;
+
+    let output = run_with_stdin(
+        cli_command(&["session-remove"], port),
+        &any_hook_json("untracked"),
+    )
+    .await;
+    assert_silent_success(&output, "session-remove");
+
+    server_handle.abort();
+}
+
+/// Runs against the authenticated router, so it also pins reliance on auth's
+/// Bearer middleware accepting the header the CLI sends.
+// @spec CLI-013, CLI-023, CLI-031
+#[tokio::test]
+async fn accepted_hook_requests_exit_zero_and_print_nothing() {
+    let (port, state, server_handle) = spawn_authenticated_server(TEST_KEY).await;
+
+    // HOOK_SUBCOMMANDS runs in session order: added, used, then removed.
+    for (subcommand, _) in HOOK_SUBCOMMANDS {
+        let output = run_with_stdin(cli_command(&[subcommand], port), &any_hook_json("s")).await;
+        assert_silent_success(&output, subcommand);
+
+        if subcommand == "state-active" {
+            let s = state.lock().unwrap();
+            assert_eq!(s.sessions["s"].current_state.as_deref(), Some("active"));
+        }
+    }
+    assert!(state.lock().unwrap().sessions.is_empty());
+
+    server_handle.abort();
+}
+
+// @spec CLI-021
+#[tokio::test]
+async fn navigate_names_the_session_it_navigated_to() {
+    let (port, state, server_handle) = spawn_authenticated_server(TEST_KEY).await;
+    track_session(
+        &state,
+        Session {
+            tmux_pane: Some("%42".to_string()),
+            ..common::session("nav")
+        },
+    );
+
+    let output = run_with_stdin(cli_command(&["navigate", "--session-id", "nav"], port), "").await;
+
+    assert_eq!(
+        String::from_utf8_lossy(&output.stderr),
+        "Navigated to session nav\n"
+    );
+    assert_eq!(output.status.code(), Some(0));
+
+    server_handle.abort();
+}
+
+// @spec CLI-022
+#[tokio::test]
+async fn navigate_reports_a_non_2xx_status() {
+    let app = axum::Router::new()
+        .fallback(|| async { (axum::http::StatusCode::NOT_FOUND, "response body") });
+    let (port, server_handle) = serve(app).await;
+
+    let output = run_with_stdin(cli_command(&["navigate", "--session-id", "nav"], port), "").await;
+    assert_reports_status(&output, "navigate", "404 Not Found");
+
+    server_handle.abort();
 }

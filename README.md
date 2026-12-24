@@ -39,13 +39,7 @@ echo '{"session_id":"abc","transcript_path":"/tmp/t.json","cwd":"/home/user","pe
   | botsignal session-add '%42'
 ```
 
-### 3. Remove a session
-
-```sh
-echo '{"session_id":"abc"}' | botsignal session-remove
-```
-
-### 4. Send a notification
+### 3. Send a notification
 
 ```sh
 echo '{"session_id":"abc","message":"Task complete","title":"Claude Code"}' \
@@ -53,6 +47,12 @@ echo '{"session_id":"abc","message":"Task complete","title":"Claude Code"}' \
 ```
 
 The `notify` command also handles Stop hook events automatically. When Claude Code pipes a Stop payload (with `hook_event_name: "Stop"`), it sends a "Claude finished" notification using the `last_assistant_message` as the body.
+
+### 4. Remove a session
+
+```sh
+echo '{"session_id":"abc"}' | botsignal session-remove
+```
 
 ### 5. Query active sessions
 
@@ -142,6 +142,11 @@ Configure your Claude Code hooks (`SessionStart`, `SessionEnd`, `Notification`, 
 ```
 
 Claude Code pipes hook JSON to stdin automatically.
+
+If the daemon rejects a request, the hook command prints an error such as `Error: notify failed with status 404 Not Found` and exits 1. The two common statuses are:
+
+- `401`: the hook's API key differs from the running daemon's, usually after `botsignal keygen`. Restart the daemon.
+- `404` from `notify` or `state-active`: the daemon isn't tracking the session. The error repeats on each of these events until it is.
 
 ## API Reference
 
