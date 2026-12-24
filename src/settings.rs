@@ -2,6 +2,7 @@ use rand::Rng;
 use serde::Deserialize;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+use toml_edit::{DocumentMut, value};
 
 /// Find the config file path with the following precedence:
 /// 1. `BOTSIGNAL_CONFIG` environment variable (useful for testing)
@@ -135,6 +136,58 @@ pub fn generate_api_key() -> String {
     bytes.iter().map(|b| format!("{:02x}", b)).collect()
 }
 
+/// Parse `path`'s existing content as a TOML document, set `api_key` on it, and write the
+/// result back with permissions forced to owner-read/write only (0600), creating the parent
+/// directory and the file itself when absent. If the existing content is non-empty but does
+/// not parse as TOML (an already-corrupt file), a warning naming the path is printed to
+/// stderr and the write starts from an empty document — losing every other setting the file
+/// held — rather than failing outright.
+// @spec AUTH-007, AUTH-021
+fn write_api_key(path: &Path, key: &str) -> std::io::Result<()> {
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+
+    let existing = std::fs::read_to_string(path).unwrap_or_default();
+    let mut doc = existing.parse::<DocumentMut>().unwrap_or_else(|e| {
+        if !existing.is_empty() {
+            eprintln!(
+                "Warning: malformed config file {:?}: {}. Other settings in this file will be lost when the API key is written.",
+                path, e
+            );
+        }
+        DocumentMut::new()
+    });
+    doc["api_key"] = value(key);
+
+    write_secure(path, doc.to_string().as_bytes())
+}
+
+/// Write `contents` to `path`, guaranteeing owner-read/write only (0600) permissions on the
+/// result regardless of the process umask or the file's prior permissions.
+#[cfg(unix)]
+fn write_secure(path: &Path, contents: &[u8]) -> std::io::Result<()> {
+    use std::io::Write;
+    use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
+
+    let mut file = std::fs::OpenOptions::new()
+        .write(true)
+        .create(true)
+        .truncate(true)
+        .mode(0o600)
+        .open(path)?;
+    // `mode()` only applies when the file is newly created; force it for the
+    // already-existed case too.
+    file.set_permissions(std::fs::Permissions::from_mode(0o600))?;
+    file.write_all(contents)
+}
+
+/// Write `contents` to `path`. Non-Unix targets have no POSIX permission model to enforce.
+#[cfg(not(unix))]
+fn write_secure(path: &Path, contents: &[u8]) -> std::io::Result<()> {
+    std::fs::write(path, contents)
+}
+
 /// Ensure an API key exists in the config file at the given path.
 /// If one is already present, return it. Otherwise generate a new one,
 /// write it to the config file, and return it.
@@ -146,19 +199,7 @@ pub fn ensure_api_key(path: &Path) -> String {
     }
 
     let key = generate_api_key();
-
-    // Read existing content or start fresh
-    let mut content = std::fs::read_to_string(path).unwrap_or_default();
-    if !content.is_empty() && !content.ends_with('\n') {
-        content.push('\n');
-    }
-    content.push_str(&format!("api_key = \"{}\"\n", key));
-
-    if let Some(parent) = path.parent() {
-        let _ = std::fs::create_dir_all(parent);
-    }
-    std::fs::write(path, content).expect("failed to write config file");
-
+    write_api_key(path, &key).expect("failed to write config file");
     key
 }
 
@@ -167,36 +208,7 @@ pub fn ensure_api_key(path: &Path) -> String {
 // @spec AUTH-006
 pub fn regenerate_api_key(path: &Path) -> String {
     let key = generate_api_key();
-
-    // Read existing content or start fresh
-    let mut content = std::fs::read_to_string(path).unwrap_or_default();
-
-    // Replace existing api_key line if present, otherwise append
-    if content.contains("api_key") {
-        let mut new_lines: Vec<String> = Vec::new();
-        for line in content.lines() {
-            if line.trim_start().starts_with("api_key") {
-                new_lines.push(format!("api_key = \"{}\"", key));
-            } else {
-                new_lines.push(line.to_string());
-            }
-        }
-        content = new_lines.join("\n");
-        if !content.ends_with('\n') {
-            content.push('\n');
-        }
-    } else {
-        if !content.is_empty() && !content.ends_with('\n') {
-            content.push('\n');
-        }
-        content.push_str(&format!("api_key = \"{}\"\n", key));
-    }
-
-    if let Some(parent) = path.parent() {
-        let _ = std::fs::create_dir_all(parent);
-    }
-    std::fs::write(path, content).expect("failed to write config file");
-
+    write_api_key(path, &key).expect("failed to write config file");
     key
 }
 

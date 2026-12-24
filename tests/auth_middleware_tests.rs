@@ -80,6 +80,34 @@ async fn rejects_invalid_bearer_token() {
 }
 
 // ---------------------------------------------------------------------------
+// Scenario: Bearer token of a different length than the configured key
+// WHEN a request includes Authorization: Bearer <token> whose length differs
+//      from the daemon's API key
+// THEN the system still responds with HTTP 401 and JSON {"error": "invalid api key"}
+//      (guards against a constant-time comparison that mishandles unequal lengths)
+// ---------------------------------------------------------------------------
+// @spec AUTH-016, AUTH-018
+#[tokio::test]
+async fn rejects_bearer_token_of_different_length() {
+    let state = empty_state();
+    let (base_url, _handle) =
+        spawn_authenticated_server(state, "test-api-key-1234".to_string()).await;
+
+    let client = reqwest::Client::new();
+    let resp = client
+        .get(format!("{}/status", base_url))
+        .header("Authorization", "Bearer short")
+        .send()
+        .await
+        .expect("request should complete");
+
+    assert_eq!(resp.status(), 401);
+
+    let body: serde_json::Value = resp.json().await.unwrap();
+    assert_eq!(body["error"], "invalid api key");
+}
+
+// ---------------------------------------------------------------------------
 // Scenario: Malformed authorization header
 // WHEN a request includes an Authorization header that does not start with "Bearer "
 // THEN the system responds with HTTP 401 and JSON {"error": "invalid authorization format"}

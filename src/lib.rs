@@ -20,6 +20,7 @@ use axum::{
     response::{IntoResponse, Response},
 };
 use models::{AppState, NotifyRequest};
+use subtle::ConstantTimeEq;
 
 /// Truncate a string to `max` characters, appending "..." if truncated.
 // @spec CLI-020
@@ -147,7 +148,7 @@ pub fn build_router(state: AppState) -> axum::Router {
 }
 
 /// Auth middleware: validates Bearer token from Authorization header.
-// @spec AUTH-013, AUTH-014, AUTH-015, AUTH-016, AUTH-017
+// @spec AUTH-013, AUTH-014, AUTH-015, AUTH-016, AUTH-017, AUTH-018
 async fn auth_middleware(
     Extension(api_key): Extension<Arc<String>>,
     request: Request,
@@ -190,7 +191,8 @@ async fn auth_middleware(
     }
 
     let token = &auth_value[7..];
-    if token != api_key.as_str() {
+    let matches: bool = token.as_bytes().ct_eq(api_key.as_bytes()).into();
+    if !matches {
         tracing::warn!(%method, %uri, "rejected request: invalid api key");
         return (
             StatusCode::UNAUTHORIZED,

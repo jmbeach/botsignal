@@ -18,6 +18,8 @@ tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 sysinfo = "0.33"
 rand = "0.8"
 chrono = "0.4"
+toml_edit = "0.22"
+subtle = "2.5"
 
 [target.'cfg(target_os = "macos")'.dependencies]
 alerter_rs = "26.5.1"
