@@ -1,0 +1,28 @@
+  Placeholder text standing in for an earlier part of the conversation.
+
+✻ Churned for 1m 12s · done 6:04 PM
+
+※ recap: Placeholder summary of the session so far.
+  Placeholder text standing in for an earlier part of the conversation.
+  Placeholder text standing in for an earlier part of the conversation.
+  Placeholder text standing in for an earlier part of the conversation.
+  Placeholder text standing in for an earlier part of the conversation.
+
+❯ /compact                                                          
+
+✶ Compacting conversation… (1s)                                     
+  ⎿  Tip: ctrl+x =/ctrl+x - to raise or lower effort for this     
+     session                                                    
+
+────────────────────────────────────────────────────────────────────
+❯                                                                 
+────────────────────────────────────────────────────────────────────
+  [  Opus 5.5 ] | [  main ] | [ 󰾆 ██░░░░░░░░…
+  ⏵⏵ auto mode on · /tasks to see subagents · esc to interrupt    
+
+
+
+
+
+
+

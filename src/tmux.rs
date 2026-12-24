@@ -112,7 +112,7 @@ pub fn build_pane_pid_map() -> HashMap<u32, String> {
 }
 
 /// Trait for running shell commands, mockable in tests.
-// @spec PLAT-TMUX-006
+// @spec PLAT-TMUX-006, PLAT-TMUX-009
 pub trait CommandRunner: Send + Sync {
     fn run(&self, program: &str, args: &[&str]) -> Result<(), std::io::Error>;
     fn run_with_output(
@@ -120,6 +120,20 @@ pub trait CommandRunner: Send + Sync {
         program: &str,
         args: &[&str],
     ) -> Result<std::process::Output, std::io::Error>;
+
+    /// Like `run_with_output`, but a command still running after `timeout` is
+    /// killed and reported as an `ErrorKind::TimedOut` error.
+    ///
+    /// The default ignores the timeout and delegates to `run_with_output`,
+    /// which is right for fakes that return at once.
+    fn run_with_output_timeout(
+        &self,
+        program: &str,
+        args: &[&str],
+        _timeout: std::time::Duration,
+    ) -> Result<std::process::Output, std::io::Error> {
+        self.run_with_output(program, args)
+    }
 }
 
 /// Real command runner that executes via std::process::Command.
@@ -143,6 +157,88 @@ impl CommandRunner for RealCommandRunner {
         args: &[&str],
     ) -> Result<std::process::Output, std::io::Error> {
         Command::new(program).args(args).output()
+    }
+
+    // @spec PLAT-TMUX-009
+    fn run_with_output_timeout(
+        &self,
+        program: &str,
+        args: &[&str],
+        timeout: std::time::Duration,
+    ) -> Result<std::process::Output, std::io::Error> {
+        use std::io::Read;
+        use std::process::Stdio;
+        use std::time::Instant;
+
+        let mut child = Command::new(program)
+            .args(args)
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()?;
+
+        // Drain both pipes on their own threads so a chatty command can't
+        // block on a full pipe while we wait. Each reader sends its buffer
+        // when its pipe closes; a reader still blocked at the deadline (a
+        // descendant holding the pipe open) is left to finish on its own.
+        let drain = |pipe: Option<Box<dyn Read + Send>>| {
+            let (tx, rx) = std::sync::mpsc::channel();
+            std::thread::spawn(move || {
+                let mut buf = Vec::new();
+                if let Some(mut p) = pipe {
+                    let _ = p.read_to_end(&mut buf);
+                }
+                let _ = tx.send(buf);
+            });
+            rx
+        };
+        let stdout = drain(
+            child
+                .stdout
+                .take()
+                .map(|p| Box::new(p) as Box<dyn Read + Send>),
+        );
+        let stderr = drain(
+            child
+                .stderr
+                .take()
+                .map(|p| Box::new(p) as Box<dyn Read + Send>),
+        );
+
+        let timed_out = || {
+            std::io::Error::new(
+                std::io::ErrorKind::TimedOut,
+                format!("{} {:?} timed out after {:?}", program, args, timeout),
+            )
+        };
+        let deadline = Instant::now() + timeout;
+        let status = loop {
+            match child.try_wait() {
+                Ok(Some(status)) => break status,
+                Ok(None) => {}
+                Err(e) => {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    return Err(e);
+                }
+            }
+            if Instant::now() >= deadline {
+                let _ = child.kill();
+                let _ = child.wait();
+                return Err(timed_out());
+            }
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        };
+
+        // The process has exited; its output still has to arrive in time.
+        let remaining = || deadline.saturating_duration_since(Instant::now());
+        let stdout = stdout.recv_timeout(remaining()).map_err(|_| timed_out())?;
+        let stderr = stderr.recv_timeout(remaining()).map_err(|_| timed_out())?;
+        Ok(std::process::Output {
+            status,
+            stdout,
+            stderr,
+        })
     }
 }
 

@@ -1,0 +1,28 @@
+
+⏺ Answered Claude's questions:                                      
+  ⎿  · Which color do you like best? (Sample question for capturing
+     pane output) → Red                                             
+
+⏺ You picked Red, and the dialog closed normally. If you need more  
+  samples, I can bring up a multi-select version or one with several
+  questions at once.                                                
+
+✻ Crunched for 3s · done 7:50 PM                                    
+
+❯ Thanks now I need another with multiple questions / steps in the  
+  tool                                                              
+
+────────────────────────────────────────────────────────────────────
+  Ask  Color   Toppings   Season   Submit
+
+  Which color do you like best? (Sample question 1)
+  ❯ 1. Red                                                          
+       A warm, bold color                                         
+    2. Green                                             
+       A calm, natural color
+    3. Blue
+       A cool, quiet color
+    4. Type something else
+
+  ←/→ to switch · enter to select · esc to cancel
+

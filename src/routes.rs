@@ -293,7 +293,8 @@ pub async fn navigate(
     StatusCode::OK
 }
 
-const VALID_STATES: &[&str] = &[
+/// The values `current_state` may take (SESS-002).
+pub const VALID_STATES: &[&str] = &[
     "active",
     "idle",
     "waiting_for_user",
