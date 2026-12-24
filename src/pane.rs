@@ -137,7 +137,10 @@ impl<'a> Window<'a> {
         let above = &self.lines[..limit];
         let is_text = |l: &&str| !l.is_empty() && !is_rule_line(l);
         let end = above.iter().rposition(is_text)? + 1;
-        let start = above[..end].iter().rposition(|l| !is_text(l)).map_or(0, |i| i + 1);
+        let start = above[..end]
+            .iter()
+            .rposition(|l| !is_text(l))
+            .map_or(0, |i| i + 1);
         Some(above[start])
     }
 
@@ -150,7 +153,11 @@ impl<'a> Window<'a> {
         if cancellable && footer.contains("enter to select") {
             return "waiting_for_user";
         }
-        if cancellable && bottom.iter().any(|l| l.trim() == "Would you like to proceed?") {
+        if cancellable
+            && bottom
+                .iter()
+                .any(|l| l.trim() == "Would you like to proceed?")
+        {
             return "waiting_for_user";
         }
         if cancellable
@@ -193,7 +200,7 @@ fn is_rule_line(line: &str) -> bool {
 fn starts_with_glyph(line: &str) -> Option<&str> {
     let mut chars = line.chars();
     let first = chars.next()?;
-    SPINNER_GLYPHS.contains(&first).then(|| chars.as_str())
+    SPINNER_GLYPHS.contains(&first).then_some(chars.as_str())
 }
 
 /// A glyph, one or more spaces, then text where a letter is directly
@@ -207,7 +214,9 @@ fn is_spinner_line(line: &str) -> bool {
         return false;
     }
     let chars: Vec<char> = text.chars().collect();
-    chars.windows(2).any(|w| w[0].is_alphabetic() && w[1] == '…')
+    chars
+        .windows(2)
+        .any(|w| w[0].is_alphabetic() && w[1] == '…')
 }
 
 /// A glyph-led line mentioning a background agent.

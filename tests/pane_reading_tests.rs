@@ -8,12 +8,16 @@
 use std::sync::Mutex;
 use std::time::Duration;
 
-use botsignal::pane::{classify, read_pane, Classification, PaneReading, CAPTURE_TIMEOUT};
+use botsignal::pane::{CAPTURE_TIMEOUT, Classification, PaneReading, classify, read_pane};
 use botsignal::routes::VALID_STATES;
 use botsignal::tmux::CommandRunner;
 
 fn fixture(name: &str) -> String {
-    let path = format!("{}/tests/fixtures/pane/{}.txt", env!("CARGO_MANIFEST_DIR"), name);
+    let path = format!(
+        "{}/tests/fixtures/pane/{}.txt",
+        env!("CARGO_MANIFEST_DIR"),
+        name
+    );
     std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("reading {path}: {e}"))
 }
 
@@ -81,7 +85,10 @@ fn every_fixture_reads_as_its_named_state_and_mode() {
 fn every_reported_state_is_a_session_state_value() {
     for (name, _, _) in FIXTURES {
         let state = classify(&fixture(name)).state;
-        assert!(VALID_STATES.contains(&state), "{name} reported {state}, not a session state");
+        assert!(
+            VALID_STATES.contains(&state),
+            "{name} reported {state}, not a session state"
+        );
     }
 }
 
@@ -95,7 +102,11 @@ fn blank_lines_at_the_bottom_do_not_change_the_reading() {
     for name in ["active-tool", "perm-bash", "ask-single", "idle-done"] {
         let base = fixture(name);
         let padded = format!("{base}\n{}", "   \n".repeat(60));
-        assert_eq!(classify(&padded), classify(&base), "{name} with blank lines appended");
+        assert_eq!(
+            classify(&padded),
+            classify(&base),
+            "{name} with blank lines appended"
+        );
     }
 }
 
@@ -112,8 +123,12 @@ fn only_the_last_forty_lines_are_classified() {
 // @spec PANE-002
 #[test]
 fn trailing_whitespace_does_not_hide_a_rule_line() {
-    let text = screen(&["✽ Baking… (3s)"], "", &["  ⏵⏵ auto mode on (shift+tab to cycle)"])
-        .replace(RULE, &format!("{RULE}      "));
+    let text = screen(
+        &["✽ Baking… (3s)"],
+        "",
+        &["  ⏵⏵ auto mode on (shift+tab to cycle)"],
+    )
+    .replace(RULE, &format!("{RULE}      "));
     assert_eq!(state_of(&text), "active");
     assert_eq!(mode_of(&text), Some("auto"));
 }
@@ -126,7 +141,8 @@ fn trailing_whitespace_does_not_hide_a_rule_line() {
 #[test]
 fn an_indented_rule_line_counts_and_a_blank_line_does_not() {
     // Indented rules still mark the bottom region.
-    let indented = screen(&["done"], "", &["  esc to interrupt"]).replace(RULE, &format!("   {RULE}"));
+    let indented =
+        screen(&["done"], "", &["  esc to interrupt"]).replace(RULE, &format!("   {RULE}"));
     assert_eq!(state_of(&indented), "active");
 
     // A blank line between the status bar lines is not a rule line, so the
@@ -139,7 +155,11 @@ fn an_indented_rule_line_counts_and_a_blank_line_does_not() {
 #[test]
 fn text_above_the_last_rule_line_is_not_the_bottom_region() {
     // `esc to interrupt` in old output above the input box does not count.
-    let text = screen(&["  esc to interrupt", "", "⏺ All done."], "", &["  ⏵⏵ auto mode on (shift+tab to cycle)"]);
+    let text = screen(
+        &["  esc to interrupt", "", "⏺ All done."],
+        "",
+        &["  ⏵⏵ auto mode on (shift+tab to cycle)"],
+    );
     assert_eq!(state_of(&text), "idle");
 }
 
@@ -157,7 +177,15 @@ fn the_latest_block_is_the_paragraph_directly_above_the_input_box() {
 // @spec PANE-008
 #[test]
 fn with_one_rule_line_the_latest_block_is_above_it() {
-    let text = ["⏺ Earlier reply.", "", "✢ Thinking… (1s)", "", RULE, "  something below the rule"].join("\n");
+    let text = [
+        "⏺ Earlier reply.",
+        "",
+        "✢ Thinking… (1s)",
+        "",
+        RULE,
+        "  something below the rule",
+    ]
+    .join("\n");
     assert_eq!(state_of(&text), "active");
 }
 
@@ -225,7 +253,15 @@ fn a_question_in_earlier_output_does_not_make_a_dialog() {
 // @spec PANE-016
 #[test]
 fn an_unrecognized_esc_to_cancel_dialog_reads_idle() {
-    let text = [RULE, " Select a session to resume", " ❯ 1. yesterday", "   2. last week", "", " ↑/↓ to choose · esc to cancel"].join("\n");
+    let text = [
+        RULE,
+        " Select a session to resume",
+        " ❯ 1. yesterday",
+        "   2. last week",
+        "",
+        " ↑/↓ to choose · esc to cancel",
+    ]
+    .join("\n");
     assert_eq!(state_of(&text), "idle");
 }
 
@@ -237,7 +273,11 @@ fn an_unrecognized_esc_to_cancel_dialog_reads_idle() {
 #[test]
 fn esc_to_interrupt_in_the_status_bar_reads_active() {
     // No spinner line: only the status bar says Claude is working.
-    let text = screen(&["⏺ Reply in progress."], "", &["  ⏵⏵ auto mode on (shift+tab to cycle) · esc to interrupt"]);
+    let text = screen(
+        &["⏺ Reply in progress."],
+        "",
+        &["  ⏵⏵ auto mode on (shift+tab to cycle) · esc to interrupt"],
+    );
     assert_eq!(state_of(&text), "active");
 }
 
@@ -251,7 +291,11 @@ fn a_spinner_line_reads_active_without_esc_to_interrupt() {
         "✻  Thinking… (2s)",
         "  ✢ Moseying…",
     ] {
-        let text = screen(&["⏺ Earlier.", "", line, "  ⎿  Tip: something"], "", &["  ⏵⏵ auto mode on (shift+tab to cycle)"]);
+        let text = screen(
+            &["⏺ Earlier.", "", line, "  ⎿  Tip: something"],
+            "",
+            &["  ⏵⏵ auto mode on (shift+tab to cycle)"],
+        );
         assert_eq!(state_of(&text), "active", "spinner line {line:?}");
     }
 }
@@ -265,7 +309,11 @@ fn lines_that_only_look_like_a_spinner_do_not_read_active() {
         "Thinking… (2s)",
         "✻ …",
     ] {
-        let text = screen(&["⏺ Earlier.", "", line], "", &["  ⏵⏵ auto mode on (shift+tab to cycle)"]);
+        let text = screen(
+            &["⏺ Earlier.", "", line],
+            "",
+            &["  ⏵⏵ auto mode on (shift+tab to cycle)"],
+        );
         assert_eq!(state_of(&text), "idle", "line {line:?}");
     }
 }
@@ -275,7 +323,15 @@ fn lines_that_only_look_like_a_spinner_do_not_read_active() {
 fn a_background_agent_line_reads_active() {
     assert_eq!(state_of(&fixture("active-subagent")), "active");
 
-    let text = screen(&["⏺ Started two agents.", "", "✻ Waiting for 2 background agents to finish"], "", &[]);
+    let text = screen(
+        &[
+            "⏺ Started two agents.",
+            "",
+            "✻ Waiting for 2 background agents to finish",
+        ],
+        "",
+        &[],
+    );
     assert_eq!(state_of(&text), "active");
 }
 
@@ -286,7 +342,12 @@ fn a_background_agent_line_reads_active() {
 // @spec PANE-016
 #[test]
 fn a_screen_with_no_marker_reads_idle() {
-    for name in ["idle-fresh", "idle-done", "idle-interrupted", "idle-compacted"] {
+    for name in [
+        "idle-fresh",
+        "idle-done",
+        "idle-interrupted",
+        "idle-compacted",
+    ] {
         assert_eq!(state_of(&fixture(name)), "idle", "{name}");
     }
 }
@@ -296,8 +357,17 @@ fn a_screen_with_no_marker_reads_idle() {
 fn input_box_text_does_not_change_the_state() {
     assert_eq!(state_of(&fixture("idle-typing")), "idle");
 
-    for typed in ["esc to interrupt", "Do you want to proceed?", "✻ Pondering… (2s)", "enter to select · esc to cancel"] {
-        let text = screen(&["⏺ All done."], typed, &["  ⏵⏵ auto mode on (shift+tab to cycle)"]);
+    for typed in [
+        "esc to interrupt",
+        "Do you want to proceed?",
+        "✻ Pondering… (2s)",
+        "enter to select · esc to cancel",
+    ] {
+        let text = screen(
+            &["⏺ All done."],
+            typed,
+            &["  ⏵⏵ auto mode on (shift+tab to cycle)"],
+        );
         assert_eq!(state_of(&text), "idle", "typed {typed:?}");
     }
 }
@@ -314,7 +384,10 @@ fn the_status_bar_phrase_maps_to_the_hook_permission_mode() {
         ("⏵⏵ accept edits on (shift+tab to cycle)", "acceptEdits"),
         ("⏸ plan mode on (shift+tab to cycle)", "plan"),
         ("⏵⏵ auto mode on (shift+tab to cycle)", "auto"),
-        ("⏵⏵ bypass permissions on (shift+tab to cycle) · ← for agents", "bypassPermissions"),
+        (
+            "⏵⏵ bypass permissions on (shift+tab to cycle) · ← for agents",
+            "bypassPermissions",
+        ),
     ] {
         let text = screen(&["done"], "", &[&format!("  {phrase}")]);
         assert_eq!(mode_of(&text), Some(mode), "phrase {phrase:?}");
@@ -331,7 +404,13 @@ fn the_lowest_mode_phrase_wins() {
 // @spec PANE-021
 #[test]
 fn no_mode_when_a_dialog_hides_the_status_bar() {
-    for name in ["perm-bash", "perm-edit", "perm-plan", "ask-single", "ask-multi"] {
+    for name in [
+        "perm-bash",
+        "perm-edit",
+        "perm-plan",
+        "ask-single",
+        "ask-multi",
+    ] {
         assert_eq!(mode_of(&fixture(name)), None, "{name}");
     }
     let no_rule = "just some output\nand more";
@@ -355,7 +434,10 @@ struct FakeRunner {
 
 impl FakeRunner {
     fn new(reply: Reply) -> Self {
-        Self { reply, calls: Mutex::new(Vec::new()) }
+        Self {
+            reply,
+            calls: Mutex::new(Vec::new()),
+        }
     }
 }
 
@@ -369,7 +451,11 @@ impl CommandRunner for FakeRunner {
         panic!("pane reading must use run_with_output_timeout");
     }
 
-    fn run_with_output(&self, _program: &str, _args: &[&str]) -> Result<std::process::Output, std::io::Error> {
+    fn run_with_output(
+        &self,
+        _program: &str,
+        _args: &[&str],
+    ) -> Result<std::process::Output, std::io::Error> {
         panic!("pane reading must use run_with_output_timeout");
     }
 
@@ -398,7 +484,10 @@ impl CommandRunner for FakeRunner {
 // @spec PANE-001
 #[test]
 fn a_reading_captures_the_visible_screen_with_a_one_second_timeout() {
-    let runner = FakeRunner::new(Reply::Output { code: 0, stdout: fixture("active-tool") });
+    let runner = FakeRunner::new(Reply::Output {
+        code: 0,
+        stdout: fixture("active-tool"),
+    });
     let reading = read_pane("%42", &runner);
 
     let calls = runner.calls.lock().unwrap();
@@ -409,13 +498,22 @@ fn a_reading_captures_the_visible_screen_with_a_one_second_timeout() {
     assert_eq!(*timeout, Duration::from_secs(1));
     assert_eq!(CAPTURE_TIMEOUT, Duration::from_secs(1));
 
-    assert_eq!(reading, PaneReading::Readable(Classification { state: "active", permission_mode: Some("auto") }));
+    assert_eq!(
+        reading,
+        PaneReading::Readable(Classification {
+            state: "active",
+            permission_mode: Some("auto")
+        })
+    );
 }
 
 // @spec PANE-003
 #[test]
 fn a_capture_that_exits_non_zero_is_unreadable() {
-    let runner = FakeRunner::new(Reply::Output { code: 1, stdout: fixture("active-tool") });
+    let runner = FakeRunner::new(Reply::Output {
+        code: 1,
+        stdout: fixture("active-tool"),
+    });
     assert_eq!(read_pane("%42", &runner), PaneReading::Unreadable);
 }
 

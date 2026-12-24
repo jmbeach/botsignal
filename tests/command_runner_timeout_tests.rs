@@ -37,7 +37,11 @@ fn a_command_past_its_timeout_is_killed_and_reported_as_timed_out() {
         .run_with_output_timeout("sh", &["-c", &script], Duration::from_millis(200))
         .expect_err("the command runs past its timeout");
     assert_eq!(err.kind(), std::io::ErrorKind::TimedOut);
-    assert!(start.elapsed() < Duration::from_secs(1), "returned after {:?}", start.elapsed());
+    assert!(
+        start.elapsed() < Duration::from_secs(1),
+        "returned after {:?}",
+        start.elapsed()
+    );
 
     // Killed, not abandoned: it never gets to touch the marker.
     std::thread::sleep(Duration::from_millis(2500));
