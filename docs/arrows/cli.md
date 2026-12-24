@@ -4,7 +4,7 @@ The `botsignal` subcommand surface — hook stdin parsing, notify-payload normal
 
 ## Status
 
-**MAPPED** - 2026-12-23. The LLD and 33 EARS specs cover the clap surface and the five client subcommands, with no open gaps. Spec-to-test verification has not been run.
+**MAPPED** - 2026-12-23. The LLD and 34 EARS specs cover the clap surface and the five client subcommands, with no open gaps. Spec-to-test verification has not been run.
 
 ## References
 
@@ -15,7 +15,7 @@ The `botsignal` subcommand surface — hook stdin parsing, notify-payload normal
 - `docs/intent/cli/cli-design.md`
 
 ### EARS
-- `docs/intent/cli/cli-specs.md` (33 specs)
+- `docs/intent/cli/cli-specs.md` (34 specs)
 
 ### Tests
 - `tests/cli_tests.rs` — spawns the real binary against a test daemon: request effects, response status reporting, transport failure, the time limit, and ignoring proxies
@@ -35,7 +35,7 @@ The `botsignal` subcommand surface — hook stdin parsing, notify-payload normal
 2. Hook payload intake — read stdin to EOF, deserialize as Claude Code hook JSON, take an optional positional tmux pane argument.
 3. `build_notify_request` — normalizes `Stop` and `PreToolUse`/`AskUserQuestion` events into the daemon's notify shape, with `truncate_message` doing character-counted truncation.
 4. `load_client_config` — resolves the bind address and API key for every client subcommand.
-5. `post_to_daemon` — sends every client subcommand's request straight to the daemon, ignoring proxies, and reports a transport failure, a non-2xx status, or no answer within the time limit.
+5. `post_to_daemon` — sends every client subcommand's request straight to the daemon, ignoring proxies, and reports a failed connection, a connection with no valid response, a non-2xx status, or no answer within the time limit.
 
 ## EARS Coverage
 
@@ -46,10 +46,10 @@ The `botsignal` subcommand surface — hook stdin parsing, notify-payload normal
 | Request construction | CLI-010 to CLI-014 | 5 | 0 | 0 |
 | Notify payload normalization | CLI-015 to CLI-020 | 6 | 0 | 0 |
 | navigate | CLI-021 to CLI-022 | 2 | 0 | 0 |
-| Client configuration and transport | CLI-023 to CLI-028, CLI-031 to CLI-033 | 9 | 0 | 0 |
+| Client configuration and transport | CLI-023 to CLI-028, CLI-031 to CLI-034 | 10 | 0 | 0 |
 | Session process identity | CLI-029 to CLI-030 | 2 | 0 | 0 |
 
-**Summary:** 33 of 33 specs implemented; no open gaps; none deferred.
+**Summary:** 34 of 34 specs implemented; no open gaps; none deferred.
 
 ## Key Findings
 

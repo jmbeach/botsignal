@@ -858,3 +858,60 @@ async fn every_client_subcommand_ignores_proxy_variables() {
     daemon.abort();
     proxy.abort();
 }
+
+/// Helper: serve a stub that reads each connection's request, sends `reply`,
+/// and closes the connection. Returns the count of connections it accepted.
+async fn serve_raw_reply(
+    reply: &'static [u8],
+) -> (u16, Arc<Mutex<usize>>, tokio::task::JoinHandle<()>) {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let connections = Arc::new(Mutex::new(0));
+    let counter = connections.clone();
+    let handle = tokio::spawn(async move {
+        loop {
+            let (mut stream, _) = listener.accept().await.unwrap();
+            *counter.lock().unwrap() += 1;
+            let _ = stream.read(&mut [0; 4096]).await;
+            let _ = stream.write_all(reply).await;
+        }
+    });
+    (port, connections, handle)
+}
+
+/// Covers a connection dropped without an answer and one answered by something
+/// that doesn't speak HTTP.
+// @spec CLI-034
+#[tokio::test]
+async fn every_client_subcommand_reports_a_connection_without_a_valid_response() {
+    for reply in [&b""[..], b"not an HTTP response\r\n\r\n"] {
+        let (port, connections, server_handle) = serve_raw_reply(reply).await;
+
+        let outputs = run_every_client_subcommand(port, &[]).await;
+        for (subcommand, output) in &outputs {
+            assert_eq!(
+                String::from_utf8_lossy(&output.stderr),
+                format!(
+                    "Error: {subcommand} connected to the botsignal daemon but got no valid response\n"
+                ),
+                "{subcommand} stderr"
+            );
+            assert_eq!(output.stdout, b"", "{subcommand} stdout");
+            assert_eq!(output.status.code(), Some(1), "{subcommand} exit code");
+        }
+        assert_eq!(*connections.lock().unwrap(), outputs.len(), "no retries");
+
+        server_handle.abort();
+    }
+}
+
+// @spec CLI-027
+#[tokio::test]
+async fn a_malformed_bind_address_is_reported_as_a_failed_connection() {
+    let env = [("BOTSIGNAL_BIND", "not a host".to_string())];
+    for (subcommand, output) in run_every_client_subcommand(find_unused_port(), &env).await {
+        assert_reports_no_connection(&output, subcommand);
+    }
+}
