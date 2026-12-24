@@ -18,17 +18,17 @@ Three pieces of code make up the segment. `settings.rs` owns the key's lifecycle
 | Operation | Behavior |
 |---|---|
 | `generate_api_key()` | 32 random bytes from `rand::thread_rng()`, hex-encoded lowercase → 64 chars. Pure; touches no file. |
-| `ensure_api_key(path)` | Returns the existing `api_key` from the config file if one is present; otherwise generates a key, appends `api_key = "<key>"` to the file's existing content (creating the parent directory and the file when absent), and returns it. |
-| `regenerate_api_key(path)` | Always generates a new key. If the file's text contains `api_key`, every line whose trimmed start is `api_key` is replaced with the new assignment; otherwise the assignment is appended. Used for rotation. |
+| `ensure_api_key(path)` | Returns the existing `api_key` from the config file if one is present; otherwise generates a key and persists it via the shared TOML-document write path, creating the parent directory and the file when absent, and returns it. |
+| `regenerate_api_key(path)` | Always generates a new key and persists it via the same write path, replacing any previously stored key. Used for rotation. |
 | `check_config_permissions(path)` | Unix only: stats the file and returns `Err` with a `chmod 600` instruction when `mode & 0o077 != 0`. On non-Unix targets it is a no-op returning `Ok`. |
 
-`ensure_api_key` is the "read or create" primitive and is what every non-`keygen` path calls; `regenerate_api_key` is the "rotate" primitive and is called only by the `keygen` subcommand. Neither returns an error: a failed write is an `.expect()` panic.
+`ensure_api_key` is the "read or create" primitive and is what every non-`keygen` path calls; `regenerate_api_key` is the "rotate" primitive and is called only by the `keygen` subcommand. Both share one write primitive that parses the settings file's current text as a TOML document, sets the `api_key` field on that document, and writes the result back with permissions forced to 0600 — never a line-based append or replace, and never inheriting the process umask. Parsing is lenient: if the existing content fails to parse as TOML (an already-corrupt file), the write starts from an empty document rather than failing, so the key is still persisted. Neither `ensure_api_key` nor `regenerate_api_key` returns an error: a failed write is an `.expect()` panic.
 
 Daemon startup calls, in order: load the settings to record whether a key was already present, `ensure_api_key` to obtain the key, and then `check_config_permissions`. When no key was present beforehand, the freshly generated key is printed to stderr (`Generated new API key: <key>`) so a first-run user can copy it. When the permission check fails the daemon prints the error and exits 1 — the daemon will not serve a key that other local users can read.
 
 ## Bearer middleware
 
-`auth_middleware` wraps every REST route: `/session-add`, `/session-remove`, `/notify`, `/state-update`, `/navigate`, `/pin`, `/status`, and `/sessions/{session_id}/messages-since-state-change`. It reads `Authorization`, requires the literal prefix `Bearer `, and compares the remainder to the key the router was built with. Every rejection is a `401` with a JSON body naming the failure, and is logged at warn level with the request method and URI.
+`auth_middleware` wraps every REST route: `/session-add`, `/session-remove`, `/notify`, `/state-update`, `/navigate`, `/pin`, `/status`, and `/sessions/{session_id}/messages-since-state-change`. It reads `Authorization`, requires the literal prefix `Bearer `, and compares the remainder to the key the router was built with using a constant-time comparison, so that a local attacker who can time requests cannot use response latency to narrow down the key byte by byte. Every rejection is a `401` with a JSON body naming the failure, and is logged at warn level with the request method and URI.
 
 | Condition | Status | Body |
 |---|---|---|
@@ -67,24 +67,20 @@ Because the fallback is `ensure_api_key` and not a read-only lookup, any hook su
 | Env var beats config for clients | `BOTSIGNAL_API_KEY` > config file | Config only; config beats env | [inferred] Matches the env-first precedence the other settings resolvers use, and lets a script talk to a daemon whose config it cannot read. |
 | Rotation is explicit | `keygen` → `regenerate_api_key` | Time-based expiry; rotate on every start | [inferred] Rotating invalidates every already-running hook process's cached key; making it a deliberate user action keeps the failure mode predictable. |
 | `/ws` outside the middleware | Query-parameter token checked in the handler | Header auth for WS too | Browser WebSocket clients cannot set request headers, so the token must ride the URL; that path is gated on a loopback bind instead (see websocket segment). |
+| Token comparison | Constant-time (`subtle::ConstantTimeEq`) | Plain `!=` on `&str`; a hand-rolled XOR-fold loop | A hand-rolled loop risks being optimized away by the compiler; `subtle` is the audited, widely-used primitive for exactly this comparison and needs no `unsafe`. |
+| Settings-file write mechanism | Parse-edit-write on a `toml_edit::DocumentMut` | Line-based textual append/replace (original); add `Serialize` to `Settings` and round-trip the whole struct | Editing the parsed document sets only the `api_key` field and cannot land inside another table or match an unrelated key; round-tripping the whole struct would also work but discards comments, key order, and any field this segment does not own. |
+| Secrets-file permissions | Open with `O_CREAT` mode 0600, then `set_permissions(0600)` unconditionally | Rely on process umask; `chmod` only after first creation | The mode argument to `open()` is ignored when the file already exists, so only an unconditional `set_permissions` after every write guarantees 0600 regardless of prior file state or umask. |
 
 ## Open Questions & Future Decisions
 
-1. **Should key comparison be constant-time?** The current `!=` on `&str` is timing-variable. Against a local attacker who can already time requests freely, the practical exposure is debatable, but the fix is cheap and unambiguous.
-2. **Should the config writes set 0600 explicitly rather than inheriting the process umask?** The gate checks a property the writer does not guarantee, which is the wrong way round.
-3. **Should the permission gate be enforced on every path that reads the key**, including hook subcommands, rather than only on daemon startup?
-4. **Should there be more than one key** — for example a read-only token for dashboards versus a full-access token for hooks? Nothing today distinguishes a viewer from a mutator.
+1. **Should the permission gate be enforced on every path that reads the key**, including hook subcommands, rather than only on daemon startup?
+2. **Should there be more than one key** — for example a read-only token for dashboards versus a full-access token for hooks? Nothing today distinguishes a viewer from a mutator.
 
 ## Technical Debt & Inconsistencies
 
-- Token comparison (`lib.rs`) is a plain string compare, not constant-time.
-- The config write path is line-based string surgery rather than serialization. Three consequences: `ensure_api_key` blindly appends, so on a file ending in a TOML table (e.g. `[sound_overrides]`) the new `api_key` line lands *inside* that table and the next parse loses or misplaces it; `regenerate_api_key` decides rewrite-vs-append with a bare `content.contains("api_key")`, which a comment or an unrelated key satisfies; and its per-line match is `starts_with("api_key")`, so a hypothetical `api_key_backup` line would be clobbered.
-- Both writers use `std::fs::write` with the process umask, so the file the daemon creates may be group-readable — the creator can produce a file that the permission checker then rejects.
 - `check_config_permissions` is called only in the daemon's `start` branch, and only after `ensure_api_key` has already written the key. Hook subcommands read and create the key with no permission check at all.
 - Both `ensure_api_key` and `regenerate_api_key` `.expect()` on write failure, panicking a hook subcommand where every other failure path is a clean `exit(1)`.
-- `ensure_api_key` reads the file twice (once via `load_settings`, once for raw content), leaving a TOCTOU window between the two.
-- `regenerate_api_key` has no test coverage of any kind.
-- No test asserts that `ensure_api_key` creates the file with 0600 — the security property that makes the creator satisfy the checker is unverified.
+- `ensure_api_key` reads the file twice (once via `load_settings`, once to parse the TOML document for the write), leaving a TOCTOU window between the two.
 - `auth_settings_tests.rs` uses fixed temp filenames with no PID component and skips cleanup on panic, so concurrent or previously-failed runs can interfere.
 - `build_router` is `pub` and unauthenticated with nothing marking it test-only; production code could build an unguarded app by mistake.
 
