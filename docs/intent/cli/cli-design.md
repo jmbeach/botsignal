@@ -77,7 +77,7 @@ All five client subcommands send through one function, `post_to_daemon`, so they
 
 No status is exempt. A `401` means the client's key is not the one the running daemon holds, usually because the key was rotated without restarting the daemon, and every hook fails until it is restarted. A `404` from `notify` or `state-active` means the daemon is not tracking the session, so the notification or state change was lost. That can happen in ordinary use, when the daemon has already reaped a session that is still sending hooks.
 
-A request that runs out of time prints `Error: {subcommand} timed out after 5 seconds waiting for the botsignal daemon`. The wording differs from the connection error because the remedy does: a daemon that cannot be reached needs starting, and one that does not answer needs restarting. A timeout does not say whether the daemon acted on the request, which may still take effect after the client has given up. The client never retries, since a second `notify` could notify the user twice.
+A request that runs out of time prints `Error: {subcommand} timed out after 5 seconds waiting for the botsignal daemon`. The wording differs from the connection error because the remedy does: a daemon that cannot be reached needs starting, and one that does not answer needs restarting, by SIGKILL if a stuck request holds up its graceful shutdown (`daemon` § Shutdown). A timeout does not say whether the daemon acted on the request, which may still take effect after the client has given up. The client never retries, since a second `notify` could notify the user twice.
 
 The exit code for a rejected or unanswered request is 1 and never 2. Claude Code reports a hook that exits 1 and carries on, but treats exit 2 as an instruction to block: on `UserPromptSubmit` it would discard the user's prompt. A monitoring failure must not stop the session being monitored.
 
@@ -101,6 +101,7 @@ The exit code for a rejected or unanswered request is 1 and never 2. Claude Code
 - `notify` reports the daemon's answer for a session it does not track (`notifications` § The `/notify` contract, NOTIF-003). Pinned by `notify_and_state_active_report_an_untracked_session` in `tests/cli_tests.rs`.
 - `state-active` does the same (`session-state` § State transition sources, SESS-008). Pinned by the same test.
 - `session-remove` stays silent for a session the daemon does not track (`session-registry` § Deregistration: `POST /session-remove`, REG-014). Pinned by `session_remove_of_an_untracked_session_exits_zero_and_prints_nothing` in `tests/cli_tests.rs`.
+- The remedy for a timeout, here and in the README, follows from how the daemon drains requests when it is stopped (`daemon` § Shutdown, DAEMON-013, DAEMON-014). Unpinned: it shapes advice, not behavior.
 - Client subcommands find the daemon, and `session-add` names the terminal, through the settings resolvers (`settings` § Precedence resolvers, CFG-012 to CFG-016, CFG-022 to CFG-024). The port from the environment is pinned by `custom_port_via_env_var` in `tests/cli_tests.rs`; the rest is unpinned.
 
 ## Decisions & Alternatives
