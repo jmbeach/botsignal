@@ -11,7 +11,7 @@ This segment owns the daemon's real-time push channel: the in-process event bus 
 
 The bus is a `tokio::sync::broadcast::Sender<StateEvent>` held in `State` alongside the session map (`src/models.rs`). It is created with capacity 100 — that number is the lag threshold that determines when a slow client is dropped forward onto a fresh snapshot rather than fed the events it missed. `State::broadcast` is fire-and-forget: it discards the "no receivers" error, so mutations are never blocked or failed by the absence of WebSocket clients.
 
-The endpoint lives in `src/routes.rs::ws_handler` and is wired in `src/lib.rs::build_authenticated_router_with_bind_addr`. It is mounted on the router *outside* the merged, auth-middleware-wrapped route set, and reads the API key and the daemon's bind address from router-wide `Extension` layers. Everything else about the connection — upgrade negotiation, ping/pong, close frames — is handled by axum's `WebSocketUpgrade`.
+The endpoint lives in `src/routes.rs::ws_handler` and is wired in `src/lib.rs::build_authenticated_router_with_bind_addr`. It is mounted on the router *outside* the merged, auth-middleware-wrapped route set, and reads the API key and the daemon's bind address from router-wide `Extension` layers. Upgrade negotiation is handled by axum's `WebSocketUpgrade`.
 
 ## The event bus
 
@@ -56,7 +56,7 @@ Every frame is a JSON text message of the form `{"event": "<name>", "data": {...
 
 The snapshot is sent immediately after upgrade, before any live event. It is built by cloning the session map under the lock, subscribing to the broadcast channel *while still holding the lock*, then dropping the lock and reading each session's transcript tail. Subscribing under the lock is what makes the stream gapless: no mutation can slip between the snapshot's contents and the first event the subscriber receives.
 
-`last_lines` is up to the last 5 parsed JSON values from the session's transcript, or `null` when the transcript is missing or unreadable. It is never stored in the session map — it is populated per-frame, immediately before serialization, on the `snapshot`, `session_added`, and `session_updated` paths only. `state_changed` and `session_removed` carry no transcript content at all.
+`last_lines` is up to the last 5 parsed JSON values from the session's transcript, and the key is omitted when the session has no transcript path or its transcript cannot be opened. It always comes from the transcript, including for a session whose state comes from its tmux pane. It is never stored in the session map — it is populated per-frame, immediately before serialization, on the `snapshot`, `session_added`, and `session_updated` paths only. `state_changed` and `session_removed` carry no transcript content at all.
 
 The `session_updated` wire shape is untested end-to-end: no test has observed a poller-driven event over a real socket, and the shape above is read off `ws_handler` rather than off a passing assertion.
 
@@ -68,7 +68,7 @@ The forwarding loop reacts to three outcomes of `rx.recv()`:
 - **`Err(Lagged(n))`** — the subscriber fell more than 100 events behind. Rather than replaying, the handler re-reads the whole session map and sends a fresh `snapshot`, so the client resynchronizes on current truth and the skipped events are intentionally never delivered.
 - **`Err(Closed)`** — the daemon's sender is gone; exit the loop.
 
-Because the handler never awaits a read on the socket, client-sent text and binary frames are ignored by construction, and a close frame or TCP drop is noticed only when the next send fails. Ping/pong keepalive is handled inside axum's WebSocket implementation, below this handler.
+Because the handler never awaits a read on the socket, client-sent text and binary frames are ignored by construction, and a close frame or TCP drop is noticed only when the next send fails. Client pings go unanswered for the same reason: the WebSocket library queues a pong only while the socket is being read (`WS-027`, deferred).
 
 ## Segment boundaries
 
@@ -77,6 +77,13 @@ Because the handler never awaits a read on the socket, client-sent text and bina
 - **reaper** owns liveness sweeps and the grace period; the `SessionRemoved` it emits is specified here.
 - **transcripts** owns the JSONL tail utility behind `last_lines`; this segment owns which frames carry it.
 - **daemon** owns the bind address, the port, and router construction; this segment only reads the bind address to decide whether `/ws` is available at all, and depends on the daemon injecting the true one (`DAEMON-012`).
+
+## Relies on
+
+- The loopback gate judges the bind address the daemon builds the router with (`daemon` § Bind address and port, DAEMON-012). Unpinned: the daemon does not pass its real address yet.
+- `/ws` sits outside the Bearer middleware and checks its token against the same key (`auth` § Bearer middleware, AUTH-012). Pinned by `ws_upgrade_succeeds_with_valid_token_on_loopback` in `tests/ws_auth_tests.rs`.
+- Session-bearing frames carry the registry's session record under its rules for absent values (`session-registry` § The `Session` record, REG-001 to REG-003). The omission of `last_lines` is pinned by `ws_snapshot_omits_last_lines_when_the_transcript_is_missing` in `tests/ws_last_lines_tests.rs`; the rest is unpinned.
+- `last_lines` is the transcript tail read, and is left out when that read reports a missing file (`transcripts` § The transcript readers, TRANS-001, TRANS-005). Pinned by the tests in `tests/ws_last_lines_tests.rs`.
 
 ## Decisions & Alternatives
 
@@ -98,6 +105,10 @@ Because the handler never awaits a read on the socket, client-sent text and bina
 2. **Should pin get its own event?** Reusing `StateChanged` for a pin toggle is indistinguishable from a real transition without diffing against prior state.
 3. **Should idempotent hook calls broadcast at all?** Subscribers currently see `state_changed` frames for no-op transitions (see Behavioral Quirks); whether that is signal or noise is undecided.
 4. **Should `StateEvent` carry its own serde derive?** Moving the wire contract onto the type would make it reviewable in one place, but requires solving the per-subscriber `last_lines` injection some other way.
+
+### Deferred
+
+1. **Answering client pings.** `WS-027` is not implemented and waits on `bts-rkm`, which replaces `/ws` with Server-Sent Events. SSE has no ping frames, so that move retires the spec. If `/ws` stays, the handler has to read the socket for pongs to go out.
 
 ## Technical Debt & Inconsistencies
 

@@ -54,6 +54,10 @@ Because the fallback is `ensure_api_key` and not a read-only lookup, any hook su
 - **websocket** owns `/ws` authentication — the `?token=` query parameter and the loopback-bind refusal (`WS-*`). `/ws` is mounted outside `auth_middleware`; nothing in this segment applies to it.
 - **daemon** owns the startup sequence's ordering and shutdown; this segment specifies what the key and permission steps do, not where they sit relative to discovery or the background tasks.
 
+## Relies on
+
+- The key is stored in the settings file, at the path settings resolves, under the `api_key` key of its schema (`settings` § Config file location, § Schema and loading, CFG-004, CFG-005). Pinned by `a_fresh_install_creates_the_settings_file_under_dot_config` in `tests/config_path_tests.rs`.
+
 ## Decisions & Alternatives
 
 | Decision | Chosen | Alternatives Considered | Rationale |

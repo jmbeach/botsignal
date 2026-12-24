@@ -72,6 +72,15 @@ If `serve` returns an error, the daemon prints it to stderr and exits 1. axum 0.
 - **websocket** owns the `/ws` loopback gate (`WS-*`); this segment owns which bind address the router is constructed with.
 - **cli** owns every non-`start` subcommand, including their independent client-side config loading (`CLI-*`).
 
+## Relies on
+
+- The listen address and port come from the settings resolvers (`settings` § Precedence resolvers, CFG-012, CFG-022 to CFG-024). The port from the environment is pinned by the tests in `tests/daemon_shutdown_tests.rs`, which start the daemon on a port they choose; the rest is unpinned.
+- Startup obtains the API key, stops when the settings file's permissions are too open, and serves behind the Bearer middleware (`auth` § Key lifecycle, § Bearer middleware, AUTH-008 to AUTH-010, AUTH-012). Use of a stored key is pinned by `sigterm_completes_in_flight_request_and_exits_zero` in `tests/daemon_shutdown_tests.rs`; the rest is unpinned.
+- The session map is seeded with the sessions discovery builds (`discovery` § Enrichment of a discovered session, DISC-013). Unpinned.
+- Startup runs the platform's prerequisite check, which reports problems without failing (`platform` § The Platform trait and compile-time selection, PLAT-007). Unpinned.
+- The reaper is spawned before the listener binds, counting on it to wait before its first sweep (`reaper` § The sweep and the two-strike grace period, REAP-002). Unpinned.
+- The state poller is spawned at the same point, counting on it to wait before its first poll (`session-state` § The state poller, SESS-018). Unpinned.
+
 ## Decisions & Alternatives
 
 | Decision | Chosen | Alternatives Considered | Rationale |

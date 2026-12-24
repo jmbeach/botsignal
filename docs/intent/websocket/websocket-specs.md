@@ -32,7 +32,7 @@ prefix: WS
 ## Initial snapshot
 
 - [x] **WS-015**: When a `/ws` connection is upgraded, the system shall send as its first frame a JSON text message `{"event":"snapshot","data":{"claudes":[…]}}` containing every session currently registered.
-- [x] **WS-016**: Each session in a `/ws` `snapshot` frame shall carry a `last_lines` field holding up to the last 5 parsed JSON values from that session's transcript, or null when the transcript is missing or unreadable.
+- [x] **WS-016**: Each session in a `/ws` `snapshot` frame shall carry a `last_lines` field holding up to the last 5 parsed JSON values from that session's transcript, and shall omit the `last_lines` key (REG-003) when the session has no `transcript_path` or its transcript cannot be opened.
 - [x] **WS-017**: When building a `/ws` snapshot, the system shall subscribe to the broadcast channel within the same state-lock acquisition that reads the session map, so that no mutation falls between the snapshot's contents and the first streamed event.
 
 ## Streamed event frames
@@ -49,4 +49,4 @@ prefix: WS
 - [x] **WS-024**: While a `/ws` connection is open, the system shall ignore any text or binary message the client sends, never reading from the socket.
 - [x] **WS-025**: When a send to a `/ws` client fails, the system shall end that connection's forwarding loop and release its broadcast subscription.
 - [x] **WS-026**: When the broadcast channel is closed, the system shall end every `/ws` connection's forwarding loop.
-- [x] **WS-027**: While a `/ws` connection is idle, the system shall answer WebSocket ping frames with pong frames.
+- [D] **WS-027**: While a `/ws` connection is idle, the system shall answer WebSocket ping frames with pong frames.

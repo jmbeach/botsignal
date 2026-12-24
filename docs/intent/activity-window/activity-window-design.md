@@ -83,6 +83,11 @@ Only the anchor line itself is excluded, and only lines that are empty or not va
 - **websocket** owns the real-time state feed this endpoint is designed to pair with: a client subscribes to `/ws` for transition events and calls this endpoint to fetch the window each event closed.
 - **auth** owns the Bearer requirement that gates this route along with every other.
 
+## Relies on
+
+- The window starts at the older of the two state-change anchors (`session-state` § State-change anchors, SESS-001). Unpinned: the endpoint's tests set the anchors themselves instead of driving transitions.
+- The transcript to read is the one named by the session record (`session-registry` § The `Session` record, REG-001). Pinned by `messages_since_reads_prev_anchor_not_last` in `tests/messages_since_state_change_tests.rs`.
+
 ## Decisions & Alternatives
 
 | Decision | Chosen | Alternatives Considered | Rationale |

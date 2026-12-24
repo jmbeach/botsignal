@@ -49,7 +49,7 @@ The JSONL reading utilities every other segment builds on — tail read, newest-
 
 ## Key Findings
 
-1. **`read_last_message_uuid` scans the entire transcript on every real state transition and every discovered session** — one of two full-file reads on a hot path; the other is `read_last_lines`, which scans the whole file for every session on every `GET /status`. Inference beside them reads a 128 KB tail. The uuid read has no semantic reason to scan everything (`TRANS-013`).
+1. **`read_last_message_uuid` scans the entire transcript on every real state transition and every discovered session** — one of two full-file reads on a hot path; the other is `read_last_lines`, which scans the whole file for every session on every `GET /status`. Inference beside them reads a 128 KB tail. Neither has a semantic reason to scan everything (`TRANS-013`, tracked as `bts-wcp`).
 2. **`read_last_message_uuid` has no direct test anywhere** — no coverage of a malformed tail, an empty file, a file with no trailing newline, or a file with no uuid-bearing entries. Its behaviour is exercised only indirectly through the anchor tests, which is the weakest coverage in the segment attached to one of its two full-file readers.
 3. **The doc comment on `infer_session_state` states a 16 KB tail; the code reads 128 KB** — and `TRANS-012` documents 128 KB, so the comment is the outlier.
 4. **A truncated final line is skipped with no signal** — correct for a transcript being appended to right now, but indistinguishable from a genuinely corrupt file. A transcript whose every line is garbage reads as "empty" to two readers and as `active` to the third (`SESS-017` in the session-state segment).
@@ -63,7 +63,7 @@ The JSONL reading utilities every other segment builds on — tail read, newest-
 ## Work Required
 
 ### Must Fix
-1. TRANS-013 — give `read_last_message_uuid` a bounded tail read, matching `infer_session_state`. It runs on every state transition today.
+1. TRANS-013 (`bts-wcp`) — give `read_last_message_uuid` and `read_last_lines` bounded tail reads, matching `infer_session_state`. First settle what a window that falls short returns (open question 4 in the LLD).
 
 ### Should Fix
 2. Give `read_last_message_uuid` direct tests: malformed tail, empty file, no trailing newline, no uuid-bearing entries.

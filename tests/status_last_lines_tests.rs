@@ -73,13 +73,13 @@ async fn status_includes_last_lines_from_transcript_file() {
 }
 
 // ---------------------------------------------------------------------------
-// Test GET /status returns null last_lines for missing transcript
+// Test GET /status omits last_lines for missing transcript
 // WHEN a session's transcript_path points to a non-existent file
-// THEN GET /status SHALL return last_lines as null for that session
+// THEN GET /status SHALL omit the last_lines key for that session
 // ---------------------------------------------------------------------------
 // @spec REG-019,TRANS-005
 #[tokio::test]
-async fn status_returns_null_last_lines_for_missing_transcript() {
+async fn status_omits_last_lines_for_missing_transcript() {
     // Create state with a session whose transcript_path does not exist
     let mut state_inner = State::with_platform(botsignal::platform::NoopPlatform);
     state_inner.sessions.insert(
@@ -106,7 +106,7 @@ async fn status_returns_null_last_lines_for_missing_transcript() {
     assert_eq!(claudes.len(), 1);
 
     assert!(
-        claudes[0]["last_lines"].is_null(),
-        "last_lines should be null when transcript file does not exist"
+        claudes[0].get("last_lines").is_none(),
+        "last_lines should be omitted when transcript file does not exist"
     );
 }
