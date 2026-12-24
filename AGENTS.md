@@ -4,15 +4,21 @@ This project's backlog is managed by `vat` (Versioned Addressable Tasks) — pla
 
 ## Build, test, and lint results
 
-You can run cargo yourself, including `cargo make lint` for the fmt and clippy checks. The user may also have these watchers running; each writes a log in the worktree root that you can read instead:
+You can run cargo yourself, including `cargo make lint` for the fmt and clippy checks. The user may also have these watchers running. Each keeps a small signal file in the worktree root that says only how things stand now. Read the signal first, and open the full log only when you need more than it says:
 
-| Task | Log | Contents |
-|---|---|---|
-| `cargo make watch` | `watch.log` | a plain `cargo clippy`, then the running daemon's debug output |
-| `cargo make watch-tests` | `watch-tests.log` | `cargo nextest run` |
-| `cargo make watch-lint` (`cargo make lint` runs once) | `lint.log` | `cargo fmt --all -- --check` and `cargo clippy --all-targets -- -D warnings` |
+| Task | Signal | Full log | Runs |
+|---|---|---|---|
+| `cargo make watch-tests` | `tests.signal` | `watch-tests.log` | `cargo nextest run`, without stopping at the first failure |
+| `cargo make watch-lint` (`cargo make lint` runs once) | `lint.signal` | `lint.log` | `cargo fmt --all -- --check` and `cargo clippy --all-targets -- -D warnings` |
+| `cargo make watch` | `build.signal` | `watch.log` | a plain `cargo clippy`, then the daemon, whose debug output goes to `daemon.log` (older output in `daemon.log.1`) |
 
-`lint.log` ends with `lint: PASS` or `lint: FAIL` and both exit codes. If that line is missing, the run is unfinished or was interrupted. If the `started` time is older than your last edit, the result is stale: run `cargo make lint`.
+The first line of a signal is one of:
+
+- **Running:** when the run started and when it should finish. If that time is long past, the run is stuck or its watcher was killed.
+- **A result:** passed, failed, or did not compile, and when it finished. Failures include the first problem and what to do next.
+- **No result:** the run was interrupted, or the tool or the summary broke. This is never a pass.
+
+The `Source:` line identifies the code the run covered. If it differs from what `./scripts/checks.py source tests` prints (or `lint`, or `build`), the signal is stale: the watcher isn't running or hasn't caught up, so run the check yourself.
 
 ## LID
 - Mode: Full
