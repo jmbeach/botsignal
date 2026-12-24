@@ -5,6 +5,8 @@ slow-timeout = { period = "60s" }
 # Used by scripts/checks.py: runs every test and reports to target/nextest/watch/junit.xml.
 [profile.watch]
 fail-fast = false
+# Stop a hung test after two periods, so the run ends and reports a timeout.
+slow-timeout = { period = "60s", terminate-after = 2 }
 
 [profile.watch.junit]
 path = "junit.xml"

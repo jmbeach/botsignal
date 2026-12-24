@@ -178,6 +178,71 @@ fn a_broken_runner_is_not_a_test_failure() {
     assert!(!ok);
     assert!(signal.starts_with("The test runner did not run properly (exit code 101)."));
     assert_has(&signal, &["First error: error: no such command"]);
+
+    // Killed before it could say what went wrong.
+    let sandbox = Sandbox::new("echo 'Compiling foo' >&2; echo 'Compiling bar' >&2; kill -9 $$");
+    let (ok, signal) = sandbox.check("tests");
+    assert!(!ok);
+    assert_has(
+        &signal,
+        &["did not run properly", "Last output: Compiling bar\n"],
+    );
+}
+
+#[test]
+fn a_closed_stdout_changes_neither_the_result_nor_the_log() {
+    // Far more output than a pipe holds, so a reader that gave up would block it.
+    let noise =
+        "i=0; while [ $i -lt 5000 ]; do echo \"a line of test output $i\"; i=$((i+1)); done";
+    let sandbox = Sandbox::new(&format!("{noise}\n{}", nextest(ALL_PASS, 0)));
+    let mut command = sandbox.command("checks.py", &["tests"]);
+    let mut child = command.stdout(Stdio::piped()).spawn().unwrap();
+    drop(child.stdout.take());
+    assert!(child.wait().unwrap().success());
+    assert_has(&sandbox.read("tests.signal"), &["All tests passed (2)."]);
+    assert_has(
+        &sandbox.read("watch-tests.log"),
+        &["output 4999\n", "exit code: 0\n"],
+    );
+}
+
+#[test]
+fn a_run_that_cannot_start_replaces_the_last_result() {
+    let sandbox = Sandbox::new(&nextest(ALL_PASS, 0));
+    sandbox.check("tests");
+    let log = sandbox.0.path().join("watch-tests.log");
+    fs::remove_file(&log).unwrap();
+    fs::create_dir(&log).unwrap();
+    let (ok, signal) = sandbox.check("tests");
+    assert!(!ok);
+    assert_has(
+        &signal,
+        &["This is not a pass.", "Error: IsADirectoryError"],
+    );
+}
+
+#[test]
+fn a_second_run_waits_for_the_first() {
+    let slow = format!(
+        "echo first; touch started; sleep 2\n{}",
+        nextest(TWO_FAIL, 100)
+    );
+    let sandbox = Sandbox::new(&slow);
+    let mut first = sandbox.command("checks.py", &["tests"]).spawn().unwrap();
+    sandbox.wait_for("watch-tests.log", "first\n");
+    // The second run's cargo keeps what the first one left behind.
+    sandbox.set_cargo(&format!(
+        "cp watch-tests.log seen.log\n{}",
+        nextest(ALL_PASS, 0)
+    ));
+    let mut command = sandbox.command("checks.py", &["tests"]);
+    let output = command.stdout(Stdio::piped()).output().unwrap();
+    assert!(output.status.success());
+    // It finished only after the first did, and started a clean log.
+    assert!(first.try_wait().unwrap().is_some());
+    assert!(output.stdout.starts_with(b"Waiting for another run"));
+    assert!(!sandbox.read("seen.log").contains("first"));
+    assert_has(&sandbox.read("tests.signal"), &["All tests passed (2)."]);
 }
 
 #[test]
@@ -192,10 +257,7 @@ fn a_report_that_cannot_be_summarized_is_never_a_pass() {
     ] {
         let (ok, signal) = Sandbox::new(&cargo).check("tests");
         assert!(!ok, "{cargo}");
-        assert_has(
-            &signal,
-            &["summarizing the run failed. This is not a pass."],
-        );
+        assert_has(&signal, &["scripts/checks.py failed. This is not a pass."]);
     }
 }
 
@@ -255,6 +317,26 @@ fn the_source_line_shows_when_a_result_is_stale() {
     sandbox.set_cargo(&format!("echo three > src/a.rs\n{}", nextest(ALL_PASS, 0)));
     let (_, signal) = sandbox.check("tests");
     assert_has(&signal, &["The source changed during this run"]);
+}
+
+#[test]
+fn an_unknown_source_is_never_shown_as_current() {
+    // The sandbox isn't a git repository.
+    let sandbox = Sandbox::new(&nextest(ALL_PASS, 0));
+    let (_, signal) = sandbox.check("tests");
+    assert_has(&signal, &["Source: unknown, so this may be stale. fatal: "]);
+    let mut command = sandbox.command("checks.py", &["source", "tests"]);
+    let output = command
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .output()
+        .unwrap();
+    assert!(!output.status.success());
+    assert!(output.stdout.is_empty());
+    assert_has(
+        &String::from_utf8(output.stderr).unwrap(),
+        &["any signal may be stale", "fatal: "],
+    );
 }
 
 #[test]
@@ -344,6 +426,18 @@ fn the_daemon_is_started_and_its_output_logged() {
         sandbox.read("daemon.log"),
         "run --color never start\noops\n"
     );
+}
+
+#[test]
+fn stopping_the_daemon_logs_its_shutdown() {
+    let sandbox =
+        Sandbox::new("trap 'echo bye; exit 0' TERM; echo up; while :; do sleep 0.1; done");
+    let mut child = sandbox.command("checks.py", &["daemon"]).spawn().unwrap();
+    sandbox.wait_for("daemon.log", "up\n");
+    let pid = child.id().to_string();
+    Command::new("kill").arg(pid).status().unwrap();
+    assert!(child.wait().unwrap().success());
+    assert_eq!(sandbox.read("daemon.log"), "up\nbye\n");
 }
 
 #[test]

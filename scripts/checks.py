@@ -15,6 +15,7 @@ directory, which should be the worktree root.
 
 from __future__ import annotations
 
+import fcntl
 import hashlib
 import json
 import os
@@ -53,6 +54,10 @@ class Interrupted(Exception):
     pass
 
 
+class NoFingerprint(Exception):
+    """Git couldn't list the source files."""
+
+
 def stamp(when: datetime) -> str:
     return when.strftime("%Y-%m-%d %H:%M:%S")
 
@@ -68,12 +73,14 @@ def plural(count: int, noun: str) -> str:
 
 def fingerprint(paths: list[str]) -> str:
     """Hash the contents of the files a check covers. Committing them doesn't change it."""
-    listed = subprocess.run(
-        ["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", *paths],
-        capture_output=True,
-    )
+    command = ["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", *paths]
+    try:
+        listed = subprocess.run(command, capture_output=True)
+    except OSError as error:
+        raise NoFingerprint(f"could not run git: {error}") from error
     if listed.returncode != 0:
-        return "unknown"
+        message = listed.stderr.decode(errors="replace")
+        raise NoFingerprint(shorten(message) or f"git exited with {listed.returncode}")
     digest = hashlib.sha256()
     for name in sorted(set(listed.stdout.split(b"\0")) - {b""}):
         try:
@@ -84,37 +91,70 @@ def fingerprint(paths: list[str]) -> str:
     return digest.hexdigest()[:10]
 
 
+def show(text: str) -> None:
+    """Copy text to the terminal, or stop doing so if nothing is reading it (`... | head`)."""
+    if sys.stdout is None:
+        return
+    try:
+        sys.stdout.write(text)
+        sys.stdout.flush()
+    except OSError:
+        # Send the rest nowhere, including what Python flushes on exit.
+        os.dup2(os.open(os.devnull, os.O_WRONLY), sys.stdout.fileno())
+
+
 class Run:
     """One run of a check: its signal file, its log and the output it has parsed."""
 
     def __init__(self, check: str):
-        self.check = check
-        self.title, log, self.paths = CHECKS[check]
+        # Nothing here can fail, so `check` can always report on the run.
+        self.title, self.log_name, self.paths = CHECKS[check]
         self.signal = Path(f"{check}.signal")
         self.history = Path("target/checks") / f"{check}.json"
+        self.lock_path = Path("target/checks") / f"{check}.lock"
+        self.owns_files = False
+        self.source = None
+        self.source_line = "Source: unknown, because the run did not start."
+        self.durations: list[float] = []
+        self.expected = None
+        self.emitting = threading.Lock()
+
+    def start(self) -> None:
+        self.take_files()
         self.started = datetime.now()
-        self.source = fingerprint(self.paths)
-        self.written = ""
-        self.log_name = log
-        self.log = open(log, "w", encoding="utf-8")
-        self.lock = threading.Lock()
+        try:
+            self.source = fingerprint(self.paths)
+            self.source_line = f"Source: {self.source}"
+        except NoFingerprint as error:
+            self.source_line = f"Source: unknown, so this may be stale. {error}"
+        self.log = open(self.log_name, "w", encoding="utf-8")
         try:
             self.durations = [float(d) for d in json.loads(self.history.read_text())]
         except (OSError, ValueError, TypeError):
-            self.durations = []
-        self.expected = None
+            pass
         if self.durations:
             self.expected = self.started + timedelta(seconds=statistics.median(self.durations))
         self.write_running()
 
+    def take_files(self) -> None:
+        """Wait for any other run of this check, which is using the same signal and log."""
+        self.lock_path.parent.mkdir(parents=True, exist_ok=True)
+        # Held until this process exits.
+        self.lock_file = open(self.lock_path, "w")
+        try:
+            fcntl.flock(self.lock_file, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            show(f"Waiting for another run to finish. See {self.signal}.\n")
+            fcntl.flock(self.lock_file, fcntl.LOCK_EX)
+        self.owns_files = True
+
     # Signal file
 
     def write(self, *lines: str) -> None:
-        text = "\n".join([*lines, f"Source: {self.source}"]) + "\n"
+        text = "\n".join([*lines, self.source_line]) + "\n"
         temporary = Path(f".{self.signal}.{os.getpid()}.tmp")
         temporary.write_text(text, encoding="utf-8")
         os.replace(temporary, self.signal)
-        self.written = text
 
     def write_running(self) -> None:
         if self.expected is None:
@@ -126,10 +166,17 @@ class Run:
         verb = "are" if self.title.endswith("s") else "is"
         self.write(f"{self.title} {verb} running. Started {stamp(self.started)}, {when}.")
 
-    def write_interrupted(self) -> None:
-        # A newer run may already have replaced the file.
-        if self.signal.read_text(encoding="utf-8") == self.written:
-            self.write(f"{self.title} interrupted at {stamp(datetime.now())}. No result.")
+    def write_failure(self, error: Exception) -> None:
+        try:
+            self.write(
+                f"{self.title}: no result, because scripts/checks.py failed. This is not a pass. "
+                f"Finished {stamp(datetime.now())}.",
+                f"Error: {shorten(f'{type(error).__name__}: {error}')}",
+                f"Next: fix that. {self.log_name} has any output from this run.",
+            )
+        except OSError:
+            # No signal is better than an old one that may say the check passed.
+            self.signal.unlink(missing_ok=True)
 
     def finish(self, headline: str, *details: str, completed: bool = True) -> None:
         # The result is in, so a stop arriving now must not replace it.
@@ -142,18 +189,25 @@ class Run:
             self.history.parent.mkdir(parents=True, exist_ok=True)
             self.history.write_text(json.dumps(self.durations[-HISTORY_LENGTH:]))
         lines = [f"{headline} Finished {stamp(now)}.", *(d for d in details if d)]
-        if fingerprint(self.paths) != self.source:
-            lines.append("The source changed during this run, so rerun to cover the latest edit.")
-        self.write(*lines)
+        if self.source:
+            try:
+                if fingerprint(self.paths) != self.source:
+                    lines.append(
+                        "The source changed during this run, so rerun to cover the latest edit."
+                    )
+            except NoFingerprint as error:
+                lines.append(f"Could not tell if the source changed during this run. {error}")
+        # The signal goes last, so no later failure can replace the result.
         self.emit("".join(f"{line}\n" for line in lines))
+        self.write(*lines)
 
     # Running commands
 
     def emit(self, text: str) -> None:
-        with self.lock:
-            for out in (self.log, sys.stdout):
-                out.write(text)
-                out.flush()
+        with self.emitting:
+            show(text)
+            self.log.write(text)
+            self.log.flush()
 
     def command(self, *argv: str) -> Output:
         """Run a command to the end, copying its output to the log and the terminal."""
@@ -167,9 +221,15 @@ class Run:
             errors="replace",
         )
 
+        failures = []
+
         def pump(stream):
+            # Keep reading after a failure: a full pipe would block the command forever.
             for line in stream:
-                self.emit(output.read(line))
+                try:
+                    self.emit(output.read(line))
+                except Exception as error:
+                    failures.append(error)
 
         pumps = [threading.Thread(target=pump, args=[s]) for s in (process.stdout, process.stderr)]
         for thread in pumps:
@@ -186,6 +246,8 @@ class Run:
             raise
         for thread in pumps:
             thread.join()
+        if failures:
+            raise failures[0]
         self.emit(f"exit code: {output.code}\n")
         return output
 
@@ -247,10 +309,15 @@ class Output:
         """Errors from the compiler itself. Lints have a name for a code, not E0123 or none."""
         return [d for d in self.errors() if not d["code"] or re.fullmatch(r"E\d+", d["code"])]
 
-    def error_line(self) -> str:
-        """The likeliest explanation when a command failed without a parsed problem."""
-        errors = [line for line in self.lines if line.startswith("error")]
-        return shorten((errors or [line for line in self.lines if line] or ["no output"])[0])
+    def explanation(self) -> str:
+        """The likeliest reason a command failed without a parsed problem."""
+        for line in self.lines:
+            if line.startswith("error"):
+                return f"First error: {shorten(line)}"
+        for line in reversed(self.lines):
+            if line:
+                return f"Last output: {shorten(line)}"
+        return "It printed nothing."
 
 
 def describe(problem: dict) -> str:
@@ -268,10 +335,10 @@ def by_lint(problems: list[dict]) -> str:
 def did_not_compile(run: Run, output: Output, extra: str = "") -> int:
     errors = output.compile_errors()
     count = f": {plural(len(errors), 'error')}" if errors else ""
-    first = describe(errors[0]) if errors else output.error_line()
+    first = f"First error: {describe(errors[0])}" if errors else output.explanation()
     run.finish(
         f"Did not compile{count}.",
-        f"First error: {first}",
+        first,
         extra,
         f"Next: fix the compile error. Full output: {run.log_name}",
         completed=False,
@@ -282,7 +349,7 @@ def did_not_compile(run: Run, output: Output, extra: str = "") -> int:
 def broke(run: Run, what: str, output: Output) -> int:
     run.finish(
         f"{what} did not run properly (exit code {output.code}). This is not a pass.",
-        f"First error: {output.error_line()}",
+        output.explanation(),
         f"Next: fix the tool or its setup, not the code under test. Full output: {run.log_name}",
         completed=False,
     )
@@ -447,8 +514,7 @@ def daemon() -> int:
         out.write(line)
         out.flush()
         size += len(line)
-        sys.stdout.buffer.write(line)
-        sys.stdout.flush()
+        show(line.decode(errors="replace"))
     return process.wait()
 
 
@@ -460,18 +526,15 @@ def check(name: str) -> int:
     for number in STOP_SIGNALS:
         signal.signal(number, interrupt)
     try:
+        run.start()
         return {"tests": tests, "lint": lint, "build": build}[name](run)
     except Interrupted:
-        run.write_interrupted()
+        if run.owns_files:
+            run.write(f"{run.title} interrupted at {stamp(datetime.now())}. No result.")
         # The output threads may still be reading, so don't wait for them.
         os._exit(130)
     except Exception as error:
-        run.write(
-            f"{run.title}: no result, because summarizing the run failed. This is not a pass. "
-            f"Finished {stamp(datetime.now())}.",
-            f"Error: {shorten(f'{type(error).__name__}: {error}')}",
-            f"Next: read {run.log_name} for the result, and fix scripts/checks.py.",
-        )
+        run.write_failure(error)
         raise
 
 
@@ -481,7 +544,12 @@ def main(args: list[str]) -> int:
     if args == ["daemon"]:
         return daemon()
     if len(args) == 2 and args[0] == "source" and args[1] in CHECKS:
-        print(fingerprint(CHECKS[args[1]][2]))
+        try:
+            print(fingerprint(CHECKS[args[1]][2]))
+        except NoFingerprint as error:
+            message = f"Can't fingerprint the source, so any signal may be stale. {error}"
+            print(message, file=sys.stderr)
+            return 1
         return 0
     print(__doc__, file=sys.stderr)
     return 2

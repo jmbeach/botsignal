@@ -8,7 +8,7 @@ You can run cargo yourself, including `cargo make lint` for the fmt and clippy c
 
 | Task | Signal | Full log | Runs |
 |---|---|---|---|
-| `cargo make watch-tests` | `tests.signal` | `watch-tests.log` | `cargo nextest run`, without stopping at the first failure |
+| `cargo make watch-tests` | `tests.signal` | `watch-tests.log` | `cargo nextest run`, without stopping at the first failure; a test still running after 2 minutes is stopped and reported as timed out |
 | `cargo make watch-lint` (`cargo make lint` runs once) | `lint.signal` | `lint.log` | `cargo fmt --all -- --check` and `cargo clippy --all-targets -- -D warnings` |
 | `cargo make watch` | `build.signal` | `watch.log` | a plain `cargo clippy`, then the daemon, whose debug output goes to `daemon.log` (older output in `daemon.log.1`) |
 
@@ -16,9 +16,9 @@ The first line of a signal is one of:
 
 - **Running:** when the run started and when it should finish. If that time is long past, the run is stuck or its watcher was killed.
 - **A result:** passed, failed, or did not compile, and when it finished. Failures include the first problem and what to do next.
-- **No result:** the run was interrupted, or the tool or the summary broke. This is never a pass.
+- **No result:** the run was interrupted, or the tool or `scripts/checks.py` broke. This is never a pass.
 
-The `Source:` line identifies the code the run covered. If it differs from what `./scripts/checks.py source tests` prints (or `lint`, or `build`), the signal is stale: the watcher isn't running or hasn't caught up, so run the check yourself.
+The `Source:` line identifies the code the run covered. If it differs from what `./scripts/checks.py source tests` prints (or `lint`, or `build`), the signal is stale: the watcher isn't running or hasn't caught up, so run the check yourself. If either is unknown, git failed, so don't rely on the signal being current. A second run of the same check waits for the first to finish.
 
 ## LID
 - Mode: Full
