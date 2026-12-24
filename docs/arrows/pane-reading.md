@@ -4,7 +4,7 @@ Capturing a session's tmux pane and classifying what it shows into a state and a
 
 ## Status
 
-**MAPPED** - 2026-12-24. The LLD and 19 EARS specs were drafted from captures of real Claude Code screens and are implemented, each with a test. Spec-to-test verification by an audit has not been run. The segment's readings are not yet used by session-state (bts-2p0).
+**MAPPED** - 2026-12-24. The LLD and 20 EARS specs were drafted from captures of real Claude Code screens and are implemented, each with a test. Spec-to-test verification by an audit has not been run. The segment's readings are not yet used by session-state (bts-2p0).
 
 ## References
 
@@ -20,7 +20,7 @@ Capturing a session's tmux pane and classifying what it shows into a state and a
 
 ### Tests
 - `tests/pane_reading_tests.rs` — classification against the fixtures and synthetic screens, and reading through a fake `CommandRunner`
-- `tests/fixtures/pane/` — 19 Claude Code screen captures, conversation text replaced with filler
+- `tests/fixtures/pane/` — 20 Claude Code screen captures, conversation text replaced with filler
 - `tests/command_runner_timeout_tests.rs` — the platform seam's timeout this segment relies on (PLAT-TMUX-009)
 
 ### Code

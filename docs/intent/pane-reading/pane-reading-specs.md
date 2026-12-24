@@ -9,9 +9,9 @@ prefix: PANE
 
 - [x] **PANE-001**: When taking a pane reading, the system shall capture the tmux pane's visible screen, without scrollback and with wrapped lines joined (`tmux capture-pane -p -J -t <pane>`), running the command through the platform segment's subprocess seam with a timeout (PLAT-TMUX-006, PLAT-TMUX-009).
 - [x] **PANE-002**: Before classifying a pane capture, the system shall trim trailing whitespace from every captured line, drop the empty lines at the bottom of the capture, and keep only the last 40 remaining lines as the pane's window.
-- [x] **PANE-003**: If the pane id is not a valid tmux pane id (PLAT-TMUX-001), or a pane capture command fails to start or exits non-zero, then the pane reading shall be unreadable; for an invalid pane id the system shall not run the capture command.
+- [x] **PANE-003**: If the pane id is not a valid tmux pane id (PLAT-TMUX-001), or a pane capture command fails to start, its output cannot be read, or it exits non-zero, then the pane reading shall be unreadable; for an invalid pane id the system shall not run the capture command.
 - [x] **PANE-004**: If a pane capture has not finished within 1 second, then the system shall kill the capture process and the pane reading shall be unreadable.
-- [x] **PANE-005**: An unreadable pane reading shall report neither a state nor a permission mode, and shall carry the reason it is unreadable: an invalid pane id, a capture that failed to start, one that exited non-zero, or one that timed out.
+- [x] **PANE-005**: An unreadable pane reading shall report neither a state nor a permission mode, and shall carry the reason it is unreadable: an invalid pane id, a capture that failed (it could not start or its output could not be read), one that exited non-zero, or one that timed out.
 
 ## Screen landmarks
 

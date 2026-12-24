@@ -44,8 +44,9 @@ pub struct Classification {
 pub enum UnreadableReason {
     /// The pane id is not `%<digits>`; tmux was not run.
     InvalidPaneId,
-    /// The capture command could not be started (tmux missing, for example).
-    FailedToStart,
+    /// The capture command could not be started (tmux missing, for example),
+    /// or its output could not be read.
+    CaptureFailed,
     /// The capture command exited non-zero (the pane is gone, for example).
     ExitedNonZero,
     /// The capture did not finish within `CAPTURE_TIMEOUT`.
@@ -56,7 +57,7 @@ impl UnreadableReason {
     pub fn as_str(self) -> &'static str {
         match self {
             UnreadableReason::InvalidPaneId => "invalid pane id",
-            UnreadableReason::FailedToStart => "capture failed to start",
+            UnreadableReason::CaptureFailed => "capture failed",
             UnreadableReason::ExitedNonZero => "capture exited non-zero",
             UnreadableReason::TimedOut => "capture timed out",
         }
@@ -101,7 +102,7 @@ pub fn read_pane(pane_id: &str, runner: &dyn CommandRunner) -> PaneReading {
         Err(e) if e.kind() == std::io::ErrorKind::TimedOut => {
             return PaneReading::Unreadable(UnreadableReason::TimedOut);
         }
-        Err(_) => return PaneReading::Unreadable(UnreadableReason::FailedToStart),
+        Err(_) => return PaneReading::Unreadable(UnreadableReason::CaptureFailed),
     };
     if !output.status.success() {
         return PaneReading::Unreadable(UnreadableReason::ExitedNonZero);

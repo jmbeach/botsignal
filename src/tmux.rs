@@ -185,10 +185,11 @@ impl CommandRunner for RealCommandRunner {
             let (tx, rx) = std::sync::mpsc::channel();
             std::thread::spawn(move || {
                 let mut buf = Vec::new();
-                if let Some(mut p) = pipe {
-                    let _ = p.read_to_end(&mut buf);
-                }
-                let _ = tx.send(buf);
+                let read = match pipe {
+                    Some(mut p) => p.read_to_end(&mut buf).map(|_| buf),
+                    None => Ok(buf),
+                };
+                let _ = tx.send(read);
             });
             rx
         };
@@ -232,8 +233,13 @@ impl CommandRunner for RealCommandRunner {
 
         // The process has exited; its output still has to arrive in time.
         let remaining = || deadline.saturating_duration_since(Instant::now());
-        let stdout = stdout.recv_timeout(remaining()).map_err(|_| timed_out())?;
-        let stderr = stderr.recv_timeout(remaining()).map_err(|_| timed_out())?;
+        // A read that failed is reported, not passed on as partial output.
+        let stdout = stdout
+            .recv_timeout(remaining())
+            .map_err(|_| timed_out())??;
+        let stderr = stderr
+            .recv_timeout(remaining())
+            .map_err(|_| timed_out())??;
         Ok(std::process::Output {
             status,
             stdout,

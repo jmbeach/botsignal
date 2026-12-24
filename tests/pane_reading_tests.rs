@@ -637,7 +637,7 @@ fn a_capture_that_cannot_start_is_unreadable() {
     let runner = FakeRunner::new(Reply::Error(std::io::ErrorKind::NotFound));
     assert_eq!(
         read_pane("%42", &runner),
-        PaneReading::Unreadable(UnreadableReason::FailedToStart)
+        PaneReading::Unreadable(UnreadableReason::CaptureFailed)
     );
 }
 
