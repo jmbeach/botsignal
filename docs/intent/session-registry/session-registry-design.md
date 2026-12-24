@@ -11,7 +11,7 @@ This segment owns the registry itself: the `Session` record, the map it lives in
 
 Storage is a `HashMap<String, Session>` keyed by `session_id`, inside `Arc<Mutex<State>>` (`src/models.rs`). Nothing is persisted; per the HLD's rebuild-don't-persist tenet, a daemon restart repopulates the map from process/pane discovery rather than from disk. The handlers live in `src/routes.rs`.
 
-Registration is an upsert with enrichment: the request carries only `session_id`, `transcript_path`, `cwd`, `permission_mode`, `tmux_pane`, `terminal_app`, and `pid`, and the handler fills in everything else it can derive — permission mode from the transcript when the body omits it, git branch from the cwd, tmux session and window names from the pane, initial state and the first state-change anchor from the transcript.
+Registration is an upsert with enrichment: the request carries only `session_id`, `transcript_path`, `cwd`, `permission_mode`, `tmux_pane`, `terminal_app`, and `pid`, and the handler fills in everything else it can derive — permission mode from a pane reading when the body omits it, git branch from the cwd, tmux session and window names from the pane, initial state and the first state-change anchor from the transcript.
 
 ## The `Session` record
 
@@ -21,7 +21,7 @@ Registration is an upsert with enrichment: the request carries only `session_id`
 | `transcript_path` | `Option<String>` | request / discovery | emit null |
 | `cwd` | `Option<String>` | request / discovery | emit null |
 | `pid` | `Option<u32>` | request (CLI-resolved) / discovery | emit null |
-| `permission_mode` | `Option<String>` | request body, else transcript parse | emit null |
+| `permission_mode` | `Option<String>` | request body, else pane reading; kept current by the state poller (SESS-031) | emit null |
 | `tmux_pane` | `Option<String>` | request / discovery | emit null |
 | `terminal_app` | `Option<String>` | request body (CLI-resolved), else discovery | emit null |
 | `current_state` | `Option<String>` | inference / hooks / poller (`SESS-*`) | emit null |
@@ -58,7 +58,7 @@ The response is `200 OK` with an empty body, unconditionally — there is no fai
 
 Enrichment happens before the lock is taken:
 
-- **`permission_mode`** — the body value wins; when absent, the transcript is parsed for its most recent `permissionMode` (transcripts segment).
+- **`permission_mode`** — the body value wins; when absent, it comes from a pane reading of the session's tmux pane (pane-reading segment), and stays null when there is no pane or the reading shows no mode. After registration the state poller keeps it current from the pane (session-state segment, SESS-031), and later hooks that report a mode set it too; the most recent wins.
 - **`branch`** — `resolve_git_branch(cwd)`, which shells out to git; `None` outside a repo or when `cwd` is absent.
 - **`tmux_session_name` / `tmux_window_name`** — resolved from `tmux_pane`; both `None` together when the pane is absent or unresolvable.
 - **`current_state` and `last_state_change_message_uuid`** — seeded from the transcript per the session-state segment's rules (`SESS-003`, `SESS-001`); `prev_state_change_message_uuid` starts `null`.
@@ -111,6 +111,10 @@ Mixing wall-clock and file-mtime into one field is intentional and load-bearing:
 ## Shared test builders
 
 `tests/common/mod.rs` builds the two records this segment owns for any test that needs one. `session(id)` returns a `Session` with that id, `pinned` false, and every optional field `None`; `session_add_request(id)` returns a `SessionAddRequest` with that id and every optional field `None`. Tests override only the fields they care about, so a new field on either record is added to the tests in one place. Segments whose tests call these builders do not declare it under `## Relies on`.
+
+## Relies on
+
+- Registration's permission-mode fallback is the pane reading's status-bar mode (`pane-reading` § Permission mode from the status bar, PANE-020, PANE-021). Pinned by a registration test that feeds a fixture capture through a fake runner (to be written with this change).
 
 ## Segment boundaries
 

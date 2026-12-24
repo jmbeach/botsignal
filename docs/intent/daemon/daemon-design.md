@@ -7,7 +7,7 @@ prefix: DAEMON
 
 ## Context and Current State
 
-This segment owns the process lifecycle of `botsignal start`: everything between the user typing the command and a serving HTTP listener, and everything between Ctrl-C and process exit. It is the only subcommand that does work in-process — the rest of the CLI is thin HTTP clients — so it is where the three mechanisms of the HLD (hooks, transcript inference, discovery) are actually assembled into a running system.
+This segment owns the process lifecycle of `botsignal start`: everything between the user typing the command and a serving HTTP listener, and everything between Ctrl-C and process exit. It is the only subcommand that does work in-process — the rest of the CLI is thin HTTP clients — so it is where the four mechanisms of the HLD (hooks, pane reading, transcript reading, discovery) are actually assembled into a running system.
 
 The whole sequence is the `Commands::Start` arm of `src/main.rs`, roughly fifty lines: build state, seed it from discovery, check platform prerequisites, spawn the two background loops, resolve the API key and gate on config permissions, resolve bind address and port, bind, and serve with a Ctrl-C shutdown future. It owns no data structures of its own; it is ordering, failure handling, and the choice of which builder to hand the router.
 

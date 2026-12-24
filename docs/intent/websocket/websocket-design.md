@@ -22,7 +22,7 @@ The endpoint lives in `src/routes.rs::ws_handler` and is wired in `src/lib.rs::b
 | `SessionAdded` | `session: Session` | `POST /session-add` |
 | `SessionRemoved` | `session_id: String` | `POST /session-remove` (only when a session was actually removed), the reaper |
 | `StateChanged` | `session_id: String`, `state: String` | `POST /notify`, `POST /state-update`, `POST /pin` |
-| `SessionUpdated` | `session: Session` | the state poller |
+| `SessionUpdated` | `session: Session` | the state poller, on a new state or a new permission mode |
 
 Emission guarantees, stated as the mutating paths see them:
 
@@ -30,7 +30,7 @@ Emission guarantees, stated as the mutating paths see them:
 - **Session removed.** `session_remove` broadcasts `SessionRemoved` only if the map actually contained the id — an unknown id still answers `200` but emits nothing. The reaper broadcasts the same variant when a sweep removes a dead session, so subscribers cannot tell an explicit removal from a reaped one.
 - **State updated.** `/state-update` and `/notify`'s state effect both broadcast `StateChanged` with the session id and the newly written state string. Both do so inside the compare-and-retry block that guards the anchor rotation, so the event is emitted under the same lock acquisition that wrote the state.
 - **Pin toggled.** `/pin` broadcasts `StateChanged` carrying the session's *unchanged* current state (or the literal `"unknown"` when `current_state` is `None`) purely to nudge subscribers to re-read. No state actually changed.
-- **Poller transition.** The state poller's apply phase broadcasts `SessionUpdated` with the full session after writing an inferred state. The same conceptual change therefore reaches subscribers in two different shapes depending on which producer won.
+- **Poller transition.** The state poller's apply phase broadcasts `SessionUpdated` with the full session after writing a new state or a new permission mode (WS-009). The same conceptual change therefore reaches subscribers in two different shapes depending on which producer won.
 
 ## The `/ws` endpoint
 

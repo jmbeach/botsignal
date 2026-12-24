@@ -11,7 +11,7 @@ A local daemon aggregates all Claude Code sessions on the machine and exposes th
 Four mechanisms feed the daemon. Hooks are the fastest. The pane decides a tmux session's current state.
 
 1. **Hook events (fast path).** Claude Code hooks (`SessionStart`, `SessionEnd`, `Notification`, `Stop`, `UserPromptSubmit`, `PreToolUse`/`PostToolUse` for `AskUserQuestion`) pipe their JSON to thin `botsignal` CLI subcommands, which forward to the daemon over HTTP. Hooks give instant, event-driven state changes and notifications, and a later pane reading can overrule the state they set.
-2. **Pane reading (primary source of current state).** For a session running in tmux, a poller captures the last lines of its pane on a short interval and classifies what the user would see: the spinner means active, a permission dialog or question menu means waiting, neither means idle. The pane's status line also fills in the permission mode when no hook has reported it. See [`decisions/pane-output-drives-session-state.md`](decisions/pane-output-drives-session-state.md).
+2. **Pane reading (primary source of current state).** For a session running in tmux, a poller captures the last lines of its pane on a short interval and classifies what the user would see: the spinner means active, a permission dialog or question menu means waiting, neither means idle. The pane's status line also keeps the permission mode current, alongside what hooks report. See [`decisions/pane-output-drives-session-state.md`](decisions/pane-output-drives-session-state.md).
 3. **Transcript reading.** Each session's transcript JSONL supplies the recent lines shown in status and notifications, the state-change anchors, the window of entries since the last state change, and a rough last-active time at startup. For a session with no tmux pane, or whose pane cannot be captured, transcript inference also decides current state as the fallback, and that fallback is logged.
 4. **Process/pane discovery (recovery).** On startup and via a reaper sweep, the daemon scans running Claude processes, tmux panes, and `~/.claude` session files to discover live sessions and remove dead ones. In-memory state is rebuilt from the machine's actual state, not persisted.
 
@@ -81,7 +81,7 @@ graph LR
     Client[API / WS clients] -->|Bearer / token| A
 ```
 
-The design tree (`docs/intent/`) is flat: thirteen leaf segments under this HLD, each owning its EARS specs. Segment → source mapping:
+The design tree (`docs/intent/`) is flat: fourteen leaf segments under this HLD, each owning its EARS specs. Segment → source mapping:
 
 | Segment (prefix) | Owns | Primary source |
 |---|---|---|
@@ -90,9 +90,10 @@ The design tree (`docs/intent/`) is flat: thirteen leaf segments under this HLD,
 | `auth` (AUTH) | API key lifecycle, Bearer middleware, 0600 gate | `settings.rs`, `lib.rs` |
 | `settings` (CFG) | settings.toml schema, config-path resolution, precedence resolvers | `settings.rs` |
 | `session-registry` (REG) | Session model + serde, add/remove/status/pin/navigate, `last_updated`, context enrichment | `models.rs`, `routes.rs` |
-| `session-state` (SESS) | state values, transitions, transcript inference rules, poller, state-change anchors | `routes.rs`, `state_poller.rs`, `process_discovery.rs` |
+| `session-state` (SESS) | state values, transitions, choosing pane or transcript per session, pane ownership, fallback transcript inference rules, poller, state-change anchors | `routes.rs`, `state_poller.rs`, `process_discovery.rs` |
+| `pane-reading` (PANE) | tmux pane capture, classifying the screen into a state, permission mode from the status bar | `tmux.rs`, a pane classifier module |
 | `activity-window` (MSGS) | messages-since-state-change endpoint | `routes.rs` |
-| `transcripts` (TRANS) | JSONL reading utilities (tail, last-uuid, permission-mode) | `process_discovery.rs` |
+| `transcripts` (TRANS) | JSONL reading utilities (tail, last-uuid, inference tail read) | `process_discovery.rs` |
 | `discovery` (DISC) | process/session-file discovery, matching, dedup, terminal detection | `process_discovery.rs`, `tmux.rs` |
 | `reaper` (REAP) | liveness sweeps, grace period | `reaper.rs` |
 | `notifications` (NOTIF) | /notify contract, dedup policy, sound resolution, suppression policy | `routes.rs` |

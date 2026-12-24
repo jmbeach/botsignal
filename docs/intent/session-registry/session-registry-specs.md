@@ -16,7 +16,7 @@ prefix: REG
 
 - [x] **REG-005**: When a `POST /session-add` request is received with a body containing `session_id`, the system shall store the session under that id and respond `200 OK` with an empty body.
 - [x] **REG-006**: When a `POST /session-add` request is received for a `session_id` that already exists, the system shall replace the stored record in its entirety with a newly built one and respond `200 OK`.
-- [x] **REG-007**: When registering a session via `POST /session-add`, the system shall set `permission_mode` from the request body when present, and otherwise parse it from the session's transcript.
+- [ ] **REG-007**: When registering a session via `POST /session-add`, the system shall set `permission_mode` from the request body when present, and otherwise from a pane reading of the session's tmux pane when it has one and the reading reports a permission mode (PANE-020), leaving it null otherwise.
 - [x] **REG-008**: When registering a session via `POST /session-add` with a `cwd`, the system shall set `branch` to the git branch resolved from that directory, or leave it absent when the directory is not in a git repository.
 - [x] **REG-009**: When registering a session via `POST /session-add` with a `tmux_pane`, the system shall set `tmux_session_name` and `tmux_window_name` from that pane's tmux context, leaving both absent when the pane cannot be resolved.
 - [x] **REG-010**: When registering a session via `POST /session-add`, the system shall store the request's `terminal_app` verbatim, including the literal `"tmux"` sentinel that marks the session as focus-routed through tmux rather than through a terminal application.

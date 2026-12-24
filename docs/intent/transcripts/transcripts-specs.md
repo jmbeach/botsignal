@@ -19,12 +19,6 @@ prefix: TRANS
 - [x] **TRANS-007**: If the transcript uuid read cannot open the file or the file contains no entry carrying a `uuid` field, then the system shall return no uuid without erroring.
 - [x] **TRANS-008**: When the transcript uuid read encounters lines that are not valid JSON, the system shall skip them and continue scanning the remaining lines.
 
-## Permission mode
-
-- [x] **TRANS-009**: When parsing permission mode from a transcript, the system shall return the `permissionMode` value of the last entry of type `user` that carries one, ignoring `permissionMode` fields on entries of any other type.
-- [x] **TRANS-010**: If the permission-mode parse cannot open the file or the file contains no `user`-type entry carrying `permissionMode`, then the system shall return no permission mode without erroring.
-- [x] **TRANS-011**: When the permission-mode parse encounters lines that are not valid JSON, the system shall skip them and continue scanning the remaining lines.
-
 ## Read efficiency
 
 - [x] **TRANS-012**: When inferring session state from a transcript, the system shall read at most the last 128 KB of the file regardless of file size, and shall scan that window's lines in reverse so that a line truncated by the seek is skipped as malformed.
