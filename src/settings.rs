@@ -138,8 +138,10 @@ pub fn generate_api_key() -> String {
 
 /// Parse `path`'s existing content as a TOML document, set `api_key` on it, and write the
 /// result back with permissions forced to owner-read/write only (0600), creating the parent
-/// directory and the file itself when absent. If the existing content does not parse as TOML
-/// (an already-corrupt file), the write starts from an empty document rather than failing.
+/// directory and the file itself when absent. If the existing content is non-empty but does
+/// not parse as TOML (an already-corrupt file), a warning naming the path is printed to
+/// stderr and the write starts from an empty document — losing every other setting the file
+/// held — rather than failing outright.
 // @spec AUTH-007, AUTH-021
 fn write_api_key(path: &Path, key: &str) -> std::io::Result<()> {
     if let Some(parent) = path.parent() {
@@ -147,7 +149,15 @@ fn write_api_key(path: &Path, key: &str) -> std::io::Result<()> {
     }
 
     let existing = std::fs::read_to_string(path).unwrap_or_default();
-    let mut doc = existing.parse::<DocumentMut>().unwrap_or_default();
+    let mut doc = existing.parse::<DocumentMut>().unwrap_or_else(|e| {
+        if !existing.is_empty() {
+            eprintln!(
+                "Warning: malformed config file {:?}: {}. Other settings in this file will be lost when the API key is written.",
+                path, e
+            );
+        }
+        DocumentMut::new()
+    });
     doc["api_key"] = value(key);
 
     write_secure(path, doc.to_string().as_bytes())

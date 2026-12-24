@@ -396,3 +396,44 @@ fn regenerate_api_key_forces_0600_on_a_preexisting_looser_file() {
         "regenerate_api_key must force 0600 even on a file that previously had looser permissions"
     );
 }
+
+// ---------------------------------------------------------------------------
+// Parse-failure fallback (AUTH-021): an already-corrupt settings file must
+// not cause the write to fail outright. The fallback necessarily loses the
+// file's other settings (there is nothing valid to preserve), but the write
+// itself must still succeed and leave a valid, loadable file behind.
+// ---------------------------------------------------------------------------
+
+// @spec AUTH-021
+#[test]
+fn regenerate_api_key_recovers_from_unparseable_existing_content() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("settings.toml");
+    std::fs::write(&path, "this is not valid toml [][[]").expect("failed to write config");
+
+    let key = regenerate_api_key(&path);
+
+    let settings = load_settings(&path);
+    assert_eq!(
+        settings.api_key.as_deref(),
+        Some(key.as_str()),
+        "the key must still be persisted and loadable even though the prior content was unparseable"
+    );
+}
+
+// @spec AUTH-021
+#[test]
+fn ensure_api_key_recovers_from_unparseable_existing_content() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("settings.toml");
+    std::fs::write(&path, "{{not valid toml}}").expect("failed to write config");
+
+    let key = ensure_api_key(&path);
+
+    let settings = load_settings(&path);
+    assert_eq!(
+        settings.api_key.as_deref(),
+        Some(key.as_str()),
+        "the key must still be persisted and loadable even though the prior content was unparseable"
+    );
+}
