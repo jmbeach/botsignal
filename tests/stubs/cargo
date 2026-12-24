@@ -1,0 +1,5 @@
+#!/bin/sh
+# Stands in for cargo in tests/checks_script_tests.rs: each test links to this file
+# and writes the commands to run beside the link, in cargo.sh. macOS scans an
+# executable the first time it runs, which can take seconds, so tests share this one.
+exec /bin/sh "$0.sh" "$@"

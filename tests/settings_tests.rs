@@ -53,8 +53,8 @@ fn without_a_home_directory_the_settings_file_is_relative_to_the_working_directo
 // @spec CFG-008,CFG-006
 #[test]
 fn load_settings_missing_file_returns_default() {
-    let path = std::env::temp_dir().join("botsignal_test_nonexistent_settings.toml");
-    let _ = std::fs::remove_file(&path);
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("settings.toml");
 
     let settings = load_settings(&path);
     assert_eq!(
@@ -66,8 +66,8 @@ fn load_settings_missing_file_returns_default() {
 // @spec CFG-014
 #[test]
 fn get_terminal_app_returns_default_when_no_config_and_no_env() {
-    let path = std::env::temp_dir().join("botsignal_test_no_config_no_env.toml");
-    let _ = std::fs::remove_file(&path);
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("settings.toml");
 
     let app = get_terminal_app(&path, None);
     assert_eq!(
@@ -83,7 +83,8 @@ fn get_terminal_app_returns_default_when_no_config_and_no_env() {
 // @spec CFG-005
 #[test]
 fn load_settings_valid_config_returns_configured_terminal() {
-    let path = std::env::temp_dir().join("botsignal_test_valid_settings.toml");
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("settings.toml");
     let mut file = std::fs::File::create(&path).expect("failed to create temp config file");
     file.write_all(b"terminal = \"Ghostty\"\n")
         .expect("failed to write config");
@@ -94,14 +95,13 @@ fn load_settings_valid_config_returns_configured_terminal() {
         settings.terminal, "Ghostty",
         "config with terminal = 'Ghostty' should return 'Ghostty'"
     );
-
-    let _ = std::fs::remove_file(&path);
 }
 
 // @spec CFG-014
 #[test]
 fn get_terminal_app_reads_from_config_file() {
-    let path = std::env::temp_dir().join("botsignal_test_get_terminal_from_config.toml");
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("settings.toml");
     let mut file = std::fs::File::create(&path).expect("failed to create temp config file");
     file.write_all(b"terminal = \"Ghostty\"\n")
         .expect("failed to write config");
@@ -112,8 +112,6 @@ fn get_terminal_app_reads_from_config_file() {
         app, "Ghostty",
         "get_terminal_app should return 'Ghostty' from config file"
     );
-
-    let _ = std::fs::remove_file(&path);
 }
 
 // ---------------------------------------------------------------------------
@@ -123,7 +121,8 @@ fn get_terminal_app_reads_from_config_file() {
 // @spec CFG-014,CFG-015
 #[test]
 fn get_terminal_app_env_var_overrides_config_file() {
-    let path = std::env::temp_dir().join("botsignal_test_env_override.toml");
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("settings.toml");
     let mut file = std::fs::File::create(&path).expect("failed to create temp config file");
     file.write_all(b"terminal = \"Ghostty\"\n")
         .expect("failed to write config");
@@ -135,8 +134,6 @@ fn get_terminal_app_env_var_overrides_config_file() {
         app, "iTerm2",
         "env override should take precedence over config file value"
     );
-
-    let _ = std::fs::remove_file(&path);
 }
 
 // ---------------------------------------------------------------------------
@@ -147,7 +144,8 @@ fn get_terminal_app_env_var_overrides_config_file() {
 // @spec CFG-010
 #[test]
 fn load_settings_malformed_config_returns_default() {
-    let path = std::env::temp_dir().join("botsignal_test_malformed_settings.toml");
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("settings.toml");
     let mut file = std::fs::File::create(&path).expect("failed to create temp config file");
     file.write_all(b"this is not valid toml [][[]")
         .expect("failed to write config");
@@ -158,14 +156,13 @@ fn load_settings_malformed_config_returns_default() {
         settings.terminal, "Terminal",
         "malformed config file should fall back to default 'Terminal'"
     );
-
-    let _ = std::fs::remove_file(&path);
 }
 
 // @spec CFG-010,CFG-014
 #[test]
 fn get_terminal_app_malformed_config_returns_default() {
-    let path = std::env::temp_dir().join("botsignal_test_malformed_get_terminal.toml");
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("settings.toml");
     let mut file = std::fs::File::create(&path).expect("failed to create temp config file");
     file.write_all(b"{{invalid toml}}")
         .expect("failed to write config");
@@ -176,8 +173,6 @@ fn get_terminal_app_malformed_config_returns_default() {
         app, "Terminal",
         "malformed config should fall back to default 'Terminal'"
     );
-
-    let _ = std::fs::remove_file(&path);
 }
 
 // ---------------------------------------------------------------------------

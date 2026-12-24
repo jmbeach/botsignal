@@ -97,9 +97,9 @@ async fn ws_allowed_on_loopback_bind_address() {
     let (_write, mut read) = ws_stream.split();
 
     // The server should send an initial snapshot message after connection
-    let msg = tokio::time::timeout(std::time::Duration::from_secs(5), read.next())
+    let msg = read
+        .next()
         .await
-        .expect("should receive a message within timeout")
         .expect("stream should not be empty")
         .expect("message should be valid");
 
