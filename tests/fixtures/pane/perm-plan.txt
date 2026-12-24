@@ -24,5 +24,5 @@
    3. Tell Claude what to change
       shift+tab to approve with this feedback
  ↑ 6 more lines
- ctrl+g to edit in Nvim · …fb0-a612-0b7ec0077831.md · esc to cancel
+ ctrl+g to edit in Nvim · …000-0000-000000000000.md · esc to cancel
 
