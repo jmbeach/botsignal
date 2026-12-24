@@ -29,6 +29,114 @@ pub enum StateEvent {
 /// Abstracted so tests can inject a fake instead of calling real tmux commands.
 pub type TmuxResolver = Arc<dyn Fn(&str) -> Option<crate::tmux::TmuxContext> + Send + Sync>;
 
+/// Function type for taking a pane reading from a pane ID.
+/// Abstracted so tests can hand out readings instead of running tmux.
+pub type PaneReader = Arc<dyn Fn(&str) -> crate::pane::PaneReading + Send + Sync>;
+
+/// Whether a process id names a running process: the seam session-state uses
+/// to keep a live owner's pane (SESS-028).
+pub type ProcessAlive = Arc<dyn Fn(u32) -> bool + Send + Sync>;
+
+/// Signal 0 checks that a process exists without touching it; `EPERM` means
+/// it exists but belongs to someone else.
+pub fn process_is_running(pid: u32) -> bool {
+    let Ok(pid) = libc::pid_t::try_from(pid) else {
+        return false;
+    };
+    if pid <= 0 {
+        return false;
+    }
+    // SAFETY: kill with signal 0 sends nothing; it only reports whether the
+    // process exists.
+    let sent = unsafe { libc::kill(pid, 0) };
+    sent == 0 || std::io::Error::last_os_error().raw_os_error() == Some(libc::EPERM)
+}
+
+/// Which source decided a session's state on its latest poll.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum StateSource {
+    Pane,
+    Transcript,
+}
+
+impl StateSource {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            StateSource::Pane => "pane",
+            StateSource::Transcript => "transcript",
+        }
+    }
+}
+
+/// Session-state's own bookkeeping. Lives on `State`, never on `Session`, so
+/// none of it reaches `/status` or the WebSocket payloads.
+// @spec SESS-032
+#[derive(Debug, Default)]
+pub struct SessionTracking {
+    /// Pane ID → the session that owns it (SESS-028).
+    pub pane_owners: HashMap<String, String>,
+    /// Session ID → when a `/notify` or `/state-update` for it was last
+    /// handled successfully (SESS-025).
+    pub last_hook_at: HashMap<String, std::time::Instant>,
+    /// Session ID → the source its latest poll used (SESS-026).
+    pub last_source: HashMap<String, StateSource>,
+    /// Sessions already logged as having no tmux pane (SESS-027).
+    pub logged_no_pane: HashSet<String>,
+    /// (session, owner) pairs already logged as a pane conflict (SESS-029).
+    pub logged_conflicts: HashSet<(String, String)>,
+    /// Session ID → consecutive unreadable pane readings (SESS-024, SESS-036).
+    pub unreadable_streak: HashMap<String, u32>,
+    /// Sessions logged as showing an unrecognised screen since a reading last
+    /// reported a state (SESS-037).
+    pub logged_unrecognised: HashSet<String>,
+    /// Session ID → when a `/session-add`, `/notify` or `/state-update` for it
+    /// was last accepted (SESS-038).
+    pub last_write: HashMap<String, std::time::Instant>,
+    /// (session, pane) pairs already logged as naming a pane no one owns
+    /// (SESS-039).
+    pub logged_unowned: HashSet<(String, String)>,
+}
+
+impl SessionTracking {
+    /// Make `session_id` the owner of `pane`, replacing any earlier owner.
+    pub fn claim_pane(&mut self, pane: &str, session_id: &str) {
+        self.pane_owners
+            .insert(pane.to_string(), session_id.to_string());
+    }
+
+    pub fn owner_of(&self, pane: &str) -> Option<&str> {
+        self.pane_owners.get(pane).map(String::as_str)
+    }
+
+    /// Record a successfully handled hook-driven request for a session.
+    pub fn record_hook(&mut self, session_id: &str) {
+        self.last_hook_at
+            .insert(session_id.to_string(), std::time::Instant::now());
+        self.record_write(session_id);
+    }
+
+    /// Record that a request wrote a session's record, so a poller update
+    /// decided from an earlier snapshot is dropped (SESS-038).
+    pub fn record_write(&mut self, session_id: &str) {
+        self.last_write
+            .insert(session_id.to_string(), std::time::Instant::now());
+    }
+
+    /// Drop everything kept for a removed session, including the panes it
+    /// owned, which are left without an owner (SESS-030).
+    pub fn forget_session(&mut self, session_id: &str) {
+        self.pane_owners.retain(|_, owner| owner != session_id);
+        self.last_hook_at.remove(session_id);
+        self.last_source.remove(session_id);
+        self.logged_no_pane.remove(session_id);
+        self.logged_conflicts.retain(|(s, _)| s != session_id);
+        self.unreadable_streak.remove(session_id);
+        self.logged_unrecognised.remove(session_id);
+        self.last_write.remove(session_id);
+        self.logged_unowned.retain(|(s, _)| s != session_id);
+    }
+}
+
 /// Shared application state
 pub type AppState = Arc<Mutex<State>>;
 
@@ -39,6 +147,9 @@ pub struct State {
     pub terminal_app: String,
     pub platform: Arc<dyn Platform>,
     pub tmux_resolver: TmuxResolver,
+    pub pane_reader: PaneReader,
+    pub process_alive: ProcessAlive,
+    pub tracking: SessionTracking,
     pub broadcast_tx: broadcast::Sender<StateEvent>,
 }
 
@@ -69,6 +180,11 @@ impl Default for State {
             terminal_app,
             platform,
             tmux_resolver: Arc::new(crate::tmux::resolve_tmux_context),
+            pane_reader: Arc::new(|pane| {
+                crate::pane::read_pane(pane, &crate::tmux::RealCommandRunner)
+            }),
+            process_alive: Arc::new(process_is_running),
+            tracking: SessionTracking::default(),
             broadcast_tx,
         }
     }
@@ -83,6 +199,11 @@ impl State {
             terminal_app: "Terminal".to_string(),
             platform: Arc::new(platform),
             tmux_resolver: Arc::new(|_| None),
+            pane_reader: Arc::new(|_| {
+                crate::pane::PaneReading::Unreadable(crate::pane::UnreadableReason::CaptureFailed)
+            }),
+            process_alive: Arc::new(|_| false),
+            tracking: SessionTracking::default(),
             broadcast_tx,
         }
     }

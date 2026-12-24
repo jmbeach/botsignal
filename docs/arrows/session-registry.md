@@ -15,7 +15,7 @@ The `Session` record and its wire format, plus the add / remove / status / pin /
 - `docs/intent/session-registry/session-registry-design.md`
 
 ### EARS
-- `docs/intent/session-registry/session-registry-specs.md` (35 specs)
+- `docs/intent/session-registry/session-registry-specs.md` (36 specs)
 
 ### Tests
 - `tests/session_tests.rs`, `tests/session_model_tests.rs` — the record and its serde contract
@@ -48,14 +48,14 @@ The `Session` record and its wire format, plus the add / remove / status / pin /
 | Category | Spec IDs | Implemented | Deferred | Gaps |
 |----------|----------|-------------|----------|------|
 | Session record & serialization | REG-001 to REG-004 | 4 | 0 | 0 |
-| Registration (`POST /session-add`) | REG-005 to REG-012, REG-028, REG-032, REG-033, REG-035 | 10 | 1 | 1 |
+| Registration (`POST /session-add`) | REG-005 to REG-012, REG-028, REG-032, REG-033, REG-035, REG-036 | 12 | 1 | 0 |
 | Deregistration (`POST /session-remove`) | REG-013 to REG-015, REG-034 | 4 | 0 | 0 |
 | Reading (`GET /status`) | REG-016 to REG-020 | 5 | 0 | 0 |
 | Pinning (`POST /pin`) | REG-021 to REG-023 | 3 | 0 | 0 |
-| `last_updated` | REG-024 to REG-027 | 3 | 0 | 1 |
+| `last_updated` | REG-024 to REG-027 | 4 | 0 | 0 |
 | Navigation (`POST /navigate`) | REG-029 to REG-031 | 3 | 0 | 0 |
 
-**Summary:** 32 of 34 active specs implemented; 1 deferred; 2 open gaps (REG-007 and REG-025, bts-2p0).
+**Summary:** 35 of 35 active specs implemented; 1 deferred; no open gaps.
 
 ## Key Findings
 

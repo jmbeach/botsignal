@@ -160,12 +160,14 @@ fn match_process_does_not_match_partial_directory_name() {
 }
 
 // ---------------------------------------------------------------------------
-// discover_sessions populates permission_mode from transcript
+// discover_sessions does not read permission_mode from the transcript; it
+// comes from the session's pane reading when the session is registered
+// (see pane_state_source_tests.rs)
 // ---------------------------------------------------------------------------
 
 // @spec DISC-017,DISC-013
 #[test]
-fn discover_sessions_populates_permission_mode_from_transcript() {
+fn discover_sessions_does_not_take_permission_mode_from_the_transcript() {
     use botsignal::process_discovery::ProcessInfo;
     use std::time::{Duration, SystemTime};
 
@@ -244,8 +246,7 @@ fn discover_sessions_populates_permission_mode_from_transcript() {
     assert_eq!(session.session_id, session_id);
 
     assert_eq!(
-        session.permission_mode,
-        Some("plan".to_string()),
-        "permission_mode should be parsed from transcript permissionMode field"
+        session.permission_mode, None,
+        "the transcript's permissionMode is not a source; a session with no pane has no mode"
     );
 }

@@ -162,6 +162,9 @@ applied, so it under-reports by the number of sessions reaped in that sweep.
   § Deregistration: `POST /session-remove`, REG-033, REG-034). Pinned by
   `session_resumed_during_a_sweep_is_not_reaped_on_its_old_strike` in
   `tests/reaper_integration_tests.rs`.
+- Removing a session leaves a pane it owned without an owner (`session-state`
+  § Choosing a session's state source, *One session per pane*, SESS-030). Pinned by
+  `a_reaped_owner_leaves_the_pane_without_one` in `tests/pane_state_source_tests.rs`.
 
 ## Decisions & Alternatives
 

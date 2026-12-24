@@ -4,7 +4,7 @@ The `current_state` values, the hook and poller transitions that write them, cho
 
 ## Status
 
-**MAPPED** - 2026-12-23. The LLD and EARS specs were drafted from a line-by-line reading of the transition handlers, the poller, and `infer_session_state`. Spec-to-test verification has not been run. bts-2p0 makes the pane the primary state source: SESS-003, SESS-011, SESS-018, SESS-019 and SESS-023 to SESS-037 are open gaps until it lands.
+**MAPPED** - 2026-12-23. The LLD and EARS specs were drafted from a line-by-line reading of the transition handlers, the poller, and `infer_session_state`. Spec-to-test verification has not been run. The pane-primary state source (bts-2p0) is implemented: every spec in the segment is `[x]`.
 
 ## References
 
@@ -15,18 +15,20 @@ The `current_state` values, the hook and poller transitions that write them, cho
 - `docs/intent/session-state/session-state-design.md`
 
 ### EARS
-- `docs/intent/session-state/session-state-specs.md` (34 specs)
+- `docs/intent/session-state/session-state-specs.md` (36 specs)
 
 ### Tests
 - `tests/infer_session_state_tests.rs` — the inference rules, the largest test file in the segment
 - `tests/session_state_tests.rs`, `tests/state_update_tests.rs` — hook-driven transitions
 - `tests/state_poller_tests.rs` — the poll loop and its mtime skip
+- `tests/pane_state_source_tests.rs` — the pane-or-transcript choice, the hook grace window, pane ownership, permission mode from the pane, registration and discovery readings, source logging, and the poller's timing
 - `tests/anchor_notify_tests.rs`, `tests/anchor_state_update_tests.rs`, `tests/anchor_state_poller_tests.rs`, `tests/anchor_discovery_tests.rs` — the anchor shift on each of the four producers
 - `tests/status_anchor_tests.rs` — both anchor fields always present in `GET /status`
 
 ### Code
 - `src/routes.rs` (`notify`, `state_update`, the compare-and-retry anchor blocks)
-- `src/state_poller.rs`
+- `src/state_poller.rs` (`poll_state_shared`, `register_discovered`)
+- `src/models.rs` (`SessionTracking`, `State::pane_reader`)
 - `src/process_discovery.rs` (`infer_session_state`)
 
 ## Architecture
@@ -44,17 +46,17 @@ The `current_state` values, the hook and poller transitions that write them, cho
 
 | Category | Spec IDs | Implemented | Deferred | Gaps |
 |----------|----------|-------------|----------|------|
-| State model & registration | SESS-002, SESS-003, SESS-011 | 1 | 0 | 2 |
+| State model & registration | SESS-002, SESS-003, SESS-011 | 3 | 0 | 0 |
 | Hook-driven transitions | SESS-005 to SESS-010 | 6 | 0 | 0 |
 | Transcript inference (fallback) | SESS-004, SESS-012 to SESS-017 | 7 | 0 | 0 |
-| State poller | SESS-018, SESS-019, SESS-033 | 0 | 0 | 3 |
-| State source selection | SESS-023 to SESS-027, SESS-034, SESS-036, SESS-037 | 0 | 0 | 8 |
-| Pane ownership | SESS-028 to SESS-030 | 0 | 0 | 3 |
-| Permission mode from the pane | SESS-031, SESS-035 | 0 | 0 | 2 |
-| Bookkeeping | SESS-032 | 0 | 0 | 1 |
+| State poller | SESS-018, SESS-019, SESS-033 | 3 | 0 | 0 |
+| State source selection | SESS-023 to SESS-027, SESS-034, SESS-036 to SESS-038 | 9 | 0 | 0 |
+| Pane ownership | SESS-028 to SESS-030, SESS-039 | 4 | 0 | 0 |
+| Permission mode from the pane | SESS-031, SESS-035 | 2 | 0 | 0 |
+| Bookkeeping | SESS-032 | 1 | 0 | 0 |
 | State-change anchors | SESS-001 | 1 | 0 | 0 |
 
-**Summary:** 15 of 34 specs implemented; 19 open gaps (bts-2p0).
+**Summary:** 36 of 36 specs implemented; no open gaps.
 
 ## Key Findings
 
@@ -68,21 +70,14 @@ The `current_state` values, the hook and poller transitions that write them, cho
 8. **`last_updated` means "last hook or poll touched me", not "last state change"** — idempotent same-state calls refresh it and still broadcast a `StateChanged` (`SESS-010`), and the poller writes the transcript mtime rather than wall-clock now (`REG-025`).
 9. **Two producers, two event types** — hook transitions broadcast `StateChanged`, poller transitions broadcast `SessionUpdated` with the full session. A client must handle both shapes.
 10. **The doc comment on `infer_session_state` claims a 16 KB tail; the code reads 128 KB** — and `TRANS-012` documents the 128 KB figure.
-11. **`state_poller::testing` exports a legacy 3-tuple apply helper** beside the current 4-tuple one, and `check_transcripts_pub` discards the anchor it computed, so the anchor path is not observable end-to-end through the test seams.
-12. **The LLD and the code disagree on when the poller drops an update.** The LLD says the apply phase compares `current_state` with the phase-1 snapshot and drops the update if any concurrent writer moved it. `apply_state_updates` drops it only when the stored state already equals the inferred one, so a hook that moved the session to a third state is overwritten. No spec settles which is intended.
 
 ## Work Required
-
-### Must Fix
-1. Implement the pane-primary state source (bts-2p0): SESS-003, SESS-011, SESS-018, SESS-019, SESS-023 to SESS-037, and REG-025.
 
 ### Should Fix
 2. Factor the duplicated compare-and-retry anchor block in `notify` and `state_update` into one helper, and decide whether the ABA blindness matters.
 3. Log poller failures — mtime errors and vanished sessions are currently indistinguishable from a healthy quiet tick.
 4. Carry the computed mtime through a dropped apply so the next tick does not redo the inference.
 5. Correct the `infer_session_state` doc comment to 128 KB.
-6. Decide the poller's apply-phase drop rule, specify it, and align the LLD or the code.
 
 ### Nice to Have
-7. Remove the legacy 3-tuple testing helper and let `check_transcripts_pub` surface its anchor, so the anchor path is observable end-to-end.
 8. Consider renaming the anchor pair, or documenting the naming prominently at every consumer, since reading the wrong field fails silently.

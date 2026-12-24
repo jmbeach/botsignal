@@ -56,7 +56,7 @@ Request body (`SessionAddRequest`):
 
 The response is `200 OK` with an empty body, unconditionally — there is no failure mode short of a body that will not deserialize (which axum rejects with `422` before the handler runs), such as one whose `pid` is negative, fractional, too large, or not a number.
 
-Registration first records the session as its pane's owner in `State` (SESS-028), then takes one pane reading for both state and permission mode, as discovery does (SESS-011); the rest of the enrichment happens before the lock is taken again:
+Registration first records the session as its pane's owner in `State` (SESS-028), then takes one pane reading for both state and permission mode, as discovery does (SESS-011); the rest of the enrichment happens before the lock is taken again. The pane reading and the tmux lookups run subprocesses, so registration waits on them with the pane already claimed; it runs as its own task that the request handler awaits, so a client that disconnects during that wait (a hook cancelled by Claude Code, or a CLI timeout) cannot leave the pane owned by a session that was never saved:
 
 - **`permission_mode`** — the body value wins; when absent, it comes from a pane reading of the session's tmux pane (pane-reading segment), and stays null when there is no pane or the reading shows no mode. After registration the state poller keeps it current from the pane (session-state segment, SESS-031), and later hooks that report a mode set it too; the most recent wins.
 - **`branch`** — `resolve_git_branch(cwd)`, which shells out to git; `None` outside a repo or when `cwd` is absent.
@@ -115,14 +115,15 @@ Mixing wall-clock and file-mtime into one field is intentional and load-bearing:
 
 ## Relies on
 
-- Registration's permission-mode fallback is the pane reading's status-bar mode (`pane-reading` § Permission mode from the status bar, PANE-020, PANE-021). Pinned by a registration test that feeds a fixture capture through a fake runner (to be written with this change).
+- Registration's permission-mode fallback is the pane reading's status-bar mode (`pane-reading` § Permission mode from the status bar, PANE-020, PANE-021). Pinned by `registration_takes_permission_mode_from_the_body_then_the_pane` in `tests/pane_state_source_tests.rs`, which classifies a fixture capture.
+- Deregistration leaves a pane the removed session owned without an owner (`session-state` § Choosing a session's state source, *One session per pane*, SESS-030). Pinned by `removing_the_owner_leaves_the_pane_without_one` in `tests/pane_state_source_tests.rs`.
 
 ## Segment boundaries
 
 - **session-state** owns `current_state` and both anchors: the value set, the inference rules, the transition sources, and what registration seeds them to (`SESS-001`, `SESS-003`). This segment owns only their presence on the record and their wire policy.
 - **discovery** owns how sessions found at startup are constructed and matched (`DISC-*`); they land in this registry through the same map, with `last_updated` on the mtime clock.
 - **reaper** owns automatic removal and its grace period (`REAP-*`), including when a stale-candidate record is added; this segment holds the records on `State` and clears a session's on registration and removal.
-- **transcripts** owns the JSONL reading utilities — the tail read behind `last_lines`, the permission-mode parse, the last-uuid scan (`TRANS-*`). This segment owns where their results land.
+- **transcripts** owns the JSONL reading utilities — the tail read behind `last_lines` and the last-uuid scan (`TRANS-*`). This segment owns where their results land.
 - **websocket** owns event types, payload encoding, and delivery guarantees (`WS-*`); `SessionAdded`, `SessionRemoved`, and the `StateChanged` that pinning reuses are emitted from here.
 - **cli** owns hook payload parsing, the client-side `terminal_app` resolution that produces the `"tmux"` sentinel, and sending the session's pid (`CLI-*`); this segment stores what it sends.
 - **auth** owns the Bearer requirement in front of all five endpoints (`AUTH-*`).
@@ -133,6 +134,7 @@ Mixing wall-clock and file-mtime into one field is intentional and load-bearing:
 
 | Decision | Chosen | Alternatives Considered | Rationale |
 |----------|--------|------------------------|-----------|
+| Client disconnect during registration | Registration runs as a spawned task the handler awaits | Claim the pane only when saving the session | Claiming first keeps SESS-028's order, so the poller never reads the pane for its previous owner while the new session is being enriched; a spawned task finishes whether or not the handler is dropped, and costs one task per registration. |
 | Registry storage | In-memory `HashMap` behind one mutex, rebuilt by discovery | SQLite; file-backed map | Per the HLD tenet, sessions are OS processes and persisted rows outlive them. Restart-and-rediscover is self-healing; nothing needs migration. |
 | `session-add` on an existing id | Whole-record overwrite | Merge non-null fields into the existing record | [inferred] The hook can re-fire (resume, `/clear`) with the authoritative current payload; overwrite guarantees stale enrichment never survives. The cost — losing `pinned` and the anchors — was not weighed at the time and is now tracked as debt. |
 | Two serde policies on one struct | Omit context/enrichment fields; emit identity/lifecycle fields as null | One policy for all fields | Absence of `branch`/`tmux_*` is itself the information ("no repo", "no tmux"), while consumers of the anchors and `current_state` need those keys unconditionally to distinguish "not set" from "not supported". |

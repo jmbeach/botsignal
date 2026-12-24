@@ -70,6 +70,7 @@ arrows:
       - reaper
     blockedBy:
       - pane-reading
+      - session-state
     detail: session-registry.md
     next: "Revisit REG-028 (currently deferred): a duplicate POST /session-add resets pinned and both state-change anchors, which the LLD records as a real defect rather than an accepted behaviour."
     drift: "WS-016 says a /ws snapshot carries last_lines: null for a missing transcript, while REG-003, REG-019 and the code omit the key on every payload. The existing /status test cannot tell the two apart."
@@ -78,13 +79,14 @@ arrows:
     status: MAPPED
     sampled: 2026-12-23
     audited: null
-    blocks: []
+    blocks:
+      - reaper
+      - session-registry
     blockedBy:
       - pane-reading
       - platform
     detail: session-state.md
-    next: "Implement the pane-primary state source (bts-2p0): SESS-003, SESS-011, SESS-018, SESS-019, SESS-023 to SESS-037 and REG-025, now that pane-reading and PLAT-TMUX-009 are in."
-    drift: "The LLD says the poller drops an update when any concurrent writer moved the state; apply_state_updates drops it only when the stored state already equals the inferred one."
+    next: "Carry the computed mtime through a dropped apply so the next tick does not redo the inference."
 
   pane-reading:
     status: MAPPED
@@ -97,7 +99,7 @@ arrows:
     blockedBy:
       - platform
     detail: pane-reading.md
-    next: "No open gap specs. Session-state does not use the readings yet (SESS-023 and the rest of bts-2p0)."
+    next: "Settle the copy-mode open question with a capture taken while a pane is scrolled up."
     drift: null
 
   activity-window:
@@ -142,6 +144,7 @@ arrows:
     blockedBy:
       - discovery
       - session-registry
+      - session-state
     detail: reaper.md
     next: "Distinguish a failed process listing from an empty one (bts-bsf), so two failed enumerations in a row cannot remove every session."
     drift: null
