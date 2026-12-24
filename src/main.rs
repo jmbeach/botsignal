@@ -76,7 +76,38 @@ fn load_client_config() -> (String, String) {
     (api_key, bind_addr)
 }
 
-// @spec DAEMON-001, DAEMON-002, DAEMON-003, DAEMON-004, DAEMON-005, DAEMON-006, DAEMON-007, DAEMON-008, DAEMON-009, DAEMON-010, DAEMON-011, AUTH-008, AUTH-009, AUTH-020, CLI-003, CLI-004, CLI-005, CLI-006, CLI-007, CLI-008, CLI-010, CLI-011, CLI-012, CLI-013, CLI-014, CLI-021, CLI-022, CLI-023, CLI-024, CLI-027, CLI-029, CLI-030
+/// POST `body` to the daemon at `path` on behalf of `subcommand`, returning
+/// only if the daemon accepts it. Otherwise report why to stderr and exit 1:
+/// Claude Code would take exit 2 from a hook as a request to block.
+// @spec CLI-022, CLI-023, CLI-024, CLI-027, CLI-028, CLI-031
+async fn post_to_daemon(
+    subcommand: &str,
+    path: &str,
+    body: &impl serde::Serialize,
+    api_key: &str,
+    bind_addr: &str,
+) {
+    let url = format!("http://{}:{}{}", bind_addr, botsignal::get_port(), path);
+    let result = reqwest::Client::new()
+        .post(&url)
+        .header("Authorization", format!("Bearer {}", api_key))
+        .json(body)
+        .send()
+        .await;
+    match result {
+        Ok(resp) if resp.status().is_success() => {}
+        Ok(resp) => {
+            eprintln!("Error: {} failed with status {}", subcommand, resp.status());
+            std::process::exit(1);
+        }
+        Err(e) => {
+            eprintln!("Error: could not connect to botsignal daemon: {}", e);
+            std::process::exit(1);
+        }
+    }
+}
+
+// @spec DAEMON-001, DAEMON-002, DAEMON-003, DAEMON-004, DAEMON-005, DAEMON-006, DAEMON-007, DAEMON-008, DAEMON-009, DAEMON-010, DAEMON-011, AUTH-008, AUTH-009, AUTH-020, CLI-003, CLI-004, CLI-005, CLI-006, CLI-007, CLI-008, CLI-010, CLI-011, CLI-012, CLI-013, CLI-014, CLI-021, CLI-029, CLI-030
 #[tokio::main]
 async fn main() {
     let cli = Cli::parse();
@@ -190,22 +221,7 @@ async fn main() {
                 pid: botsignal::process_discovery::find_claude_ancestor(),
             };
 
-            let port = botsignal::get_port();
-            let url = format!("http://{}:{}/session-add", bind_addr, port);
-            let client = reqwest::Client::new();
-            match client
-                .post(&url)
-                .header("Authorization", format!("Bearer {}", api_key))
-                .json(&req)
-                .send()
-                .await
-            {
-                Ok(_) => {}
-                Err(e) => {
-                    eprintln!("Error: could not connect to botsignal daemon: {}", e);
-                    std::process::exit(1);
-                }
-            }
+            post_to_daemon("session-add", "/session-add", &req, &api_key, &bind_addr).await;
         }
         Commands::SessionRemove { tmux_pane: _ } => {
             let (api_key, bind_addr) = load_client_config();
@@ -227,22 +243,14 @@ async fn main() {
                 session_id: payload.session_id,
             };
 
-            let port = botsignal::get_port();
-            let url = format!("http://{}:{}/session-remove", bind_addr, port);
-            let client = reqwest::Client::new();
-            match client
-                .post(&url)
-                .header("Authorization", format!("Bearer {}", api_key))
-                .json(&req)
-                .send()
-                .await
-            {
-                Ok(_) => {}
-                Err(e) => {
-                    eprintln!("Error: could not connect to botsignal daemon: {}", e);
-                    std::process::exit(1);
-                }
-            }
+            post_to_daemon(
+                "session-remove",
+                "/session-remove",
+                &req,
+                &api_key,
+                &bind_addr,
+            )
+            .await;
         }
         Commands::StateActive { tmux_pane: _ } => {
             let (api_key, bind_addr) = load_client_config();
@@ -265,22 +273,7 @@ async fn main() {
                 state: "active".to_string(),
             };
 
-            let port = botsignal::get_port();
-            let url = format!("http://{}:{}/state-update", bind_addr, port);
-            let client = reqwest::Client::new();
-            match client
-                .post(&url)
-                .header("Authorization", format!("Bearer {}", api_key))
-                .json(&req)
-                .send()
-                .await
-            {
-                Ok(_) => {}
-                Err(e) => {
-                    eprintln!("Error: could not connect to botsignal daemon: {}", e);
-                    std::process::exit(1);
-                }
-            }
+            post_to_daemon("state-active", "/state-update", &req, &api_key, &bind_addr).await;
         }
         Commands::Notify { tmux_pane } => {
             let (api_key, bind_addr) = load_client_config();
@@ -307,49 +300,20 @@ async fn main() {
             };
             req.tmux_pane = tmux_pane;
 
-            let port = botsignal::get_port();
-            let url = format!("http://{}:{}/notify", bind_addr, port);
-            let client = reqwest::Client::new();
-            match client
-                .post(&url)
-                .header("Authorization", format!("Bearer {}", api_key))
-                .json(&req)
-                .send()
-                .await
-            {
-                Ok(_) => {}
-                Err(e) => {
-                    eprintln!("Error: could not connect to botsignal daemon: {}", e);
-                    std::process::exit(1);
-                }
-            }
+            post_to_daemon("notify", "/notify", &req, &api_key, &bind_addr).await;
         }
         Commands::Navigate { session_id } => {
             let (api_key, bind_addr) = load_client_config();
 
-            let port = botsignal::get_port();
-            let url = format!("http://{}:{}/navigate", bind_addr, port);
-            let client = reqwest::Client::new();
-            match client
-                .post(&url)
-                .header("Authorization", format!("Bearer {}", api_key))
-                .json(&serde_json::json!({"session_id": session_id}))
-                .send()
-                .await
-            {
-                Ok(resp) => {
-                    if resp.status().is_success() {
-                        eprintln!("Navigated to session {}", session_id);
-                    } else {
-                        eprintln!("Error: navigate failed with status {}", resp.status());
-                        std::process::exit(1);
-                    }
-                }
-                Err(e) => {
-                    eprintln!("Error: could not connect to botsignal daemon: {}", e);
-                    std::process::exit(1);
-                }
-            }
+            post_to_daemon(
+                "navigate",
+                "/navigate",
+                &serde_json::json!({"session_id": session_id}),
+                &api_key,
+                &bind_addr,
+            )
+            .await;
+            eprintln!("Navigated to session {}", session_id);
         }
         Commands::Keygen => {
             let config_path = botsignal::settings::config_path();

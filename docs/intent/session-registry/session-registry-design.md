@@ -74,7 +74,7 @@ In the same critical section the handler clears any stale-candidate record held 
 
 ## Deregistration: `POST /session-remove`
 
-Body is `{"session_id": "..."}`. The handler removes the key, clears any stale-candidate record for that `session_id`, and responds `200 OK`; a `SessionRemoved` broadcast is emitted only when a record was actually present, so removing an unknown session is a silent no-op on the event stream. The endpoint is deliberately idempotent — the `SessionEnd` hook can fire for a session the daemon never saw (started before the daemon, or already reaped), and the CLI does not inspect response status, so a `404` would be both unactionable and invisible.
+Body is `{"session_id": "..."}`. The handler removes the key, clears any stale-candidate record for that `session_id`, and responds `200 OK`; a `SessionRemoved` broadcast is emitted only when a record was actually present, so removing an unknown session is a silent no-op on the event stream. The endpoint is deliberately idempotent — the `SessionEnd` hook can fire for a session the daemon never saw (started before the daemon, or already reaped), and the CLI reports any non-2xx status as a hook error (`CLI-028`), so a `404` would show the user an error they cannot act on.
 
 Removal is not exclusive to this endpoint: the reaper deletes sessions whose backing process is gone (reaper segment), through the same map and the same `SessionRemoved` event.
 
@@ -137,7 +137,7 @@ Mixing wall-clock and file-mtime into one field is intentional and load-bearing:
 | `session-add` on an existing id | Whole-record overwrite | Merge non-null fields into the existing record | [inferred] The hook can re-fire (resume, `/clear`) with the authoritative current payload; overwrite guarantees stale enrichment never survives. The cost — losing `pinned` and the anchors — was not weighed at the time and is now tracked as debt. |
 | Two serde policies on one struct | Omit context/enrichment fields; emit identity/lifecycle fields as null | One policy for all fields | Absence of `branch`/`tmux_*` is itself the information ("no repo", "no tmux"), while consumers of the anchors and `current_state` need those keys unconditionally to distinguish "not set" from "not supported". |
 | `last_lines` populated per-response | Read transcripts after cloning and dropping the lock | Store `last_lines` on the record and refresh it on write | Keeps file I/O out of the critical section on the hottest endpoint, and keeps the stored record small — the tail would otherwise be duplicated in memory per session and go stale between reads. |
-| `session-remove` for unknown ids | `200 OK` | `404` like `/pin` and `/state-update` | The `SessionEnd` hook legitimately fires for sessions the daemon never registered, and the CLI ignores response status; an error would be noise no one can act on. |
+| `session-remove` for unknown ids | `200 OK` | `404` like `/pin` and `/state-update` | The `SessionEnd` hook legitimately fires for sessions the daemon never registered, and the CLI reports any non-2xx status as a hook error (`CLI-028`); a `404` would be noise no one can act on. |
 | `pid` on the wire | Emitted, `null` when unknown | Internal-only field; omit when absent | It identifies the session's process, so it follows the identity-field policy, and a client can see whether a session is tied to a process or tracked by directory alone. |
 | Stale-candidate record on re-registration | Cleared by `/session-add` and `/session-remove` | Leave clearing to the reaper's next sweep | A sweep that listed processes just before a session re-registered cannot see its new process; a surviving record would make that sweep delete a live session. |
 | Pin as a `Session` field | Boolean on the record, set by a dedicated endpoint | Separate pinned-ids set in `State` | [inferred] Every consumer that reads a session wants the flag with it; a side table would need joining in `/status`, `/ws` snapshots, and every event payload. |
@@ -147,7 +147,7 @@ Mixing wall-clock and file-mtime into one field is intentional and load-bearing:
 ## Open Questions & Future Decisions
 
 1. **Should `session-add` merge rather than overwrite?** The known-bad cases are `pinned` and the anchor pair (below). A merge would need a rule per field for "body omitted it" versus "body cleared it", which the current `#[serde(default)]`-everything request shape cannot express.
-2. **Should `session-remove` align with `/pin` and `/state-update` on `404`?** Aligning would make the status codes predictable at the cost of the hook-fires-for-unknown-session case; the CLI would need to start inspecting status before the change means anything.
+2. **Should `session-remove` align with `/pin` and `/state-update` on `404`?** Aligning would make the status codes predictable at the cost of the hook-fires-for-unknown-session case, where the CLI would report the `404` as a hook error (`CLI-028`).
 3. **Should pinning have its own event type?** Related to the `StateChanged` reuse above; the answer depends on whether any client actually wants to react differently to the two.
 4. **Should `last_lines` be a query-parameter opt-in on `/status`?** Every caller pays for N transcript tail reads whether or not it renders them.
 

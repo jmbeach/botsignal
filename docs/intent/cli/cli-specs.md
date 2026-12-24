@@ -42,7 +42,7 @@ prefix: CLI
 ## navigate
 
 - [x] **CLI-021**: When the user runs `botsignal navigate --session-id <id>`, the CLI shall POST `{"session_id": "<id>"}` to `/navigate` and, on a 2xx response, print a success message naming the session to stderr.
-- [x] **CLI-022**: If `/navigate` responds with a non-2xx status, then the CLI shall print the status to stderr and exit 1.
+- [x] **CLI-022**: If `/navigate` responds with a non-2xx status, then the CLI shall print `Error: navigate failed with status {status}` to stderr, where `{status}` is the status code and its standard reason phrase, print nothing else about the response, and exit 1.
 
 ## Client configuration and transport
 
@@ -51,4 +51,5 @@ prefix: CLI
 - [x] **CLI-025**: When any client subcommand builds its request URL, the CLI shall take the bind address from `BOTSIGNAL_BIND` when set and non-empty, otherwise the `bind` config value, otherwise `127.0.0.1`.
 - [x] **CLI-026**: When any client subcommand resolves its API key, the CLI shall use `BOTSIGNAL_API_KEY` when set and non-empty, and otherwise read the key from the config file, generating and persisting one when the file has none.
 - [x] **CLI-027**: If a client subcommand's HTTP request fails at the transport layer (the daemon is not reachable), then the CLI shall print a connection error to stderr and exit 1.
-- [ ] **CLI-028**: If the daemon responds to `session-add`, `session-remove`, `state-active`, or `notify` with a non-success status, then the CLI shall report the status to stderr and exit non-zero.
+- [x] **CLI-028**: If the daemon responds to a request from `session-add`, `session-remove`, `state-active`, or `notify` with any non-2xx status, `404` included, then the CLI shall print `Error: {subcommand} failed with status {status}` to stderr, where `{subcommand}` is the subcommand's name and `{status}` is the status code and its standard reason phrase (for example `Error: state-active failed with status 404 Not Found`), print nothing else about the response, and exit 1.
+- [x] **CLI-031**: When the daemon responds to a request from `session-add`, `session-remove`, `state-active`, or `notify` with a 2xx status, the CLI shall print nothing to stdout other than log output enabled through `RUST_LOG`, print nothing about the response to stderr, and exit 0.

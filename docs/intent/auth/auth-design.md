@@ -89,7 +89,7 @@ Because the fallback is `ensure_api_key` and not a read-only lookup, any hook su
 - **A hook subcommand can create your API key.** `load_client_config` falls back to `ensure_api_key`, so running any hook before the daemon has ever started writes the config file and mints the key as a side effect.
 - **An empty `BOTSIGNAL_API_KEY` is not "no key".** It is treated as unset and falls through to the config file, rather than sending an empty token that would 401.
 - **The startup key is printed to stderr, the `keygen` key to stdout.** Redirecting the daemon's stdout will not capture the generated key.
-- **Rotation is silently disruptive.** `keygen` replaces the key while a daemon is running with the old one in memory; the daemon keeps accepting only the old key until restarted, while newly spawned hook processes read the new one and get 401 — and hook clients do not inspect response status, so those failures are invisible.
+- **Rotation breaks hooks until the daemon restarts.** `keygen` replaces the key while a daemon is running with the old one in memory; the daemon keeps accepting only the old key until restarted, while newly spawned hook processes read the new one and get 401, which each one reports to stderr with a non-zero exit (`CLI-028`).
 - **A non-UTF-8 `Authorization` header reports "invalid authorization format"**, the same body as a header with the wrong scheme.
 - **The permission gate is Unix-only.** On non-Unix targets it compiles to an unconditional `Ok`.
 - **`/ws` is unaffected by the middleware.** A valid Bearer header does not authenticate a WebSocket upgrade, and a missing one does not block it.
