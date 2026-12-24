@@ -475,16 +475,13 @@ async fn custom_port_via_env_var() {
 }
 
 // ---------------------------------------------------------------------------
-// A hook run before the daemon has ever started creates the settings file, and
-// the daemon started afterwards must find it at the path settings resolves
-// (settings § Config file location, CFG-004). If the two looked in different
-// places, the daemon would generate and announce a key of its own.
+// A hook run before the daemon has ever started creates the settings file at the
+// path settings resolves (settings § Config file location, CFG-004), and the
+// daemon started afterwards must accept the key stored there and leave it alone.
 // ---------------------------------------------------------------------------
 // @spec CLI-026
 #[tokio::test]
 async fn a_hook_run_before_the_daemon_creates_the_settings_file_the_daemon_reads() {
-    use std::io::{BufRead, BufReader};
-
     let home = tempfile::tempdir().unwrap();
     let port = find_unused_port();
     let command = |args: &[&str]| {
@@ -497,33 +494,38 @@ async fn a_hook_run_before_the_daemon_creates_the_settings_file_the_daemon_reads
             .env_remove("BOTSIGNAL_API_KEY");
         cmd
     };
+    let settings_file = home.path().join(".config/botsignal/settings.toml");
+    let stored_key = || botsignal::settings::load_settings(&settings_file).api_key;
 
     let hook = run_with_stdin(command(&["session-remove"]), &hook_json("early-hook")).await;
     assert!(!hook.status.success(), "no daemon should be running yet");
+    let hook_key = stored_key().expect("the hook should store a key in ~/.config");
 
     let mut daemon = command(&["start"])
         .stdout(Stdio::null())
-        .stderr(Stdio::piped())
+        .stderr(Stdio::null())
         .spawn()
         .expect("failed to spawn start");
-    let stderr = BufReader::new(daemon.stderr.take().unwrap());
-    let mut startup = Vec::new();
-    for line in stderr.lines().map_while(Result::ok) {
-        let listening = line.contains("listening on");
-        startup.push(line);
-        if listening {
+    // Poll until the daemon answers (up to 10 seconds)
+    let client = reqwest::Client::new();
+    let mut status = None;
+    for _ in 0..100 {
+        let request = client
+            .get(format!("http://127.0.0.1:{port}/status"))
+            .bearer_auth(&hook_key);
+        if let Ok(response) = request.send().await {
+            status = Some(response.status());
             break;
         }
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
     }
     daemon.kill().expect("failed to kill daemon");
     daemon.wait().ok();
 
-    assert!(
-        startup.last().is_some_and(|l| l.contains("listening on")),
-        "daemon did not start: {startup:?}"
+    assert_eq!(
+        status,
+        Some(reqwest::StatusCode::OK),
+        "the daemon should accept the hook's key"
     );
-    assert!(
-        !startup.iter().any(|l| l.contains("Generated new API key")),
-        "daemon did not find the hook's key: {startup:?}"
-    );
+    assert_eq!(stored_key(), Some(hook_key), "the daemon replaced the key");
 }
