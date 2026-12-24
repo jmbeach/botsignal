@@ -53,11 +53,12 @@ arrows:
     status: MAPPED
     sampled: 2026-08-02
     audited: null
-    blocks: []
+    blocks:
+      - cli
     blockedBy: []
     detail: settings.md
-    next: "Implement CFG-004 — resolve a fresh install's config path to ~/.config/botsignal/settings.toml, the location README and the HLD both document — or change the documentation to match the platform config dir."
-    drift: "README, high-level-design.md and the auth LLD all name ~/.config/botsignal/settings.toml, but on a machine with no existing config file the effective path is dirs::config_dir()/botsignal/settings.toml."
+    next: "Add a resolver function for port in settings.rs, so that every setting resolves through the same shape and the same test files."
+    drift: null
 
   session-registry:
     status: MAPPED

@@ -212,10 +212,13 @@ async fn start_subcommand_is_accepted() {
 async fn start_subcommand_begins_listening() {
     let port = find_unused_port();
     let bin = binary_path();
+    let config_dir = tempfile::tempdir().unwrap();
+    let config = config_dir.path().join("settings.toml");
 
     let child = tokio::task::spawn_blocking(move || {
         Command::new(bin)
             .arg("start")
+            .env("BOTSIGNAL_CONFIG", config)
             .env("BOTSIGNAL_PORT", port.to_string())
             .env_remove("TMUX")
             .stderr(Stdio::piped())
@@ -555,6 +558,61 @@ async fn custom_port_via_env_var() {
     assert_eq!(session.tmux_pane.as_deref(), Some("%99"));
 
     server_handle.abort();
+}
+
+// ---------------------------------------------------------------------------
+// A hook run before the daemon has ever started creates the settings file at the
+// path settings resolves (settings § Config file location, CFG-004), and the
+// daemon started afterwards must accept the key stored there and leave it alone.
+// ---------------------------------------------------------------------------
+// @spec CLI-026
+#[tokio::test]
+async fn a_hook_run_before_the_daemon_creates_the_settings_file_the_daemon_reads() {
+    let home = tempfile::tempdir().unwrap();
+    let port = find_unused_port();
+    let command = |args: &[&str]| {
+        let mut cmd = cli_command(args, port);
+        cmd.current_dir(home.path())
+            .env("HOME", home.path())
+            .env("XDG_CONFIG_HOME", home.path().join("xdg"))
+            .env_remove("BOTSIGNAL_CONFIG")
+            .env_remove("BOTSIGNAL_API_KEY");
+        cmd
+    };
+    let settings_file = home.path().join(".config/botsignal/settings.toml");
+    let stored_key = || botsignal::settings::load_settings(&settings_file).api_key;
+
+    let hook = run_with_stdin(command(&["session-remove"]), &hook_json("early-hook")).await;
+    assert!(!hook.status.success(), "no daemon should be running yet");
+    let hook_key = stored_key().expect("the hook should store a key in ~/.config");
+
+    let mut daemon = command(&["start"])
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .expect("failed to spawn start");
+    // Poll until the daemon answers (up to 10 seconds)
+    let client = reqwest::Client::new();
+    let mut status = None;
+    for _ in 0..100 {
+        let request = client
+            .get(format!("http://127.0.0.1:{port}/status"))
+            .bearer_auth(&hook_key);
+        if let Ok(response) = request.send().await {
+            status = Some(response.status());
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    }
+    daemon.kill().expect("failed to kill daemon");
+    daemon.wait().ok();
+
+    assert_eq!(
+        status,
+        Some(reqwest::StatusCode::OK),
+        "the daemon should accept the hook's key"
+    );
+    assert_eq!(stored_key(), Some(hook_key), "the daemon replaced the key");
 }
 
 // ---------------------------------------------------------------------------

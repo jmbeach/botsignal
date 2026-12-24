@@ -1,11 +1,50 @@
 mod common;
 
 use std::io::Write;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 use botsignal::models::{AppState, NotifyRequest, State};
 use botsignal::platform::Platform;
-use botsignal::settings::{get_terminal_app, load_settings};
+use botsignal::settings::{get_terminal_app, load_settings, resolve_config_path};
+
+// ---------------------------------------------------------------------------
+// Config file location
+// ---------------------------------------------------------------------------
+
+// @spec CFG-001
+#[test]
+fn botsignal_config_names_the_settings_file_even_when_it_does_not_exist() {
+    let home = tempfile::tempdir().unwrap();
+    let missing = home.path().join("elsewhere/custom.toml");
+
+    let path = resolve_config_path(Some(missing.to_str().unwrap()), Some(home.path()));
+
+    assert_eq!(path, missing);
+}
+
+// @spec CFG-004
+#[test]
+fn the_settings_file_is_under_dot_config_whether_or_not_it_exists() {
+    let home = tempfile::tempdir().unwrap();
+    let expected = home.path().join(".config/botsignal/settings.toml");
+
+    assert_eq!(resolve_config_path(None, Some(home.path())), expected);
+    assert_eq!(resolve_config_path(Some(""), Some(home.path())), expected);
+
+    std::fs::create_dir_all(expected.parent().unwrap()).unwrap();
+    std::fs::write(&expected, "").unwrap();
+    assert_eq!(resolve_config_path(None, Some(home.path())), expected);
+}
+
+// @spec CFG-003
+#[test]
+fn without_a_home_directory_the_settings_file_is_relative_to_the_working_directory() {
+    let expected = PathBuf::from("./botsignal/settings.toml");
+
+    assert_eq!(resolve_config_path(None, None::<&Path>), expected);
+    assert_eq!(resolve_config_path(Some(""), None::<&Path>), expected);
+}
 
 // ---------------------------------------------------------------------------
 // Test settings loading - missing file returns default terminal

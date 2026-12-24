@@ -102,7 +102,7 @@ The design tree (`docs/intent/`) is flat: fourteen leaf segments under this HLD,
 | `platform` (PLAT) | Platform trait, macOS and Noop implementations, click-to-focus, tmux utilities | `platform/`, `tmux.rs`, `icon.rs` |
 | `websocket` (WS) | broadcast events, /ws endpoint, snapshot, streaming, lag recovery | `routes.rs`, `models.rs` |
 
-Configuration lives in a `settings.toml` (port, terminal, sound, `api_key`) with per-setting precedence chains and a 0600 permission gate that blocks startup; the file's location is resolved at runtime (`BOTSIGNAL_CONFIG` > an existing `~/.config/botsignal/settings.toml` > the platform config dir) — see the settings segment for the exact rules.
+Configuration lives in a `settings.toml` (port, terminal, sound, `api_key`) with per-setting precedence chains and a 0600 permission gate that blocks startup; the file's location is resolved at runtime (`BOTSIGNAL_CONFIG` > `~/.config/botsignal/settings.toml`) — see the settings segment for the exact rules.
 
 ## Key Design Decisions
 
