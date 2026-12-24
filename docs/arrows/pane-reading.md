@@ -16,7 +16,7 @@ Capturing a session's tmux pane and classifying what it shows into a state and a
 - `docs/intent/pane-reading/pane-reading-design.md`
 
 ### EARS
-- `docs/intent/pane-reading/pane-reading-specs.md` (19 specs)
+- `docs/intent/pane-reading/pane-reading-specs.md` (20 specs)
 
 ### Tests
 - None yet. Fixtures will live in `tests/fixtures/pane/`.
@@ -39,10 +39,10 @@ Capturing a session's tmux pane and classifying what it shows into a state and a
 |----------|----------|-------------|----------|------|
 | Capture | PANE-001 to PANE-005 | 0 | 0 | 5 |
 | Screen landmarks | PANE-006 to PANE-009 | 0 | 0 | 4 |
-| State classification | PANE-010 to PANE-017 | 0 | 0 | 8 |
+| State classification | PANE-010 to PANE-018 | 0 | 0 | 9 |
 | Permission mode | PANE-020 to PANE-021 | 0 | 0 | 2 |
 
-**Summary:** 0 of 19 specs implemented; 19 open gaps.
+**Summary:** 0 of 20 specs implemented; 20 open gaps.
 
 ## Work Required
 
