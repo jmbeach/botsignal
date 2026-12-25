@@ -4,7 +4,7 @@ The `Session` record and its wire format, plus the add / remove / status / pin /
 
 ## Status
 
-**MAPPED** - 2026-12-23. The LLD and 36 EARS specs were drafted from a line-by-line reading of `models.rs` and the registry handlers. No open gaps, but one deferred spec (REG-028) records a behaviour the LLD treats as a defect. Spec-to-test verification has not been run.
+**MAPPED** - 2026-12-23. The LLD and 47 EARS specs were drafted from a line-by-line reading of `models.rs` and the registry handlers. No open gaps, but one deferred spec (REG-028) records a behaviour the LLD treats as a defect. Spec-to-test verification has not been run.
 
 ## References
 
@@ -15,7 +15,7 @@ The `Session` record and its wire format, plus the add / remove / status / pin /
 - `docs/intent/session-registry/session-registry-design.md`
 
 ### EARS
-- `docs/intent/session-registry/session-registry-specs.md` (36 specs)
+- `docs/intent/session-registry/session-registry-specs.md` (47 specs)
 
 ### Tests
 - `tests/session_tests.rs`, `tests/session_model_tests.rs` — the record and its serde contract
@@ -26,6 +26,8 @@ The `Session` record and its wire format, plus the add / remove / status / pin /
 - `tests/status_context_tests.rs`, `tests/status_last_lines_tests.rs` — the `GET /status` payload
 - `tests/session_pid_tests.rs` — the `pid` field and the strike clearing on registration and removal
 - `tests/pane_state_source_tests.rs` — permission mode and state from the pane at registration, and `last_updated` on poller writes
+- `tests/session_replacement_tests.rs` — replacing an ended session on the same pane, overlapping registrations, and held pins
+- `tests/claude_ancestor_tests.rs` — replacement driven by real process trees (`REG-037`, `REG-038`)
 - `tests/cli_tests.rs`, `tests/daemon_tests.rs`, `tests/session_state_tests.rs` — registration, removal, `/status`, and the record from other segments' tests (`REG-002`, `REG-005`, `REG-013`, `REG-017`)
 - `tests/ws_streaming_tests.rs` — `SessionAdded` on registration (`REG-012`)
 - `tests/reaper_integration_tests.rs` — a session leaving through the reaper (`REG-015`)
@@ -43,8 +45,8 @@ The `Session` record and its wire format, plus the add / remove / status / pin /
 
 **Key Components:**
 1. `Session` — sixteen fields with a deliberate serde split: `session_id` always present, ten always emitted (null when absent), four omitted entirely when absent, `pinned` always emitted with a `false` default.
-2. `POST /session-add` — builds a fresh record, filling an absent `permission_mode` from the pane reading, `branch` from git, and tmux names from the pane.
-3. `POST /session-remove` / the reaper sweep — the two paths out of the registry, both broadcasting `SessionRemoved`.
+2. `POST /session-add` — builds a fresh record, filling an absent `permission_mode` from the pane reading, `branch` from git, and tmux names from the pane. It also removes the sessions on the same pane known to have ended (same pid, or no running process), which `/resume` and `/clear` leave behind when Claude Code cancels their `SessionEnd` hook.
+3. `POST /session-remove`, replacement by a new session, and the reaper sweep — the three paths out of the registry, all broadcasting `SessionRemoved`. A pin removed through `/session-remove` is held on `State` for the next session with the same pane and pid.
 4. `GET /status` — serializes every session with `last_lines` populated onto a clone.
 5. `POST /pin` — the one mutation that leaves `last_updated` alone.
 6. `POST /navigate` — validates the session and its pane, then hands off to the platform segment.
@@ -55,13 +57,15 @@ The `Session` record and its wire format, plus the add / remove / status / pin /
 |----------|----------|-------------|----------|------|
 | Session record & serialization | REG-001 to REG-004 | 4 | 0 | 0 |
 | Registration (`POST /session-add`) | REG-005 to REG-012, REG-028, REG-032, REG-033, REG-035, REG-036 | 12 | 1 | 0 |
+| Replacing an ended session | REG-037 to REG-042 | 6 | 0 | 0 |
+| Keeping a pin across session ids | REG-043 to REG-047 | 5 | 0 | 0 |
 | Deregistration (`POST /session-remove`) | REG-013 to REG-015, REG-034 | 4 | 0 | 0 |
 | Reading (`GET /status`) | REG-016 to REG-020 | 5 | 0 | 0 |
 | Pinning (`POST /pin`) | REG-021 to REG-023 | 3 | 0 | 0 |
 | `last_updated` | REG-024 to REG-027 | 4 | 0 | 0 |
 | Navigation (`POST /navigate`) | REG-029 to REG-031 | 3 | 0 | 0 |
 
-**Summary:** 35 of 35 active specs implemented; 1 deferred; no open gaps.
+**Summary:** 46 of 46 active specs implemented; 1 deferred; no open gaps.
 
 ## Key Findings
 

@@ -87,6 +87,7 @@ arrows:
       - reaper
       - websocket
     blockedBy:
+      - discovery
       - pane-reading
       - session-state
     detail: session-registry.md
@@ -155,6 +156,7 @@ arrows:
       - cli
       - daemon
       - reaper
+      - session-registry
     blockedBy:
       - pane-reading
       - session-registry

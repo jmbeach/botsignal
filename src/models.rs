@@ -144,6 +144,11 @@ pub type AppState = Arc<Mutex<State>>;
 pub struct State {
     pub sessions: HashMap<String, Session>,
     pub stale_candidates: HashSet<String>,
+    /// (pane, pid) of pinned sessions deleted by `/session-remove`, whose pin
+    /// passes to the next session registered with both (REG-045). Never sent to
+    /// clients.
+    // @spec REG-047
+    pub held_pins: HashSet<(String, u32)>,
     pub terminal_app: String,
     pub platform: Arc<dyn Platform>,
     pub tmux_resolver: TmuxResolver,
@@ -177,6 +182,7 @@ impl Default for State {
         Self {
             sessions: HashMap::new(),
             stale_candidates: HashSet::new(),
+            held_pins: HashSet::new(),
             terminal_app,
             platform,
             tmux_resolver: Arc::new(crate::tmux::resolve_tmux_context),
@@ -196,6 +202,7 @@ impl State {
         Self {
             sessions: HashMap::new(),
             stale_candidates: HashSet::new(),
+            held_pins: HashSet::new(),
             terminal_app: "Terminal".to_string(),
             platform: Arc::new(platform),
             tmux_resolver: Arc::new(|_| None),
