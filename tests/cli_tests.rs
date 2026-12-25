@@ -124,6 +124,16 @@ fn assert_reports_status(output: &std::process::Output, subcommand: &str, status
     assert_eq!(output.status.code(), Some(1), "{subcommand} exit code");
 }
 
+/// Helper: assert the CLI reported that it could not reach the daemon.
+fn assert_reports_no_connection(output: &std::process::Output, subcommand: &str) {
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        stderr.starts_with("Error: could not connect to botsignal daemon"),
+        "{subcommand} stderr: {stderr}"
+    );
+    assert_eq!(output.status.code(), Some(1), "{subcommand} exit code");
+}
+
 /// Helper: assert the CLI exited 0 without printing anything.
 fn assert_silent_success(output: &std::process::Output, subcommand: &str) {
     assert_eq!(
@@ -324,20 +334,7 @@ async fn session_add_fails_when_daemon_not_running() {
 
     let output = run_with_stdin(cli_command(&["session-add", "%42"], port), &json_input).await;
 
-    assert!(
-        !output.status.success(),
-        "session-add should fail when daemon is not running"
-    );
-
-    let stderr = String::from_utf8_lossy(&output.stderr);
-    assert!(
-        stderr.contains("Error")
-            || stderr.contains("error")
-            || stderr.contains("connect")
-            || stderr.contains("panicked"),
-        "stderr should contain connection error, got: {}",
-        stderr
-    );
+    assert_reports_no_connection(&output, "session-add");
 }
 
 // ---------------------------------------------------------------------------
@@ -474,20 +471,7 @@ async fn cli_notify_fails_when_daemon_not_running() {
 
     let output = run_with_stdin(cli_command(&["notify", "%42"], port), &notify_json).await;
 
-    assert!(
-        !output.status.success(),
-        "notify should fail when daemon is not running"
-    );
-
-    let stderr = String::from_utf8_lossy(&output.stderr);
-    assert!(
-        stderr.contains("Error")
-            || stderr.contains("error")
-            || stderr.contains("connect")
-            || stderr.contains("panicked"),
-        "stderr should contain connection error, got: {}",
-        stderr
-    );
+    assert_reports_no_connection(&output, "notify");
 }
 
 // ---------------------------------------------------------------------------
@@ -528,7 +512,7 @@ async fn cli_notify_respects_botsignal_port() {
 // The CLI must use the env var to find the server. If it ignores the var
 // and falls back to the default (3456), the request will fail.
 // ---------------------------------------------------------------------------
-// @spec CLI-024
+// @spec CLI-024, CFG-022
 #[tokio::test]
 async fn custom_port_via_env_var() {
     let (port, state, server_handle) = spawn_test_server().await;
@@ -560,7 +544,7 @@ async fn custom_port_via_env_var() {
 // path settings resolves (settings § Config file location, CFG-004), and the
 // daemon started afterwards must accept the key stored there and leave it alone.
 // ---------------------------------------------------------------------------
-// @spec CLI-026
+// @spec CLI-026, AUTH-009, AUTH-019
 #[tokio::test]
 async fn a_hook_run_before_the_daemon_creates_the_settings_file_the_daemon_reads() {
     let home = tempfile::tempdir().unwrap();
@@ -699,7 +683,7 @@ async fn session_remove_of_an_untracked_session_exits_zero_and_prints_nothing() 
 
 /// Runs against the authenticated router, so it also pins reliance on auth's
 /// Bearer middleware accepting the header the CLI sends.
-// @spec CLI-013, CLI-023, CLI-031
+// @spec CLI-013, CLI-023, CLI-031, AUTH-019, AUTH-020
 #[tokio::test]
 async fn accepted_hook_requests_exit_zero_and_print_nothing() {
     let (port, state, server_handle) = spawn_authenticated_server(TEST_KEY).await;
@@ -753,4 +737,181 @@ async fn navigate_reports_a_non_2xx_status() {
     assert_reports_status(&output, "navigate", "404 Not Found");
 
     server_handle.abort();
+}
+
+// ---------------------------------------------------------------------------
+// Time limit and proxies
+// ---------------------------------------------------------------------------
+
+/// The paths a stub server was asked for, in order of arrival.
+type RequestedPaths = Arc<Mutex<Vec<String>>>;
+
+/// Helper: serve a stub that records each request's path, waits for `delay`,
+/// then answers with `status`.
+async fn serve_recorder(
+    delay: std::time::Duration,
+    status: axum::http::StatusCode,
+) -> (u16, RequestedPaths, tokio::task::JoinHandle<()>) {
+    let requested = RequestedPaths::default();
+    let recorder = requested.clone();
+    let app = axum::Router::new().fallback(move |uri: axum::http::Uri| async move {
+        recorder.lock().unwrap().push(uri.path().to_string());
+        tokio::time::sleep(delay).await;
+        status
+    });
+    let (port, handle) = serve(app).await;
+    (port, requested, handle)
+}
+
+/// Helper: run all five client subcommands at once against `port`, with `env`
+/// added to their environment, and return each one's name and output.
+async fn run_every_client_subcommand(
+    port: u16,
+    env: &[(&str, String)],
+) -> Vec<(&'static str, std::process::Output)> {
+    let navigate: &[&str] = &["navigate", "--session-id", "s"];
+    let hooks: [&[&str]; 4] = HOOK_SUBCOMMANDS
+        .each_ref()
+        .map(|(name, _)| std::slice::from_ref(name));
+    let runs = hooks.into_iter().chain([navigate]).map(|args| async move {
+        let mut cmd = cli_command(args, port);
+        cmd.envs(env.iter().cloned());
+        (args[0], run_with_stdin(cmd, &any_hook_json("s")).await)
+    });
+    futures_util::future::join_all(runs).await
+}
+
+/// Helper: assert `requested` holds each client subcommand's path exactly once.
+fn assert_each_path_requested_once(requested: &RequestedPaths) {
+    let mut requested = requested.lock().unwrap().clone();
+    requested.sort();
+    let mut expected: Vec<_> = HOOK_SUBCOMMANDS.iter().map(|(_, path)| *path).collect();
+    expected.push("/navigate");
+    expected.sort();
+    assert_eq!(requested, expected);
+}
+
+/// The stub answers after 10 seconds, so a client that waits too long fails
+/// this test instead of hanging it.
+// @spec CLI-032
+#[tokio::test]
+async fn every_client_subcommand_gives_up_after_five_seconds() {
+    let (port, requested, server_handle) = serve_recorder(
+        std::time::Duration::from_secs(10),
+        axum::http::StatusCode::OK,
+    )
+    .await;
+
+    let started = std::time::Instant::now();
+    let outputs = run_every_client_subcommand(port, &[]).await;
+    let elapsed = started.elapsed();
+
+    for (subcommand, output) in &outputs {
+        assert_eq!(
+            String::from_utf8_lossy(&output.stderr),
+            format!(
+                "Error: {subcommand} timed out after 5 seconds waiting for the botsignal daemon\n"
+            ),
+            "{subcommand} stderr"
+        );
+        assert_eq!(output.stdout, b"", "{subcommand} stdout");
+        assert_eq!(output.status.code(), Some(1), "{subcommand} exit code");
+    }
+    assert!(elapsed.as_secs() >= 5, "gave up after only {elapsed:?}");
+    assert_each_path_requested_once(&requested);
+
+    server_handle.abort();
+}
+
+// @spec CLI-033
+#[tokio::test]
+async fn every_client_subcommand_ignores_proxy_variables() {
+    use axum::http::StatusCode;
+
+    let no_delay = std::time::Duration::ZERO;
+    let (port, reached_daemon, daemon) = serve_recorder(no_delay, StatusCode::OK).await;
+    let (proxy_port, reached_proxy, proxy) =
+        serve_recorder(no_delay, StatusCode::BAD_GATEWAY).await;
+
+    let proxy_url = format!("http://127.0.0.1:{proxy_port}");
+    let proxy_env = [
+        ("HTTP_PROXY", proxy_url.clone()),
+        ("http_proxy", proxy_url.clone()),
+        ("ALL_PROXY", proxy_url.clone()),
+        ("all_proxy", proxy_url),
+        // An exclusion inherited from the machine would hide the proxy.
+        ("NO_PROXY", String::new()),
+        ("no_proxy", String::new()),
+    ];
+    let outputs = run_every_client_subcommand(port, &proxy_env).await;
+
+    assert_eq!(
+        *reached_proxy.lock().unwrap(),
+        Vec::<String>::new(),
+        "requests sent to the proxy"
+    );
+    assert_each_path_requested_once(&reached_daemon);
+    for (subcommand, output) in &outputs {
+        assert_eq!(output.status.code(), Some(0), "{subcommand} exit code");
+    }
+
+    daemon.abort();
+    proxy.abort();
+}
+
+/// Helper: serve a stub that reads each connection's request, sends `reply`,
+/// and closes the connection. Returns the count of connections it accepted.
+async fn serve_raw_reply(
+    reply: &'static [u8],
+) -> (u16, Arc<Mutex<usize>>, tokio::task::JoinHandle<()>) {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let connections = Arc::new(Mutex::new(0));
+    let counter = connections.clone();
+    let handle = tokio::spawn(async move {
+        loop {
+            let (mut stream, _) = listener.accept().await.unwrap();
+            *counter.lock().unwrap() += 1;
+            let _ = stream.read(&mut [0; 4096]).await;
+            let _ = stream.write_all(reply).await;
+        }
+    });
+    (port, connections, handle)
+}
+
+/// Covers a connection dropped without an answer and one answered by something
+/// that doesn't speak HTTP.
+// @spec CLI-034
+#[tokio::test]
+async fn every_client_subcommand_reports_a_connection_without_a_valid_response() {
+    for reply in [&b""[..], b"not an HTTP response\r\n\r\n"] {
+        let (port, connections, server_handle) = serve_raw_reply(reply).await;
+
+        let outputs = run_every_client_subcommand(port, &[]).await;
+        for (subcommand, output) in &outputs {
+            assert_eq!(
+                String::from_utf8_lossy(&output.stderr),
+                format!(
+                    "Error: {subcommand} connected to the botsignal daemon but got no valid response\n"
+                ),
+                "{subcommand} stderr"
+            );
+            assert_eq!(output.stdout, b"", "{subcommand} stdout");
+            assert_eq!(output.status.code(), Some(1), "{subcommand} exit code");
+        }
+        assert_eq!(*connections.lock().unwrap(), outputs.len(), "no retries");
+
+        server_handle.abort();
+    }
+}
+
+// @spec CLI-027
+#[tokio::test]
+async fn a_malformed_bind_address_is_reported_as_a_failed_connection() {
+    let env = [("BOTSIGNAL_BIND", "not a host".to_string())];
+    for (subcommand, output) in run_every_client_subcommand(find_unused_port(), &env).await {
+        assert_reports_no_connection(&output, subcommand);
+    }
 }

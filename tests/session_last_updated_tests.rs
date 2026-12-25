@@ -42,7 +42,7 @@ fn session_struct_has_last_updated_field() {
 }
 
 /// cla-ld2c: Test session-add sets `last_updated` to current time.
-// @spec REG-011,REG-024
+// @spec REG-011,REG-024, REG-020
 #[tokio::test]
 async fn session_add_sets_last_updated() {
     let base = start_server().await;

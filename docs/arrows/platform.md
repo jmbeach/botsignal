@@ -4,7 +4,7 @@ OS-specific mechanics for desktop notifications, terminal activation, tmux pane 
 
 ## Status
 
-**MAPPED** - 2026-08-02. The LLD and 45 EARS specs cover `src/platform/mod.rs`, `src/platform/macos.rs`, `src/tmux.rs`, and `src/icon.rs`. No spec is an open gap. Spec-to-test verification has not been run.
+**MAPPED** - 2026-08-02. The LLD and 46 EARS specs cover `src/platform/mod.rs`, `src/platform/macos.rs`, `src/tmux.rs`, and `src/icon.rs`. No spec is an open gap. Spec-to-test verification has not been run.
 
 ## References
 
@@ -16,7 +16,7 @@ OS-specific mechanics for desktop notifications, terminal activation, tmux pane 
 - `docs/intent/platform/decisions/macos-only-platform-support.md`
 
 ### EARS
-- `docs/intent/platform/platform-specs.md` (45 specs)
+- `docs/intent/platform/platform-specs.md` (46 specs)
 
 ### Tests
 - `tests/cargo_gating_tests.rs` — target-gated dependency compilation
@@ -31,6 +31,7 @@ OS-specific mechanics for desktop notifications, terminal activation, tmux pane 
 - `tests/state_platform_tests.rs` — `Arc<dyn Platform>` on `State`
 - `tests/suppress_notify_integration_tests.rs` — suppression through the notify route
 - `src/platform/macos.rs` (unit tests) — suppression decision and poll-error handling
+- `tests/command_runner_timeout_tests.rs` — killing a command that outlives its timeout (`PLAT-TMUX-009`)
 - `tests/tmux_cleanup_tests.rs` — `focus_tmux_pane` and pane-id validation
 
 ### Code
@@ -38,6 +39,7 @@ OS-specific mechanics for desktop notifications, terminal activation, tmux pane 
 - `src/platform/macos.rs` (`MacPlatform`)
 - `src/tmux.rs` (`CommandRunner`, pane/app-name validation, `focus_tmux_pane`, `is_pane_focused`)
 - `src/icon.rs` (`ensure_icon_on_disk`)
+- `src/models.rs` (`State`, which holds the platform and spawns its poll loop)
 
 ## Architecture
 

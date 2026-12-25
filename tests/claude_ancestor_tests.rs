@@ -177,7 +177,7 @@ async fn registers_quietly_with_a_null_pid_when_no_claude_is_above() {
 /// Pins discovery's process identity: the pid a hook reports for a nested pair
 /// is the one enumeration keeps (DISC-003, DISC-026), so a sweep over the real
 /// process table keeps the session exactly as long as that process runs.
-// @spec REAP-018, REAP-019, CLI-029
+// @spec REAP-018, REAP-019, CLI-029, DISC-001, DISC-003
 #[tokio::test(flavor = "multi_thread")]
 async fn a_hook_registered_session_lives_exactly_as_long_as_its_claude_process() {
     let f = Fixture::new().await;

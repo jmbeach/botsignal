@@ -95,6 +95,14 @@ The same suppression question is asked a second time when a notification is clic
 - **session-registry** owns the `terminal_app` field and the `"tmux"` sentinel written at registration; this segment owns how that value is interpreted at dispatch.
 - **websocket** owns broadcast events; state changes triggered by `/notify` surface there.
 
+## Relies on
+
+- Delivery, replacement of a session's outstanding notification, and the answer to whether the user is already looking at the session all come from the platform trait and its implementation (`platform` § The Platform trait and compile-time selection, § macOS implementation, PLAT-001, PLAT-MAC-001, PLAT-MAC-017 to PLAT-MAC-023). Unpinned: the route tests substitute a fake platform.
+- The sound for a notification type is the one the settings resolver returns (`settings` § Precedence resolvers, CFG-017 to CFG-021). Pinned by the tests in `tests/notify_sound_tests.rs`.
+- The terminal app defaults to the configured one (`settings` § Precedence resolvers, CFG-014). Unpinned.
+- The `"tmux"` sentinel is recognised in the session's recorded terminal app (`session-registry` § Registration: `POST /session-add`, REG-010). Unpinned: `notify_filters_tmux_terminal_app_to_default` in `tests/click_focus_tests.rs` writes the sentinel itself instead of registering a session.
+- A suppressed notification still applies the state that its type maps to (`session-state` § State transition sources, SESS-005 to SESS-007). Pinned for `stop` by `notify_suppresses_send_but_still_updates_state_when_pane_is_focused` in `tests/suppress_notify_integration_tests.rs`.
+
 ## Decisions & Alternatives
 
 | Decision | Chosen | Alternatives Considered | Rationale |

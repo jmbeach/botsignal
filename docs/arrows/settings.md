@@ -22,6 +22,8 @@ The `settings.toml` schema, config-path resolution, and the per-setting preceden
 - `tests/config_path_tests.rs` — where the real binary creates the settings file
 - `tests/terminal_precedence_tests.rs` — the terminal resolver chain
 - `tests/sound_settings_tests.rs`, `tests/sound_resolution_tests.rs` — `sound` / `[sound_overrides]` schema and `get_sound_for_type`
+- `tests/notify_sound_tests.rs` — the sound resolver as `/notify` uses it (`CFG-017` to `CFG-020`)
+- `tests/cli_tests.rs` — the port from the environment (`CFG-022`)
 - `tests/auth_settings_tests.rs` — shared with the auth segment; exercises the file writers
 
 ### Code
@@ -56,7 +58,7 @@ The `settings.toml` schema, config-path resolution, and the per-setting preceden
 
 ## Key Findings
 
-1. **`Settings` has no `Serialize`** — every writer (auth's `ensure_api_key` and `regenerate_api_key`) performs string surgery on raw file text instead of serializing the struct, which is why appending `api_key` to a file ending in `[sound_overrides]` lands the key inside that table and breaks the next parse. It surfaces here as "config silently reverted to defaults"; the write bug itself belongs to `auth.md`.
+1. **`Settings` has no `Serialize`** — auth's `ensure_api_key` and `regenerate_api_key` set `api_key` on the file's parsed TOML document instead (`AUTH-021`), which keeps comments, key order, and other settings. A writer for a field this segment owns would need the same approach.
 2. **No caching** — `load_settings` re-reads and re-parses on every resolver call, so `get_sound_for_type` costs a disk read and a TOML parse per notification. `CFG-011` records this as intentional (live edits without a restart), so the fix is a cache with invalidation, not simply a cache.
 3. **A malformed file is indistinguishable from an empty one** — the whole-file parse fallback yields defaults, so a daemon whose API key just vanished behaves exactly like a first-run daemon apart from one stderr line (`CFG-010`).
 4. **File-set and unset `terminal` cannot be told apart** — `#[serde(default = "default_terminal")]` means a file containing `terminal = "Terminal"` and an empty file produce the same `Settings`, so no resolver can act on "the user chose this explicitly."
@@ -71,11 +73,10 @@ The `settings.toml` schema, config-path resolution, and the per-setting preceden
 None.
 
 ### Should Fix
-1. Derive `Serialize` on `Settings` and give the segment a real writer, so auth can stop doing string surgery.
-2. Add a resolver function for port in `settings.rs`, so all four settings resolve through the same shape and the same test files.
-3. Make the last-resort config path absolute rather than working-directory-relative.
+1. Add a resolver function for port in `settings.rs`, so all four settings resolve through the same shape and the same test files.
+2. Make the last-resort config path absolute rather than working-directory-relative.
 
 ### Nice to Have
-4. Cache the parsed settings with an mtime check, preserving `CFG-011`'s live-edit behaviour without a parse per notification.
-5. Derive `Default` from the serde defaults instead of hand-writing it.
-6. Distinguish "config file was malformed" from "no config file" more loudly than a single stderr line.
+3. Cache the parsed settings with an mtime check, preserving `CFG-011`'s live-edit behaviour without a parse per notification.
+4. Derive `Default` from the serde defaults instead of hand-writing it.
+5. Distinguish "config file was malformed" from "no config file" more loudly than a single stderr line.
