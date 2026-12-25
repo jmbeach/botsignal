@@ -20,14 +20,14 @@ The endpoint lives in `src/routes.rs::ws_handler` and is wired in `src/lib.rs::b
 | Variant | Payload | Produced by |
 |---|---|---|
 | `SessionAdded` | `session: Session` | `POST /session-add` |
-| `SessionRemoved` | `session_id: String` | `POST /session-remove` (only when a session was actually removed), the reaper |
+| `SessionRemoved` | `session_id: String` | `POST /session-remove` (only when a session was actually removed), `POST /session-add` for each ended session it replaces on the pane, the reaper |
 | `StateChanged` | `session_id: String`, `state: String` | `POST /notify`, `POST /state-update`, `POST /pin` |
 | `SessionUpdated` | `session: Session` | the state poller, on a new state or a new permission mode |
 
 Emission guarantees, stated as the mutating paths see them:
 
 - **Session added.** `session_add` inserts the session and immediately broadcasts `SessionAdded` carrying a clone of the inserted session. `last_lines` is `None` at this point; the WebSocket layer fills it in per-subscriber.
-- **Session removed.** `session_remove` broadcasts `SessionRemoved` only if the map actually contained the id — an unknown id still answers `200` but emits nothing. The reaper broadcasts the same variant when a sweep removes a dead session, so subscribers cannot tell an explicit removal from a reaped one.
+- **Session removed.** `session_remove` broadcasts `SessionRemoved` only if the map actually contained the id — an unknown id still answers `200` but emits nothing. `session_add` broadcasts the same variant for each ended session the new one replaces on its pane, before the new session's `SessionAdded`, and the reaper broadcasts it when a sweep removes a dead session, so subscribers cannot tell these removals apart.
 - **State updated.** `/state-update` and `/notify`'s state effect both broadcast `StateChanged` with the session id and the newly written state string. Both do so inside the compare-and-retry block that guards the anchor rotation, so the event is emitted under the same lock acquisition that wrote the state.
 - **Pin toggled.** `/pin` broadcasts `StateChanged` carrying the session's *unchanged* current state (or the literal `"unknown"` when `current_state` is `None`) purely to nudge subscribers to re-read. No state actually changed.
 - **Poller transition.** The state poller's apply phase broadcasts `SessionUpdated` with the full session after writing a new state or a new permission mode (WS-009). The same conceptual change therefore reaches subscribers in two different shapes depending on which producer won.
@@ -84,6 +84,7 @@ Because the handler never awaits a read on the socket, client-sent text and bina
 - `/ws` sits outside the Bearer middleware and checks its token against the same key (`auth` § Bearer middleware, AUTH-012). Pinned by `ws_upgrade_succeeds_with_valid_token_on_loopback` in `tests/ws_auth_tests.rs`.
 - Session-bearing frames carry the registry's session record under its rules for absent values (`session-registry` § The `Session` record, REG-001 to REG-003). The omission of `last_lines` is pinned by `ws_snapshot_omits_last_lines_when_the_transcript_is_missing` in `tests/ws_last_lines_tests.rs`; the rest is unpinned.
 - `last_lines` is the transcript tail read, and is left out when that read reports a missing file (`transcripts` § The transcript readers, TRANS-001, TRANS-005). Pinned by the tests in `tests/ws_last_lines_tests.rs`.
+- The ended sessions `SessionRemoved` announces during a registration are the ones the registry replaces (`session-registry` § Replacing the session a pane held before, REG-037, REG-040). Pinned by `clients_hear_of_the_removal_then_the_new_session` in `tests/session_replacement_tests.rs`.
 
 ## Decisions & Alternatives
 
@@ -126,7 +127,7 @@ Because the handler never awaits a read on the socket, client-sent text and bina
 
 - **A `state_changed` frame does not imply the state changed.** Idempotent `/notify` and `/state-update` calls still broadcast, and `/pin` broadcasts the *existing* state on every toggle. Clients that render transitions rather than values will show phantom activity.
 - **`"unknown"` is a state string only on the wire.** `/pin` renders a `None` `current_state` as `"unknown"`; no other producer emits it and nothing can set it via the API.
-- **A removal is a removal.** `session_removed` looks identical whether it came from `POST /session-remove` or from a reaper sweep of a dead process.
+- **A removal is a removal.** `session_removed` looks identical whether it came from `POST /session-remove`, from a new session replacing it on its pane, or from a reaper sweep of a dead process.
 - **`last_lines` appears on some frames and not others.** A client that caches sessions from `snapshot` and patches them from `state_changed` will keep whatever tail it first received; only `session_added` and `session_updated` refresh it.
 - **Disconnects are noticed lazily.** A quiet daemon holds a dead client's task open indefinitely, because the loop only learns about the disconnect when it tries to send.
 - **The loopback gate, when reached, precedes auth entirely** — a non-loopback daemon answers `403` even with no token at all, never `401`. Reaching it requires a router built with the real bind address, which the running daemon does not do today.

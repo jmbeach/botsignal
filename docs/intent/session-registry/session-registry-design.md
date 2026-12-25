@@ -28,7 +28,7 @@ Registration is an upsert with enrichment: the request carries only `session_id`
 | `last_updated` | `Option<String>` | RFC3339; see below | emit null |
 | `last_state_change_message_uuid` | `Option<String>` | transcript anchor (`SESS-001`) | emit null |
 | `prev_state_change_message_uuid` | `Option<String>` | transcript anchor (`SESS-001`) | emit null |
-| `pinned` | `bool` | `POST /pin`; `false` at registration | always present |
+| `pinned` | `bool` | `POST /pin`; at registration, carried from the session it follows, else `false` | always present |
 | `last_lines` | `Option<Vec<Value>>` | populated per-response in `/status` | omit when none |
 | `branch` | `Option<String>` | `resolve_git_branch(cwd)` | omit when none |
 | `tmux_session_name` | `Option<String>` | tmux pane resolution | omit when none |
@@ -66,17 +66,45 @@ Registration first records the session as its pane's owner in `State` (SESS-028)
 - **`terminal_app`** — stored verbatim from the body. The CLI sets it to the literal `"tmux"` when the session has a pane, marking "focus this through tmux, not through a terminal window"; consumers that need a real application name (`/notify`, `/navigate`) filter that sentinel out and fall back to the daemon's configured default terminal.
 - **`pid`** — stored verbatim from the body; `null` when the body omits it, including when an earlier registration of the same session had one.
 - **`last_updated`** — current UTC, RFC3339.
-- **`pinned`** — `false`.
+- **`pinned`** — `true` when the session follows a pinned one in the same pane and process (*Keeping a pin through `/resume` and `/clear`*), else `false`.
 
 Insertion is a whole-record overwrite: a re-fired `SessionStart` for a known `session_id` replaces the entry rather than merging into it, and the handler broadcasts `SessionAdded` either way. That upsert is what makes the hook path idempotent under restarts, but it also drops fields the registry accumulated after the first registration — see Technical Debt.
 
 In the same critical section the handler clears any stale-candidate record held for the `session_id`. That record is evidence about the process behind the previous registration, and says nothing about the one now registering.
 
+### Replacing the session a pane held before
+
+`/resume` and `/clear` start a new session id inside the same Claude process. Claude Code fires `SessionEnd` for the old id, but it sometimes cancels that hook before it reaches the daemon, so the registry cannot count on `/session-remove` to drop the old session. Left alone, the old session stays listed until the Claude process exits, because the reaper finds that process running.
+
+So when a session with a tmux pane is saved, the handler also removes every other session that names the same pane and is known to have ended. A session is known to have ended when either holds:
+
+- its `pid` equals the new session's `pid`: the process has moved on to the new session;
+- its `pid` names no running process, by the same check pane ownership uses (SESS-028). Any running process counts, so a pid the OS has reused keeps the session until the reaper judges it.
+
+The new session need not own the pane. A `claude -p` started from inside another session never owns the pane it inherits, yet its own id can change too, and the two conditions protect the outer session either way: its pid is different and running.
+
+A session on the pane whose `pid` is null, or names a different process that is still running, stays. It may be that live outer session, and removing it would make its hooks fail with `404` and its notifications stop. When one of the two pids is unknown the registry cannot tell these cases apart, and it keeps the older session for the reaper to judge.
+
+Each removal does what `/session-remove` does: it deletes the record, clears the session's stale-candidate record and session-state's bookkeeping for it, and broadcasts `SessionRemoved`. The removals and the save share one critical section, with each `SessionRemoved` sent before the new session's `SessionAdded`, so no `/status` response shows both sessions. Each removal is logged at info level, naming both sessions and the pane.
+
+A registration can also find itself overtaken. It claims its pane, waits on the pane reading, and saves; if a newer session with the same `pid` has claimed the pane and been saved in that time, the older one has already ended, so the handler saves nothing and broadcasts nothing. When the newer one has claimed the pane but is not saved yet, the older one is saved as usual and the newer one's save removes it. Whatever order the two finish in, one session is left.
+
+### Keeping a pin through `/resume` and `/clear`
+
+To the user, a pin marks the Claude running in a pane, and `/resume` and `/clear` keep that Claude running under a new session id. So the new session starts pinned when the session it follows was pinned. It follows a session when both have the same `tmux_pane` and the same known `pid`. The pin is the only thing that carries over; the state-change anchors start fresh, because they point into the old session's transcript.
+
+The old session can leave by either route, and the pin survives both:
+
+- **Its `SessionEnd` hook was cancelled.** The record is still there when the new session is saved, and the handler copies the pin as it removes the record.
+- **Its `SessionEnd` hook arrived.** `/session-remove` deletes the record before the new session registers. When it deletes a pinned session that has a pane and a pid, it leaves a *held pin* on `State` for that pane and pid. The next registration with the same pane and pid starts pinned and uses the held pin up.
+
+A new Claude started later in the same pane has a different pid, so it starts unpinned: a registration that owns a pane and has a known pid discards that pane's held pins for other pids. One with no known pid leaves them, since it may be the same Claude. A held pin for a pane that is never used again stays in memory until the daemon restarts; it is one small entry and appears in no response. Reaping a session leaves no held pin, because its process has exited.
+
 ## Deregistration: `POST /session-remove`
 
-Body is `{"session_id": "..."}`. The handler removes the key, clears any stale-candidate record for that `session_id`, and responds `200 OK`; a `SessionRemoved` broadcast is emitted only when a record was actually present, so removing an unknown session is a silent no-op on the event stream. The endpoint is deliberately idempotent — the `SessionEnd` hook can fire for a session the daemon never saw (started before the daemon, or already reaped), and the CLI reports any non-2xx status as a hook error (`CLI-028`), so a `404` would show the user an error they cannot act on.
+Body is `{"session_id": "..."}`. The handler removes the key, clears any stale-candidate record for that `session_id`, holds the pin of a pinned session for the one that may follow it (*Keeping a pin through `/resume` and `/clear`*), and responds `200 OK`; a `SessionRemoved` broadcast is emitted only when a record was actually present, so removing an unknown session is a silent no-op on the event stream. The endpoint is deliberately idempotent — the `SessionEnd` hook can fire for a session the daemon never saw (started before the daemon, or already reaped), and the CLI reports any non-2xx status as a hook error (`CLI-028`), so a `404` would show the user an error they cannot act on.
 
-Removal is not exclusive to this endpoint: the reaper deletes sessions whose backing process is gone (reaper segment), through the same map and the same `SessionRemoved` event.
+Removal is not exclusive to this endpoint: registration removes ended sessions that held the new session's pane (*Replacing the session a pane held before*), and the reaper deletes sessions whose backing process is gone (reaper segment). Both use the same map and the same `SessionRemoved` event.
 
 ## Reading: `GET /status`
 
@@ -117,12 +145,14 @@ Mixing wall-clock and file-mtime into one field is intentional and load-bearing:
 
 - Registration's permission-mode fallback is the pane reading's status-bar mode (`pane-reading` § Permission mode from the status bar, PANE-020, PANE-021). Pinned by `registration_takes_permission_mode_from_the_body_then_the_pane` in `tests/pane_state_source_tests.rs`, which classifies a fixture capture.
 - Deregistration leaves a pane the removed session owned without an owner (`session-state` § Choosing a session's state source, *One session per pane*, SESS-030). Pinned by `removing_the_owner_leaves_the_pane_without_one` in `tests/pane_state_source_tests.rs`.
+- Registration checks whether an earlier session's process is running through the seam on `State` that pane ownership uses, and an overtaken registration and held pins depend on which session owns the pane (`session-state` § Choosing a session's state source, *One session per pane*, SESS-028). Pinned by `a_nested_session_does_not_replace_the_live_session_on_its_pane` in `tests/session_replacement_tests.rs`.
+- Two session ids with one pid ran in the same Claude process, because the pid a hook reports is that of the session's own process, even when it was started from another session's shell (`discovery` § Process identity, DISC-026). Pinned by `a_resumed_session_replaces_the_one_its_process_ran_before` in `tests/claude_ancestor_tests.rs`.
 
 ## Segment boundaries
 
 - **session-state** owns `current_state` and both anchors: the value set, the inference rules, the transition sources, and what registration seeds them to (`SESS-001`, `SESS-003`). This segment owns only their presence on the record and their wire policy.
 - **discovery** owns how sessions found at startup are constructed and matched (`DISC-*`); they land in this registry through the same map, with `last_updated` on the mtime clock.
-- **reaper** owns automatic removal and its grace period (`REAP-*`), including when a stale-candidate record is added; this segment holds the records on `State` and clears a session's on registration and removal.
+- **reaper** owns removal of sessions whose process has exited, and its grace period (`REAP-*`), including when a stale-candidate record is added; this segment holds the records on `State` and clears a session's on registration and removal.
 - **transcripts** owns the JSONL reading utilities — the tail read behind `last_lines` and the last-uuid scan (`TRANS-*`). This segment owns where their results land.
 - **websocket** owns event types, payload encoding, and delivery guarantees (`WS-*`); `SessionAdded`, `SessionRemoved`, and the `StateChanged` that pinning reuses are emitted from here.
 - **cli** owns hook payload parsing, the client-side `terminal_app` resolution that produces the `"tmux"` sentinel, and sending the session's pid (`CLI-*`); this segment stores what it sends.
@@ -142,6 +172,10 @@ Mixing wall-clock and file-mtime into one field is intentional and load-bearing:
 | `session-remove` for unknown ids | `200 OK` | `404` like `/pin` and `/state-update` | The `SessionEnd` hook legitimately fires for sessions the daemon never registered, and the CLI reports any non-2xx status as a hook error (`CLI-028`); a `404` would be noise no one can act on. |
 | `pid` on the wire | Emitted, `null` when unknown | Internal-only field; omit when absent | It identifies the session's process, so it follows the identity-field policy, and a client can see whether a session is tied to a process or tracked by directory alone. |
 | Stale-candidate record on re-registration | Cleared by `/session-add` and `/session-remove` | Leave clearing to the reaper's next sweep | A sweep that listed processes just before a session re-registered cannot see its new process; a surviving record would make that sweep delete a live session. |
+| Session left on a pane by `/resume` or `/clear` | A new registration removes the others on its pane that are known to have ended | Rely on the `SessionEnd` hook; remove whichever session owned the pane before, whatever its pid; hide the old session but keep its record | Claude Code cancels some `SessionEnd` hooks, and the reaper cannot help while the shared process runs. Removing without evidence would delete a live session when a nested one with an unknown pid takes its pane, which costs that session its notifications; a leftover entry costs only a stale row. |
+| Scope of replacement | Sessions naming the same tmux pane | Any session with the same pid, tmux or not | The reported pid is that of the topmost of a run of Claude processes (DISC-026), so sessions that one Claude process launches directly all report the same pid while running at once. The shared pane narrows the match to one terminal. |
+| Session whose transcript never appears | Not a sign that it ended | Remove it after N sweeps without a transcript file | A session waiting for its first prompt has no transcript either and can wait for hours, so no N separates the two. |
+| Pin after `/resume` or `/clear` | Follows the pane and process, whether or not the `SessionEnd` hook arrived | Start every new session unpinned; copy the pin only when the old record is still there; key the pin by pane alone | The user pinned the Claude in that pane, which is still running. Copying only from a leftover record would make the pin survive or not depending on whether Claude Code cancelled a hook. Keyed by pane alone, a pin would pass to an unrelated Claude started there later. |
 | Pin as a `Session` field | Boolean on the record, set by a dedicated endpoint | Separate pinned-ids set in `State` | [inferred] Every consumer that reads a session wants the flag with it; a side table would need joining in `/status`, `/ws` snapshots, and every event payload. |
 | Pin broadcast | Reuse `StateChanged` with the session's current state | New `SessionPinned` event | [inferred] Reuse let clients pick the change up with no new event handling. The trade is that pin toggles are indistinguishable from real transitions. |
 | `last_updated` clock | Wall clock for hook writes and pane-driven poller changes, transcript mtime for transcript-driven poller writes and discovery | Wall clock everywhere; transcript mtime for every poller write | The poller's mtime-vs-`last_updated` skip (`SESS-019`) is the mechanism that keeps polling cheap; it requires poller writes on the mtime clock. |
@@ -151,7 +185,8 @@ Mixing wall-clock and file-mtime into one field is intentional and load-bearing:
 1. **Should `session-add` merge rather than overwrite?** The known-bad cases are `pinned` and the anchor pair (below). A merge would need a rule per field for "body omitted it" versus "body cleared it", which the current `#[serde(default)]`-everything request shape cannot express.
 2. **Should `session-remove` align with `/pin` and `/state-update` on `404`?** Aligning would make the status codes predictable at the cost of the hook-fires-for-unknown-session case, where the CLI would report the `404` as a hook error (`CLI-028`).
 3. **Should pinning have its own event type?** Related to the `StateChanged` reuse above; the answer depends on whether any client actually wants to react differently to the two.
-4. **Should `last_lines` be a query-parameter opt-in on `/status`?** Every caller pays for N transcript tail reads whether or not it renders them.
+4. **Should a leftover session outside tmux be removed too?** After `/resume` or `/clear` with a cancelled `SessionEnd` hook, a session with no pane stays listed until its Claude process exits. Matching on pid alone would cover it once a session's own process can be told apart from a Claude process that launched it.
+5. **Should `last_lines` be a query-parameter opt-in on `/status`?** Every caller pays for N transcript tail reads whether or not it renders them.
 
 ### Deferred
 

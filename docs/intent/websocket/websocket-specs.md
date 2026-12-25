@@ -15,6 +15,7 @@ prefix: WS
 - [x] **WS-003**: When `POST /session-add` inserts a session, the system shall broadcast `SessionAdded` carrying that session.
 - [x] **WS-004**: When `POST /session-remove` removes a session that was present, the system shall broadcast `SessionRemoved` carrying its session id; for a session id that was not present it shall broadcast nothing.
 - [x] **WS-005**: When the reaper removes a session it has judged dead, the system shall broadcast `SessionRemoved` carrying that session id.
+- [x] **WS-029**: When `POST /session-add` removes an ended session that a new session replaces on its tmux pane (REG-037), the system shall broadcast `SessionRemoved` carrying the removed session's id, within the critical section that removes it.
 - [x] **WS-006**: When `POST /state-update` writes a session's `current_state`, the system shall broadcast `StateChanged` carrying the session id and the newly written state.
 - [x] **WS-007**: When `POST /notify` writes a session's `current_state` as its state effect, the system shall broadcast `StateChanged` carrying the session id and the newly written state.
 - [x] **WS-008**: When `POST /pin` sets a session's `pinned` flag, the system shall broadcast `StateChanged` carrying the session id and the session's unchanged `current_state`, using the literal `"unknown"` when `current_state` is null.
