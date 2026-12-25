@@ -154,7 +154,7 @@ pub struct NotifyResponse {
     pub subtitle: Option<String>,
 }
 
-// @spec NOTIF-002, NOTIF-003, NOTIF-004, NOTIF-005, NOTIF-006, NOTIF-007, NOTIF-008, NOTIF-009, NOTIF-010, NOTIF-011, NOTIF-014, NOTIF-018, NOTIF-019, NOTIF-022, SESS-001, SESS-005, SESS-006, SESS-007, SESS-010, REG-024, WS-007, SESS-025
+// @spec NOTIF-002, NOTIF-003, NOTIF-004, NOTIF-005, NOTIF-006, NOTIF-007, NOTIF-008, NOTIF-009, NOTIF-010, NOTIF-011, NOTIF-014, NOTIF-018, NOTIF-019, NOTIF-020, NOTIF-022, NOTIF-023, NOTIF-024, SESS-001, SESS-010, REG-024, WS-007, SESS-025
 pub async fn notify(
     State(state): State<AppState>,
     Json(req): Json<NotifyRequest>,
@@ -170,13 +170,7 @@ pub async fn notify(
             return Err(StatusCode::NOT_FOUND);
         }
 
-        let terminal_app = s
-            .sessions
-            .get(&req.session_id)
-            .and_then(|session| session.terminal_app.as_ref())
-            .filter(|app| *app != "tmux") // "tmux" is informational only, not a real app to activate
-            .cloned()
-            .unwrap_or_else(|| s.terminal_app.clone());
+        let terminal_app = crate::notify::effective_terminal_app(&s, &req.session_id);
 
         (
             terminal_app,
@@ -187,14 +181,7 @@ pub async fn notify(
     };
     // Lock is dropped here — tmux_resolver may spawn a subprocess and should not hold it
 
-    let subtitle = pane_for_subtitle.as_deref().and_then(|pane_id| {
-        let ctx = tmux_resolver(pane_id)?;
-        if ctx.window_name.is_empty() {
-            Some(ctx.session_name)
-        } else {
-            Some(format!("{} [{}]", ctx.session_name, ctx.window_name))
-        }
-    });
+    let subtitle = crate::notify::subtitle_for(&tmux_resolver, pane_for_subtitle.as_deref());
 
     // Resolve notification sound from settings
     let sound = crate::settings::get_sound_for_type(
@@ -202,29 +189,24 @@ pub async fn notify(
         req.notification_type.as_deref(),
     );
 
-    // Check if the user is already looking at the pane — if so, skip the notification.
-    let suppressed = platform.should_suppress_notification(req.tmux_pane.as_deref(), &terminal_app);
+    let new_state = state_for_notification_type(req.notification_type.as_deref());
 
-    if suppressed {
-        info!(session_id = %req.session_id, "notification suppressed — pane is focused");
-    } else {
-        platform.send_notification(
-            &req.title,
-            subtitle.as_deref(),
-            &req.message,
-            &req.session_id,
-            req.tmux_pane.as_deref(),
-            &terminal_app,
-            sound.as_deref(),
-        );
-    }
-
-    // Determine new state and check if it constitutes a real transition.
-    let new_state = match req.notification_type.as_deref() {
-        Some("stop") => "idle",
-        Some("permission_prompt") => "waiting_for_permission",
-        _ => "waiting_for_user",
-    };
+    // Hooks always send (or dismiss, when the pane is focused): the platform
+    // replaces whatever notification is showing for the session.
+    crate::notify::dispatch(
+        platform.as_ref(),
+        &crate::notify::Outgoing {
+            title: &req.title,
+            subtitle: subtitle.as_deref(),
+            message: &req.message,
+            session_id: &req.session_id,
+            tmux_pane: req.tmux_pane.as_deref(),
+            terminal_app: &terminal_app,
+            sound: sound.as_deref(),
+            state: new_state,
+        },
+        crate::notify::IfShowing::Replace,
+    );
 
     // Compare-and-retry: only pay the transcript-read cost (a full linear
     // file scan) when a snapshot taken under the lock indicates a real
@@ -332,6 +314,17 @@ pub async fn navigate(
     StatusCode::OK
 }
 
+/// The state a `POST /notify` of the given `notification_type` moves its
+/// session to, which is also the state its notification announces.
+// @spec SESS-005, SESS-006, SESS-007
+pub fn state_for_notification_type(notification_type: Option<&str>) -> &'static str {
+    match notification_type {
+        Some("stop" | "idle_prompt" | "auth_success") => "idle",
+        Some("permission_prompt") => "waiting_for_permission",
+        _ => "waiting_for_user",
+    }
+}
+
 /// The values `current_state` may take (SESS-002).
 pub const VALID_STATES: &[&str] = &[
     "active",
@@ -340,7 +333,7 @@ pub const VALID_STATES: &[&str] = &[
     "waiting_for_permission",
 ];
 
-// @spec SESS-001, SESS-008, SESS-009, SESS-010, REG-024, WS-006, SESS-025
+// @spec SESS-001, SESS-008, SESS-009, SESS-010, SESS-042, REG-024, WS-006, SESS-025
 pub async fn state_update(
     State(state): State<AppState>,
     Json(req): Json<StateUpdateRequest>,
@@ -399,24 +392,38 @@ pub async fn state_update(
             .as_deref()
             .and_then(read_last_message_uuid);
 
-        let mut s = lock_state(&state);
-        match s.sessions.get_mut(&req.session_id) {
-            Some(session) if session.current_state == observed_state => {
-                let prior_last = session.last_state_change_message_uuid.clone();
-                session.prev_state_change_message_uuid = prior_last;
-                session.last_state_change_message_uuid = new_last_anchor;
-                session.current_state = Some(req.state.clone());
-                session.last_updated = Some(chrono::Utc::now().to_rfc3339());
-                s.broadcast(StateEvent::StateChanged {
-                    session_id: req.session_id.clone(),
-                    state: req.state.clone(),
-                });
-                s.tracking.record_hook(&req.session_id);
-                return StatusCode::OK;
+        let written_at;
+        {
+            let mut s = lock_state(&state);
+            match s.sessions.get_mut(&req.session_id) {
+                Some(session) if session.current_state == observed_state => {
+                    let prior_last = session.last_state_change_message_uuid.clone();
+                    session.prev_state_change_message_uuid = prior_last;
+                    session.last_state_change_message_uuid = new_last_anchor;
+                    session.current_state = Some(req.state.clone());
+                    session.last_updated = Some(chrono::Utc::now().to_rfc3339());
+                    s.broadcast(StateEvent::StateChanged {
+                        session_id: req.session_id.clone(),
+                        state: req.state.clone(),
+                    });
+                    s.tracking.record_hook(&req.session_id);
+                    written_at = std::time::Instant::now();
+                }
+                Some(_) => continue, // state moved under us — retry with a fresh snapshot
+                None => return StatusCode::NOT_FOUND,
             }
-            Some(_) => continue, // state moved under us — retry with a fresh snapshot
-            None => return StatusCode::NOT_FOUND,
         }
+        if req.state == "active" {
+            // The dismissal can run a subprocess: keep it off the async
+            // worker, but finish it before answering the hook.
+            let st = state.clone();
+            let id = req.session_id.clone();
+            let _ = tokio::task::spawn_blocking(move || {
+                crate::notify::became_active(&st, &id, written_at)
+            })
+            .await;
+        }
+        return StatusCode::OK;
     }
 }
 

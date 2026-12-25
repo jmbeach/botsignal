@@ -22,11 +22,18 @@ impl Platform for SimplePlatform {
         _pane_id: Option<&str>,
         _terminal_app: &str,
         _sound: Option<&str>,
+        _state: &str,
     ) {
         // no-op test implementation
     }
 
     fn run_poll_loop(&self) {}
+
+    fn dismiss_notification(&self, _session_id: &str) {}
+
+    fn has_pending_notification(&self, _session_id: &str, _state: &str) -> bool {
+        false
+    }
 
     fn navigate_to_pane(&self, _app_name: &str, _pane_id: &str) -> Result<(), std::io::Error> {
         Ok(())
@@ -53,6 +60,7 @@ fn platform_impl_with_sound_parameter_compiles() {
         None,
         "Ghostty",
         Some("Ping"),
+        "idle",
     );
 }
 
@@ -68,6 +76,7 @@ fn platform_impl_with_no_sound_parameter_compiles() {
         None,
         "Ghostty",
         None,
+        "idle",
     );
 }
 
@@ -88,6 +97,7 @@ fn noop_platform_send_notification_accepts_sound_some() {
         Some("%42"),
         "Ghostty",
         Some("Ping"),
+        "idle",
     );
 }
 
@@ -104,6 +114,7 @@ fn noop_platform_send_notification_accepts_sound_none() {
         None,
         "Terminal",
         None,
+        "idle",
     );
 }
 
@@ -120,6 +131,7 @@ fn noop_platform_send_notification_accepts_sound_none_value() {
         None,
         "Terminal",
         Some("none"),
+        "idle",
     );
 }
 
@@ -140,6 +152,7 @@ fn platform_trait_with_sound_is_object_safe() {
         None,
         "Terminal",
         Some("Glass"),
+        "idle",
     );
 }
 
@@ -180,6 +193,7 @@ impl Platform for SoundRecordingPlatform {
         _pane_id: Option<&str>,
         _terminal_app: &str,
         sound: Option<&str>,
+        _state: &str,
     ) {
         let mut calls = self.calls.lock().unwrap();
         calls.push(RecordedSoundCall {
@@ -188,6 +202,12 @@ impl Platform for SoundRecordingPlatform {
     }
 
     fn run_poll_loop(&self) {}
+
+    fn dismiss_notification(&self, _session_id: &str) {}
+
+    fn has_pending_notification(&self, _session_id: &str, _state: &str) -> bool {
+        false
+    }
 
     fn navigate_to_pane(&self, _app_name: &str, _pane_id: &str) -> Result<(), std::io::Error> {
         Ok(())
@@ -210,6 +230,7 @@ fn platform_receives_sound_some_ping() {
         None,
         "Terminal",
         Some("Ping"),
+        "idle",
     );
 
     let recorded = calls.lock().unwrap();
@@ -225,7 +246,9 @@ fn platform_receives_sound_some_ping() {
 fn platform_receives_sound_none_when_not_configured() {
     let (platform, calls) = SoundRecordingPlatform::new();
 
-    platform.send_notification("Alert", None, "message", "sess-1", None, "Terminal", None);
+    platform.send_notification(
+        "Alert", None, "message", "sess-1", None, "Terminal", None, "idle",
+    );
 
     let recorded = calls.lock().unwrap();
     assert_eq!(recorded.len(), 1);

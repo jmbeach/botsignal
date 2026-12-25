@@ -136,14 +136,14 @@ async fn notify_non_stop_sets_state_to_waiting_for_user() {
     let base = start_server_with_session("notify-state-sess").await;
     let client = reqwest::Client::new();
 
-    // Send a non-stop, non-permission notification (e.g. "idle_prompt")
+    // A type that maps to neither idle nor waiting_for_permission
     let resp = client
         .post(format!("{base}/notify"))
         .json(&NotifyRequest {
             session_id: "notify-state-sess".into(),
             message: "Claude is idle".into(),
             title: "Idle".into(),
-            notification_type: Some("idle_prompt".into()),
+            notification_type: Some("elicitation_dialog".into()),
             tmux_pane: None,
         })
         .send()
@@ -280,4 +280,44 @@ async fn state_update_active_is_idempotent() {
         Some("active"),
         "Session should remain 'active' after idempotent state-update"
     );
+}
+
+// ---------------------------------------------------------------------------
+// Notification types sent while the session sits at its prompt map to idle
+// ---------------------------------------------------------------------------
+
+// @spec SESS-005
+#[tokio::test]
+async fn idle_prompt_and_auth_success_set_state_to_idle() {
+    for ntype in ["idle_prompt", "auth_success"] {
+        let id = format!("prompt-{ntype}");
+        let base = start_server_with_session(&id).await;
+        let client = reqwest::Client::new();
+        let resp = client
+            .post(format!("{base}/notify"))
+            .json(&NotifyRequest {
+                session_id: id.clone(),
+                message: "m".into(),
+                title: "t".into(),
+                notification_type: Some(ntype.into()),
+                tmux_pane: None,
+            })
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(resp.status(), 200);
+        let raw: serde_json::Value = client
+            .get(format!("{base}/status"))
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        assert_eq!(
+            raw["claudes"][0]["current_state"].as_str(),
+            Some("idle"),
+            "{ntype} should set the session idle"
+        );
+    }
 }

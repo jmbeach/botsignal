@@ -1,5 +1,6 @@
-use std::collections::VecDeque;
+use std::collections::{HashMap, VecDeque};
 use std::sync::{Arc, Mutex};
+use std::time::Instant;
 
 use alerter_rs::{AlerterError, AlerterResponse, NotificationHandle};
 
@@ -11,6 +12,8 @@ struct InternalPendingNotification {
     session_id: String,
     pane_id: Option<String>,
     terminal_app: String,
+    /// The session state this notification announces.
+    state: String,
     handle: Option<NotificationHandle>,
     /// `try_wait()` errors in a row; reset by any successful poll.
     consecutive_errors: u32,
@@ -33,6 +36,72 @@ fn enforce_pending_limit(list: &mut VecDeque<InternalPendingNotification>, max: 
 /// Remove all pending notifications for a given session_id from the list.
 fn remove_pending_for_session(list: &mut VecDeque<InternalPendingNotification>, session_id: &str) {
     list.retain(|n| n.session_id != session_id);
+}
+
+/// Queue a sent notification, dropping the oldest entry when the queue is full.
+fn record_sent(
+    list: &mut VecDeque<InternalPendingNotification>,
+    entry: InternalPendingNotification,
+) {
+    // A concurrent send for the same session may have dismissed and queued
+    // since this send's own dismissal: keep one entry per session.
+    remove_pending_for_session(list, &entry.session_id);
+    enforce_pending_limit(list, MAX_PENDING);
+    list.push_back(entry);
+}
+
+/// Dismiss a session's notification: ask Notification Center to remove its
+/// group (whether or not the queue knows of one) and forget its queue entries.
+fn dismiss_in(
+    list: &mut VecDeque<InternalPendingNotification>,
+    session_id: &str,
+    remove: impl FnOnce(&str),
+) {
+    remove(session_id);
+    remove_pending_for_session(list, session_id);
+}
+
+/// Whether a late dismissal observed at `before` may remove the session's
+/// notification: only when no send for it began at or after that moment.
+fn may_dismiss(last_send_began: Option<Instant>, before: Instant) -> bool {
+    last_send_began.is_none_or(|began| began < before)
+}
+
+/// Whether a notification announcing `state` is still showing for the session:
+/// the queue holds an entry for that session and state. Each entry's `alerter`
+/// child exits once its notification is gone, and the poll loop then drops it.
+fn has_pending_in(
+    list: &VecDeque<InternalPendingNotification>,
+    session_id: &str,
+    state: &str,
+) -> bool {
+    list.iter()
+        .any(|n| n.session_id == session_id && n.state == state)
+}
+
+/// Build the alerter invocation for one notification.
+fn build_alerter(
+    title: &str,
+    subtitle: Option<&str>,
+    message: &str,
+    session_id: &str,
+    sound: Option<&str>,
+) -> alerter_rs::Alerter {
+    let mut alerter = alerter_rs::Alerter::new(message);
+    alerter.title(title);
+    alerter.group(session_id);
+    if let Some(sub) = subtitle {
+        alerter.subtitle(sub);
+    }
+    if let Some(icon_path) = crate::icon::ensure_icon_on_disk() {
+        alerter.app_icon(icon_path.to_str().unwrap_or_default());
+    }
+    if let Some(s) = sound
+        && s != "none"
+    {
+        alerter.sound(s);
+    }
+    alerter
 }
 
 /// Consecutive `try_wait()` errors on one entry at which the error counts as terminal.
@@ -94,6 +163,9 @@ fn evaluate_poll(
 
 pub struct MacPlatform {
     pending: Arc<Mutex<VecDeque<InternalPendingNotification>>>,
+    /// When the latest send for each session began. Taken before `pending`
+    /// whenever both are held.
+    send_began: Mutex<HashMap<String, Instant>>,
     command_runner: Arc<dyn CommandRunner>,
 }
 
@@ -101,6 +173,7 @@ impl MacPlatform {
     pub fn new(command_runner: impl CommandRunner + 'static) -> Self {
         Self {
             pending: Arc::new(Mutex::new(VecDeque::new())),
+            send_began: Mutex::new(HashMap::new()),
             command_runner: Arc::new(command_runner),
         }
     }
@@ -122,38 +195,17 @@ impl Platform for MacPlatform {
         pane_id: Option<&str>,
         terminal_app: &str,
         sound: Option<&str>,
+        state: &str,
     ) {
-        // Dismiss any existing macOS notification for this session before sending a new one.
-        if let Err(e) = alerter_rs::Alerter::remove(session_id) {
-            eprintln!(
-                "[botsignal] Failed to remove old notification for session {}: {:?}",
-                session_id, e
-            );
-        }
+        // Record when this send began, so a late dismissal observed before it
+        // spares it (PLAT-MAC-033); then dismiss the session's current one.
+        self.send_began
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .insert(session_id.to_string(), Instant::now());
+        self.dismiss_notification(session_id);
 
-        // Remove from internal pending queue
-        {
-            let mut list = self.pending.lock().unwrap_or_else(|e| {
-                eprintln!("[botsignal] Recovered poisoned mutex in send_notification dedup");
-                e.into_inner()
-            });
-            remove_pending_for_session(&mut list, session_id);
-        }
-
-        let mut alerter = alerter_rs::Alerter::new(message);
-        alerter.title(title);
-        alerter.group(session_id);
-        if let Some(sub) = subtitle {
-            alerter.subtitle(sub);
-        }
-        if let Some(icon_path) = crate::icon::ensure_icon_on_disk() {
-            alerter.app_icon(icon_path.to_str().unwrap_or_default());
-        }
-        if let Some(s) = sound
-            && s != "none"
-        {
-            alerter.sound(s);
-        }
+        let alerter = build_alerter(title, subtitle, message, session_id, sound);
 
         eprintln!(
             "[botsignal] Sending notification: title={:?}, pane={:?}, terminal={:?}, group={:?}",
@@ -169,20 +221,58 @@ impl Platform for MacPlatform {
                     );
                     e.into_inner()
                 });
-                enforce_pending_limit(&mut list, MAX_PENDING);
-                list.push_back(InternalPendingNotification {
-                    session_id: session_id.to_string(),
-                    pane_id: pane_id.map(|s| s.to_string()),
-                    terminal_app: terminal_app.to_string(),
-                    handle: Some(handle),
-                    consecutive_errors: 0,
-                });
+                record_sent(
+                    &mut list,
+                    InternalPendingNotification {
+                        session_id: session_id.to_string(),
+                        pane_id: pane_id.map(|s| s.to_string()),
+                        terminal_app: terminal_app.to_string(),
+                        state: state.to_string(),
+                        handle: Some(handle),
+                        consecutive_errors: 0,
+                    },
+                );
                 eprintln!("[botsignal] Pending notifications: {}", list.len());
             }
             Err(e) => {
                 eprintln!("[botsignal] Failed to send notification: {:?}", e);
             }
         }
+    }
+
+    // @spec PLAT-MAC-028
+    // @spec PLAT-MAC-033
+    fn dismiss_notification_sent_before(&self, session_id: &str, before: Instant) {
+        // Held through the dismissal, so no send for the session can begin
+        // between the check and the removal.
+        let began = self.send_began.lock().unwrap_or_else(|e| e.into_inner());
+        if may_dismiss(began.get(session_id).copied(), before) {
+            self.dismiss_notification(session_id);
+        }
+    }
+
+    fn dismiss_notification(&self, session_id: &str) {
+        let mut list = self.pending.lock().unwrap_or_else(|e| {
+            eprintln!("[botsignal] Recovered poisoned mutex in dismiss_notification");
+            e.into_inner()
+        });
+        dismiss_in(&mut list, session_id, |id| {
+            if let Err(e) = alerter_rs::Alerter::remove(id) {
+                eprintln!(
+                    "[botsignal] Failed to remove notification for session {}: {:?}",
+                    id, e
+                );
+            }
+        });
+    }
+
+    // @spec PLAT-MAC-029
+    fn has_pending_notification(&self, session_id: &str, state: &str) -> bool {
+        let list = self.pending.lock().unwrap_or_else(|e| {
+            eprintln!("[botsignal] Recovered poisoned mutex in has_pending_notification");
+            e.into_inner()
+        });
+        has_pending_in(&list, session_id, state)
     }
 
     // @spec PLAT-MAC-006, PLAT-MAC-007, PLAT-MAC-008, PLAT-MAC-009, PLAT-MAC-010, NOTIF-021
@@ -999,10 +1089,13 @@ fn click_window_titlebar(window_ref: accessibility_sys::AXUIElementRef) {
 #[cfg(test)]
 mod tests {
     use super::{
-        MAX_POLL_ERRORS, PollOutcome, evaluate_poll, should_suppress_notification_internal,
+        InternalPendingNotification, MAX_PENDING, MAX_POLL_ERRORS, PollOutcome, dismiss_in,
+        evaluate_poll, has_pending_in, may_dismiss, record_sent,
+        should_suppress_notification_internal,
     };
     use crate::tmux::CommandRunner;
     use alerter_rs::{AlerterError, AlerterResponse};
+    use std::collections::VecDeque;
     use std::sync::Mutex;
 
     struct ScriptedCommandRunner {
@@ -1238,5 +1331,116 @@ mod tests {
                 "carries the error: {report}"
             );
         }
+    }
+
+    // -----------------------------------------------------------------------
+    // Pending queue: dismissal and the already-showing question
+    // -----------------------------------------------------------------------
+
+    fn entry(session_id: &str, state: &str) -> InternalPendingNotification {
+        InternalPendingNotification {
+            session_id: session_id.to_string(),
+            pane_id: None,
+            terminal_app: "Terminal".to_string(),
+            state: state.to_string(),
+            handle: None,
+            consecutive_errors: 0,
+        }
+    }
+
+    fn queue(entries: &[(&str, &str)]) -> VecDeque<InternalPendingNotification> {
+        entries.iter().map(|(s, st)| entry(s, st)).collect()
+    }
+
+    fn sessions(list: &VecDeque<InternalPendingNotification>) -> Vec<(String, String)> {
+        list.iter()
+            .map(|e| (e.session_id.clone(), e.state.clone()))
+            .collect()
+    }
+
+    // @spec PLAT-MAC-028
+    #[test]
+    fn dismissing_removes_the_session_from_notification_center_and_the_queue() {
+        let mut list = queue(&[("a", "idle"), ("b", "idle")]);
+        let mut removed = Vec::new();
+        dismiss_in(&mut list, "a", |id| removed.push(id.to_string()));
+        assert_eq!(removed, vec!["a".to_string()]);
+        assert_eq!(sessions(&list), vec![("b".into(), "idle".into())]);
+    }
+
+    // @spec PLAT-MAC-028
+    #[test]
+    fn dismissing_a_session_with_nothing_queued_still_asks_notification_center() {
+        let mut list = queue(&[("b", "idle")]);
+        let mut removed = Vec::new();
+        dismiss_in(&mut list, "a", |id| removed.push(id.to_string()));
+        assert_eq!(removed, vec!["a".to_string()]);
+        assert_eq!(list.len(), 1);
+    }
+
+    // @spec PLAT-MAC-004
+    #[test]
+    fn a_sent_notification_is_queued_with_the_state_it_announces() {
+        let mut list = VecDeque::new();
+        record_sent(&mut list, entry("a", "waiting_for_permission"));
+        assert_eq!(
+            sessions(&list),
+            vec![("a".into(), "waiting_for_permission".into())]
+        );
+    }
+
+    // @spec PLAT-MAC-004, NOTIF-012
+    #[test]
+    fn a_second_send_for_a_session_replaces_its_queued_entry() {
+        let mut list = VecDeque::new();
+        record_sent(&mut list, entry("a", "idle"));
+        record_sent(&mut list, entry("b", "idle"));
+        record_sent(&mut list, entry("a", "waiting_for_user"));
+        assert_eq!(
+            sessions(&list),
+            vec![
+                ("b".into(), "idle".into()),
+                ("a".into(), "waiting_for_user".into())
+            ]
+        );
+    }
+
+    // @spec PLAT-MAC-004
+    #[test]
+    fn a_full_queue_drops_its_oldest_entry_for_a_new_one() {
+        let mut list: VecDeque<_> = (0..MAX_PENDING)
+            .map(|i| entry(&format!("s{i}"), "idle"))
+            .collect();
+        record_sent(&mut list, entry("new", "idle"));
+        assert_eq!(list.len(), MAX_PENDING);
+        assert_eq!(list.front().unwrap().session_id, "s1");
+        assert_eq!(list.back().unwrap().session_id, "new");
+    }
+
+    // @spec PLAT-MAC-033
+    #[test]
+    fn a_late_dismissal_spares_a_send_begun_at_or_after_its_time() {
+        let t = std::time::Instant::now();
+        let later = t + std::time::Duration::from_millis(5);
+        assert!(may_dismiss(None, t), "no send recorded");
+        assert!(may_dismiss(Some(t), later), "send began before");
+        assert!(!may_dismiss(Some(t), t), "send began at the same moment");
+        assert!(!may_dismiss(Some(later), t), "send began after");
+    }
+
+    // @spec PLAT-MAC-029
+    #[test]
+    fn no_queued_entry_for_the_session_and_state_answers_no() {
+        let list = queue(&[("a", "idle"), ("b", "waiting_for_user")]);
+        assert!(!has_pending_in(&list, "a", "waiting_for_user"));
+        assert!(!has_pending_in(&list, "c", "idle"));
+    }
+
+    // @spec PLAT-MAC-029
+    #[test]
+    fn a_queued_entry_for_the_session_and_state_answers_yes() {
+        let list = queue(&[("a", "idle"), ("b", "waiting_for_user")]);
+        assert!(has_pending_in(&list, "a", "idle"));
+        assert!(has_pending_in(&list, "b", "waiting_for_user"));
     }
 }

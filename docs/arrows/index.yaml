@@ -188,7 +188,7 @@ arrows:
       - session-state
       - settings
     detail: notifications.md
-    next: "Implement NOTIF-020 — a suppressed notification must still dismiss the session's pending notification. The fix has to reach into the platform layer, where dedup lives inside send_notification, the call suppression skips."
+    next: "No open gap specs. Verify specs against tests to reach AUDITED."
     drift: "notify_dedup_tests and notify_dedup_isolation_tests assert the opposite of their names: they pin that the route dispatches once per request and does not dedup. The dedup invariant itself is untested at any level."
 
   platform:
