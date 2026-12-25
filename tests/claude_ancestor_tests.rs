@@ -214,3 +214,34 @@ async fn a_hook_registered_session_lives_exactly_as_long_as_its_claude_process()
         "kept after its process exited"
     );
 }
+
+/// Pins discovery's process identity (DISC-026) against the real process table:
+/// two session ids from one Claude process report one pid, and a Claude started
+/// from that session's shell reports its own.
+// @spec REG-037, REG-038
+#[tokio::test(flavor = "multi_thread")]
+async fn a_resumed_session_replaces_the_one_its_process_ran_before() {
+    let f = Fixture::new().await;
+    f.state.lock().unwrap().process_alive = Arc::new(botsignal::models::process_is_running);
+    let register = |id: &str| {
+        let payload = json!({ "session_id": id }).to_string();
+        format!(r#"echo '{payload}' | "$BOTSIGNAL" session-add %42"#)
+    };
+    let mut cmd = f.claude();
+    // claude -> session-add twice, then claude -> bash -> claude -> session-add
+    cmd.args([
+        "-c",
+        &format!(
+            r#"{}; {}; /bin/bash -c '"$CLAUDE" -c "$INNER"; exit $?'; exit $?"#,
+            register("startup"),
+            register("resumed")
+        ),
+    ])
+    .env("INNER", format!("{}; exit $?", register("nested")));
+    run(cmd);
+
+    let state = f.state.lock().unwrap();
+    let mut listed: Vec<&str> = state.sessions.keys().map(String::as_str).collect();
+    listed.sort();
+    assert_eq!(listed, ["nested", "resumed"]);
+}
