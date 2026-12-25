@@ -20,6 +20,13 @@ pub trait Platform: Send + Sync + 'static {
     fn navigate_to_pane(&self, app_name: &str, pane_id: &str) -> Result<(), std::io::Error>;
     fn should_suppress_notification(&self, tmux_pane: Option<&str>, terminal_app: &str) -> bool;
     fn dismiss_notification(&self, session_id: &str);
+    /// Dismiss as `dismiss_notification` does, unless a send for the session
+    /// began at or after `before`. The default keeps no send times and
+    /// dismisses unconditionally.
+    fn dismiss_notification_sent_before(&self, session_id: &str, before: std::time::Instant) {
+        let _ = before;
+        self.dismiss_notification(session_id);
+    }
     fn has_pending_notification(&self, session_id: &str, state: &str) -> bool;
 }
 
@@ -81,6 +88,8 @@ impl Platform for NoopPlatform {
     }
 
     fn dismiss_notification(&self, _session_id: &str) {}
+
+    fn dismiss_notification_sent_before(&self, _session_id: &str, _before: std::time::Instant) {}
 
     fn has_pending_notification(&self, _session_id: &str, _state: &str) -> bool {
         false

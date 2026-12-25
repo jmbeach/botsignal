@@ -392,6 +392,7 @@ pub async fn state_update(
             .as_deref()
             .and_then(read_last_message_uuid);
 
+        let written_at;
         {
             let mut s = lock_state(&state);
             match s.sessions.get_mut(&req.session_id) {
@@ -406,6 +407,7 @@ pub async fn state_update(
                         state: req.state.clone(),
                     });
                     s.tracking.record_hook(&req.session_id);
+                    written_at = std::time::Instant::now();
                 }
                 Some(_) => continue, // state moved under us — retry with a fresh snapshot
                 None => return StatusCode::NOT_FOUND,
@@ -416,8 +418,10 @@ pub async fn state_update(
             // worker, but finish it before answering the hook.
             let st = state.clone();
             let id = req.session_id.clone();
-            let _ =
-                tokio::task::spawn_blocking(move || crate::notify::became_active(&st, &id)).await;
+            let _ = tokio::task::spawn_blocking(move || {
+                crate::notify::became_active(&st, &id, written_at)
+            })
+            .await;
         }
         return StatusCode::OK;
     }

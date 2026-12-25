@@ -286,7 +286,10 @@ fn decide(info: PollInfo, reading: Option<PaneReading>) -> Decision {
 /// Phase 3: apply decisions under the lock, log source changes, and send one
 /// `SessionUpdated` per changed session. Returns the pane-detected changes
 /// (session ID, new state) for phase 4 to report.
-fn apply_decisions(state: &AppState, decisions: Vec<Decision>) -> Vec<(String, String)> {
+fn apply_decisions(
+    state: &AppState,
+    decisions: Vec<Decision>,
+) -> Vec<(String, String, std::time::Instant)> {
     let mut reports = Vec::new();
     let mut guard = state.lock().unwrap_or_else(|e| {
         eprintln!("[botsignal] Recovered poisoned mutex in apply_decisions");
@@ -385,11 +388,12 @@ fn apply_decisions(state: &AppState, decisions: Vec<Decision>) -> Vec<(String, S
             // Pane-detected: read from the pane after a cycle that was already
             // on the pane, so neither a first reading nor a switch back from
             // the transcript notifies (SESS-040, SESS-041). A move into
-            // `active` only dismisses, so any pane reading reports it (SESS-044).
-            if d.source == StateSource::Pane
-                && (previous == Some(StateSource::Pane) || new_state == "active")
+            // `active` only dismisses, so any reading reports it, with the
+            // snapshot time a late dismissal compares against (SESS-044).
+            if new_state == "active"
+                || (d.source == StateSource::Pane && previous == Some(StateSource::Pane))
             {
-                reports.push((d.session_id.clone(), new_state.clone()));
+                reports.push((d.session_id.clone(), new_state.clone(), d.snapshot_at));
             }
             tracing::info!(
                 session_id = %d.session_id,
@@ -444,8 +448,8 @@ pub fn poll_state_shared(state: &AppState) {
         .map(|(info, reading)| decide(info, reading))
         .collect();
     let reports = apply_decisions(state, decisions);
-    for (session_id, new_state) in reports {
-        crate::notify::pane_change(state, &session_id, &new_state);
+    for (session_id, new_state, observed_at) in reports {
+        crate::notify::pane_change(state, &session_id, &new_state, observed_at);
     }
 }
 

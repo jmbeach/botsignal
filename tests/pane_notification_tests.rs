@@ -11,7 +11,7 @@ use std::collections::HashMap;
 use std::io::Write;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use botsignal::models::{AppState, PaneReader, Session, State};
 use botsignal::notify;
@@ -45,6 +45,10 @@ enum Call {
     Dismiss {
         session: String,
     },
+    DismissBefore {
+        session: String,
+        before: Instant,
+    },
 }
 
 #[derive(Clone, Default)]
@@ -71,8 +75,18 @@ impl Recorder {
     fn dismissals(&self) -> usize {
         self.calls()
             .iter()
-            .filter(|c| matches!(c, Call::Dismiss { .. }))
+            .filter(|c| matches!(c, Call::Dismiss { .. } | Call::DismissBefore { .. }))
             .count()
+    }
+    /// The times passed to `dismiss_notification_sent_before`, in call order.
+    fn dismissed_before(&self) -> Vec<Instant> {
+        self.calls()
+            .iter()
+            .filter_map(|c| match c {
+                Call::DismissBefore { before, .. } => Some(*before),
+                _ => None,
+            })
+            .collect()
     }
     fn asked_pending(&self) -> bool {
         self.calls()
@@ -129,6 +143,13 @@ impl Platform for RecordingPlatform {
     fn dismiss_notification(&self, session_id: &str) {
         self.0.calls.lock().unwrap().push(Call::Dismiss {
             session: session_id.to_string(),
+        });
+        self.0.pending.lock().unwrap().remove(session_id);
+    }
+    fn dismiss_notification_sent_before(&self, session_id: &str, before: Instant) {
+        self.0.calls.lock().unwrap().push(Call::DismissBefore {
+            session: session_id.to_string(),
+            before,
         });
         self.0.pending.lock().unwrap().remove(session_id);
     }
@@ -316,8 +337,8 @@ async fn post_state_update(base: &str, value: &str) {
 fn a_report_for_an_untracked_session_does_nothing() {
     let recorder = Recorder::default();
     let (state, _) = one_session(&recorder, "idle");
-    notify::pane_change(&state, "gone", "idle");
-    notify::pane_change(&state, "gone", "active");
+    notify::pane_change(&state, "gone", "idle", Instant::now());
+    notify::pane_change(&state, "gone", "active", Instant::now());
     assert_eq!(recorder.calls(), vec![]);
 }
 
@@ -326,8 +347,8 @@ fn a_report_for_an_untracked_session_does_nothing() {
 fn a_report_for_a_session_that_has_moved_on_does_nothing() {
     let recorder = Recorder::default();
     let (state, _) = one_session(&recorder, "waiting_for_permission");
-    notify::pane_change(&state, ID, "idle");
-    notify::pane_change(&state, ID, "active");
+    notify::pane_change(&state, ID, "idle", Instant::now());
+    notify::pane_change(&state, ID, "active", Instant::now());
     assert_eq!(recorder.calls(), vec![]);
 }
 
@@ -336,7 +357,7 @@ fn a_report_for_a_session_that_has_moved_on_does_nothing() {
 fn suppression_is_decided_against_the_sessions_pane_before_asking_what_is_pending() {
     let recorder = Recorder::default();
     let (state, _) = one_session(&recorder, "idle");
-    notify::pane_change(&state, ID, "idle");
+    notify::pane_change(&state, ID, "idle", Instant::now());
     let calls = recorder.calls();
     assert_eq!(
         calls[0],
@@ -365,7 +386,7 @@ fn the_tmux_sentinel_suppresses_against_the_default_terminal() {
     };
     let state = app_state(&recorder, &readings, vec![s]);
     let default_terminal = state.lock().unwrap().terminal_app.clone();
-    notify::pane_change(&state, ID, "idle");
+    notify::pane_change(&state, ID, "idle", Instant::now());
     assert_eq!(
         recorder.calls()[0],
         Call::Suppress {
@@ -382,7 +403,7 @@ fn a_suppressed_change_dismisses_what_is_showing_and_sends_nothing() {
     let (state, _) = one_session(&recorder, "waiting_for_user");
     recorder.showing(ID, "idle");
     recorder.suppressing(true);
-    let logs = logs_of(|| notify::pane_change(&state, ID, "waiting_for_user"));
+    let logs = logs_of(|| notify::pane_change(&state, ID, "waiting_for_user", Instant::now()));
     assert_eq!(recorder.dismissals(), 1);
     assert_eq!(recorder.sends(), vec![]);
     assert!(
@@ -401,7 +422,7 @@ fn a_notification_already_showing_for_the_same_state_is_left_alone() {
     let recorder = Recorder::default();
     let (state, _) = one_session(&recorder, "idle");
     recorder.showing(ID, "idle");
-    notify::pane_change(&state, ID, "idle");
+    notify::pane_change(&state, ID, "idle", Instant::now());
     assert_eq!(recorder.sends(), vec![]);
     assert_eq!(recorder.dismissals(), 0);
 }
@@ -412,7 +433,7 @@ fn a_notification_for_another_state_is_replaced() {
     let recorder = Recorder::default();
     let (state, _) = one_session(&recorder, "waiting_for_permission");
     recorder.showing(ID, "idle");
-    notify::pane_change(&state, ID, "waiting_for_permission");
+    notify::pane_change(&state, ID, "waiting_for_permission", Instant::now());
     let sends = recorder.sends();
     assert_eq!(sends.len(), 1);
     assert!(
@@ -425,7 +446,7 @@ fn a_notification_for_another_state_is_replaced() {
 fn with_nothing_showing_one_notification_is_sent() {
     let recorder = Recorder::default();
     let (state, _) = one_session(&recorder, "waiting_for_user");
-    notify::pane_change(&state, ID, "waiting_for_user");
+    notify::pane_change(&state, ID, "waiting_for_user", Instant::now());
     let sends = recorder.sends();
     assert_eq!(sends.len(), 1);
     assert!(matches!(&sends[0], Call::Send { state, .. } if state == "waiting_for_user"));
@@ -452,7 +473,7 @@ fn send_with_sounds(new_state: &str) -> (Call, std::path::PathBuf, tempfile::Tem
     }
     let recorder = Recorder::default();
     let (state, _) = one_session(&recorder, new_state);
-    notify::pane_change(&state, ID, new_state);
+    notify::pane_change(&state, ID, new_state, Instant::now());
     let sends = recorder.sends();
     assert_eq!(sends.len(), 1, "expected one send for {new_state}");
     (sends[0].clone(), path, dir)
@@ -523,7 +544,7 @@ fn the_subtitle_names_the_sessions_tmux_session_and_window() {
     let recorder = Recorder::default();
     let (state, _) = one_session(&recorder, "idle");
     resolver_returning(&state, "work", "api");
-    notify::pane_change(&state, ID, "idle");
+    notify::pane_change(&state, ID, "idle", Instant::now());
     assert_eq!(subtitle_of(&recorder).as_deref(), Some("work [api]"));
 }
 
@@ -533,7 +554,7 @@ fn an_empty_window_name_leaves_the_tmux_session_alone_in_the_subtitle() {
     let recorder = Recorder::default();
     let (state, _) = one_session(&recorder, "idle");
     resolver_returning(&state, "work", "");
-    notify::pane_change(&state, ID, "idle");
+    notify::pane_change(&state, ID, "idle", Instant::now());
     assert_eq!(subtitle_of(&recorder).as_deref(), Some("work"));
 }
 
@@ -542,7 +563,7 @@ fn an_empty_window_name_leaves_the_tmux_session_alone_in_the_subtitle() {
 fn an_unresolvable_pane_gives_no_subtitle() {
     let recorder = Recorder::default();
     let (state, _) = one_session(&recorder, "idle");
-    notify::pane_change(&state, ID, "idle");
+    notify::pane_change(&state, ID, "idle", Instant::now());
     assert_eq!(subtitle_of(&recorder), None);
 }
 
@@ -555,11 +576,13 @@ fn an_unresolvable_pane_gives_no_subtitle() {
 fn a_pane_change_into_active_dismisses_without_a_suppression_check() {
     let recorder = Recorder::default();
     let (state, _) = one_session(&recorder, "active");
-    notify::pane_change(&state, ID, "active");
+    let seen = Instant::now();
+    notify::pane_change(&state, ID, "active", seen);
     assert_eq!(
         recorder.calls(),
-        vec![Call::Dismiss {
-            session: ID.to_string()
+        vec![Call::DismissBefore {
+            session: ID.to_string(),
+            before: seen
         }]
     );
 }
@@ -569,11 +592,13 @@ fn a_pane_change_into_active_dismisses_without_a_suppression_check() {
 fn becoming_active_through_a_hook_dismisses() {
     let recorder = Recorder::default();
     let (state, _) = one_session(&recorder, "active");
-    notify::became_active(&state, ID);
+    let written = Instant::now();
+    notify::became_active(&state, ID, written);
     assert_eq!(
         recorder.calls(),
-        vec![Call::Dismiss {
-            session: ID.to_string()
+        vec![Call::DismissBefore {
+            session: ID.to_string(),
+            before: written
         }]
     );
 }
@@ -672,8 +697,12 @@ fn a_change_into_active_read_from_the_pane_is_reported() {
     let (state, readings) = one_session(&recorder, "idle");
     settle_on_pane(&state, &readings, &recorder, "idle");
     readings.set(PANE, "active");
+    let start = Instant::now();
     poll_state_shared(&state);
-    assert_eq!(recorder.dismissals(), 1);
+    let end = Instant::now();
+    let times = recorder.dismissed_before();
+    assert_eq!(times.len(), 1);
+    assert!(start <= times[0] && times[0] <= end);
 }
 
 // @spec SESS-041
@@ -707,6 +736,29 @@ fn a_change_inferred_from_the_transcript_is_not_reported() {
     poll_state_shared(&state);
     assert_eq!(current(&state, ID).as_deref(), Some("idle"));
     assert_eq!(recorder.calls(), vec![]);
+}
+
+// @spec SESS-044, NOTIF-033
+#[test]
+fn a_move_into_active_inferred_from_the_transcript_is_reported() {
+    let recorder = Recorder::default();
+    let dir = tempfile::tempdir().unwrap();
+    let transcript = dir.path().join("t.jsonl");
+    std::fs::write(
+        &transcript,
+        "{\"type\":\"user\",\"uuid\":\"u1\",\"message\":{\"role\":\"user\",\"content\":\"go on\"}}\n",
+    )
+    .unwrap();
+    let s = Session {
+        transcript_path: Some(transcript.to_string_lossy().into_owned()),
+        ..session(ID, None, "idle")
+    };
+    let state = app_state(&recorder, &Readings::default(), vec![s]);
+    poll_state_shared(&state);
+    poll_state_shared(&state);
+    assert_eq!(current(&state, ID).as_deref(), Some("active"));
+    assert_eq!(recorder.dismissed_before().len(), 1);
+    assert!(recorder.sends().is_empty());
 }
 
 // @spec SESS-041
@@ -836,8 +888,12 @@ async fn a_state_update_into_active_reports_the_session_became_active() {
     let recorder = Recorder::default();
     let (state, _) = one_session(&recorder, "idle");
     let base = start_server(state).await;
+    let start = Instant::now();
     post_state_update(&base, "active").await;
-    assert_eq!(recorder.dismissals(), 1);
+    let end = Instant::now();
+    let times = recorder.dismissed_before();
+    assert_eq!(times.len(), 1);
+    assert!(start <= times[0] && times[0] <= end);
 }
 
 // @spec SESS-042

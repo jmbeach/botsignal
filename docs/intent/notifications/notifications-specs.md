@@ -45,7 +45,7 @@ prefix: NOTIF
 
 ## Pane-detected changes
 
-- [x] **NOTIF-025**: When the state poller reports a pane-detected change (SESS-040) or a pane reading's move into `active` (SESS-044) for a session that, when the system handles the report, is no longer tracked or no longer holds the reported state, the system shall neither send nor dismiss a notification for that report.
+- [x] **NOTIF-025**: When the state poller reports a pane-detected change (SESS-040) or a move into `active` (SESS-044) for a session that, when the system handles the report, is no longer tracked or no longer holds the reported state, the system shall neither send nor dismiss a notification for that report.
 - [x] **NOTIF-026**: When the state poller reports a pane-detected change of a session into `idle`, `waiting_for_user` or `waiting_for_permission`, the system shall make the suppression decision (NOTIF-015, NOTIF-016, NOTIF-017) against the session's own `tmux_pane` and its effective terminal application (NOTIF-009), and shall ask the platform whether a notification is pending only when the change is not suppressed.
 - [x] **NOTIF-027**: When a pane-detected change of a session into `idle`, `waiting_for_user` or `waiting_for_permission` is not suppressed and the platform reports a pending notification for that session announcing the reported state, the system shall neither send nor dismiss a notification.
 - [x] **NOTIF-028**: When a pane-detected change of a session into `idle`, `waiting_for_user` or `waiting_for_permission` is not suppressed and the platform reports no pending notification for that session announcing the reported state, the system shall send one notification for that session announcing the reported state.
@@ -56,8 +56,8 @@ prefix: NOTIF
 
 ## Becoming active
 
-- [x] **NOTIF-033**: When the state poller reports that a pane reading moved a session into `active` (SESS-044), the system shall call the platform's `dismiss_notification` for the session, whether or not a notification is known to be pending, and send none, without making the suppression decision.
-- [x] **NOTIF-034**: When session-state reports that a `POST /state-update` request moved a session into `active` (SESS-042), the system shall call the platform's `dismiss_notification` for the session, whether or not a notification is known to be pending, and send none.
+- [x] **NOTIF-033**: When the state poller reports that it moved a session into `active` (SESS-044), the system shall call the platform's `dismiss_notification_sent_before` for the session with the time the report carries, whether or not a notification is known to be pending, and send none, without making the suppression decision.
+- [x] **NOTIF-034**: When session-state reports that a `POST /state-update` request moved a session into `active` (SESS-042), the system shall call the platform's `dismiss_notification_sent_before` for the session with the time the report carries, whether or not a notification is known to be pending, and send none.
 
 ## Dispatch ordering
 

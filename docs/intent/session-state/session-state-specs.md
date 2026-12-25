@@ -19,7 +19,7 @@ prefix: SESS
 - [x] **SESS-008**: When `POST /state-update` carries a valid state for a known session, the system shall set that session's `current_state` to it; for an unknown session the system shall respond `404`.
 - [x] **SESS-009**: If `POST /state-update` carries a state outside the valid set, then the system shall respond `400` and mutate nothing.
 - [x] **SESS-010**: When a `/notify` or `/state-update` request resolves to the session's current state (idempotent call), the system shall refresh the session's `last_updated` and shall not advance the state-change anchors.
-- [x] **SESS-042**: When a `POST /state-update` request moves a session into `active` from a different state, the system shall report to the notifications segment that the session became active, after releasing the state lock.
+- [x] **SESS-042**: When a `POST /state-update` request moves a session into `active` from a different state, the system shall report to the notifications segment that the session became active, with the time the request wrote the state, after releasing the state lock.
 
 ## Transcript inference (the fallback for sessions without a readable pane)
 - [x] **SESS-012**: During transcript state inference, when the last meaningful entry is an assistant message with `stop_reason` `end_turn` or `stop_sequence`, the system shall infer `idle`.
@@ -38,8 +38,8 @@ prefix: SESS
 
 - [x] **SESS-040**: When the state poller applies a state change to a session from a readable pane reading, and before that cycle the state source the poller had recorded for the session was the pane reading, the system shall report the change and its new state to the notifications segment after releasing the state lock.
 - [x] **SESS-043**: The state poller shall record, for each session, the state source used by each of its cycles that reaches the apply phase for that session, including a cycle whose pane reading SESS-025 holds back and an unreadable reading that keeps the session on the pane (SESS-036), and no `/notify`, `/state-update` or `/session-add` request shall change that record.
-- [x] **SESS-041**: The state poller shall not report to the notifications segment a state change inferred from the transcript fallback, a change into a state other than `active` applied from a pane reading when the poller had recorded no state source or the transcript for that session before that cycle, or an update dropped in its apply phase.
-- [x] **SESS-044**: When the state poller applies a change of a session into `active` from a readable pane reading, whatever state source it had recorded for the session before that cycle, the system shall report to the notifications segment that the pane moved the session into `active`, after releasing the state lock.
+- [x] **SESS-041**: The state poller shall not report to the notifications segment a change into a state other than `active` inferred from the transcript fallback, a change into a state other than `active` applied from a pane reading when the poller had recorded no state source or the transcript for that session before that cycle, or an update dropped in its apply phase.
+- [x] **SESS-044**: When the state poller applies a change of a session into `active` from a readable pane reading, whatever state source it had recorded for the session before that cycle, or from the transcript fallback, the system shall report to the notifications segment that the poller moved the session into `active`, with the time that cycle's snapshot was taken, after releasing the state lock.
 
 ## State source selection
 

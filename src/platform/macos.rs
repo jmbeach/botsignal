@@ -1,5 +1,6 @@
-use std::collections::VecDeque;
+use std::collections::{HashMap, VecDeque};
 use std::sync::{Arc, Mutex};
+use std::time::Instant;
 
 use alerter_rs::{AlerterError, AlerterResponse, NotificationHandle};
 
@@ -58,6 +59,12 @@ fn dismiss_in(
 ) {
     remove(session_id);
     remove_pending_for_session(list, session_id);
+}
+
+/// Whether a late dismissal observed at `before` may remove the session's
+/// notification: only when no send for it began at or after that moment.
+fn may_dismiss(last_send_began: Option<Instant>, before: Instant) -> bool {
+    last_send_began.is_none_or(|began| began < before)
 }
 
 /// Whether a notification announcing `state` is still showing for the session:
@@ -156,6 +163,9 @@ fn evaluate_poll(
 
 pub struct MacPlatform {
     pending: Arc<Mutex<VecDeque<InternalPendingNotification>>>,
+    /// When the latest send for each session began. Taken before `pending`
+    /// whenever both are held.
+    send_began: Mutex<HashMap<String, Instant>>,
     command_runner: Arc<dyn CommandRunner>,
 }
 
@@ -163,6 +173,7 @@ impl MacPlatform {
     pub fn new(command_runner: impl CommandRunner + 'static) -> Self {
         Self {
             pending: Arc::new(Mutex::new(VecDeque::new())),
+            send_began: Mutex::new(HashMap::new()),
             command_runner: Arc::new(command_runner),
         }
     }
@@ -186,7 +197,12 @@ impl Platform for MacPlatform {
         sound: Option<&str>,
         state: &str,
     ) {
-        // Dismiss any existing notification for this session before sending a new one.
+        // Record when this send began, so a late dismissal observed before it
+        // spares it (PLAT-MAC-033); then dismiss the session's current one.
+        self.send_began
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .insert(session_id.to_string(), Instant::now());
         self.dismiss_notification(session_id);
 
         let alerter = build_alerter(title, subtitle, message, session_id, sound);
@@ -225,6 +241,16 @@ impl Platform for MacPlatform {
     }
 
     // @spec PLAT-MAC-028
+    // @spec PLAT-MAC-033
+    fn dismiss_notification_sent_before(&self, session_id: &str, before: Instant) {
+        // Held through the dismissal, so no send for the session can begin
+        // between the check and the removal.
+        let began = self.send_began.lock().unwrap_or_else(|e| e.into_inner());
+        if may_dismiss(began.get(session_id).copied(), before) {
+            self.dismiss_notification(session_id);
+        }
+    }
+
     fn dismiss_notification(&self, session_id: &str) {
         let mut list = self.pending.lock().unwrap_or_else(|e| {
             eprintln!("[botsignal] Recovered poisoned mutex in dismiss_notification");
@@ -1064,7 +1090,8 @@ fn click_window_titlebar(window_ref: accessibility_sys::AXUIElementRef) {
 mod tests {
     use super::{
         InternalPendingNotification, MAX_PENDING, MAX_POLL_ERRORS, PollOutcome, dismiss_in,
-        evaluate_poll, has_pending_in, record_sent, should_suppress_notification_internal,
+        evaluate_poll, has_pending_in, may_dismiss, record_sent,
+        should_suppress_notification_internal,
     };
     use crate::tmux::CommandRunner;
     use alerter_rs::{AlerterError, AlerterResponse};
@@ -1388,6 +1415,17 @@ mod tests {
         assert_eq!(list.len(), MAX_PENDING);
         assert_eq!(list.front().unwrap().session_id, "s1");
         assert_eq!(list.back().unwrap().session_id, "new");
+    }
+
+    // @spec PLAT-MAC-033
+    #[test]
+    fn a_late_dismissal_spares_a_send_begun_at_or_after_its_time() {
+        let t = std::time::Instant::now();
+        let later = t + std::time::Duration::from_millis(5);
+        assert!(may_dismiss(None, t), "no send recorded");
+        assert!(may_dismiss(Some(t), later), "send began before");
+        assert!(!may_dismiss(Some(t), t), "send began at the same moment");
+        assert!(!may_dismiss(Some(later), t), "send began after");
     }
 
     // @spec PLAT-MAC-029

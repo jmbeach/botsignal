@@ -107,7 +107,12 @@ fn pane_content(new_state: &str) -> Option<(&'static str, &'static str, Option<&
 ///
 /// Call without the state lock held.
 // @spec NOTIF-018, NOTIF-020, NOTIF-025, NOTIF-026, NOTIF-027, NOTIF-028, NOTIF-029, NOTIF-030, NOTIF-031, NOTIF-032, NOTIF-033
-pub fn pane_change(state: &AppState, session_id: &str, new_state: &str) {
+pub fn pane_change(
+    state: &AppState,
+    session_id: &str,
+    new_state: &str,
+    observed_at: std::time::Instant,
+) {
     let (platform, terminal_app, tmux_pane, resolver) = {
         let s = lock_state(state);
         let Some(session) = s.sessions.get(session_id) else {
@@ -125,7 +130,7 @@ pub fn pane_change(state: &AppState, session_id: &str, new_state: &str) {
     };
 
     if new_state == "active" {
-        platform.dismiss_notification(session_id);
+        platform.dismiss_notification_sent_before(session_id, observed_at);
         return;
     }
     let Some((title, message, sound_type)) = pane_content(new_state) else {
@@ -153,7 +158,7 @@ pub fn pane_change(state: &AppState, session_id: &str, new_state: &str) {
 /// Handle session-state's report that `POST /state-update` moved a session
 /// into `active` (SESS-042). Call without the state lock held.
 // @spec NOTIF-034
-pub fn became_active(state: &AppState, session_id: &str) {
+pub fn became_active(state: &AppState, session_id: &str, written_at: std::time::Instant) {
     let platform = lock_state(state).platform.clone();
-    platform.dismiss_notification(session_id);
+    platform.dismiss_notification_sent_before(session_id, written_at);
 }
