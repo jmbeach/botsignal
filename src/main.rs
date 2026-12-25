@@ -131,7 +131,7 @@ async fn post_to_daemon(
     }
 }
 
-// @spec DAEMON-001, DAEMON-002, DAEMON-003, DAEMON-004, DAEMON-005, DAEMON-006, DAEMON-007, DAEMON-008, DAEMON-009, DAEMON-010, DAEMON-011, AUTH-008, AUTH-009, AUTH-020, CLI-003, CLI-004, CLI-005, CLI-006, CLI-007, CLI-008, CLI-010, CLI-011, CLI-012, CLI-013, CLI-014, CLI-021, CLI-029, CLI-030
+// @spec DAEMON-001, DAEMON-002, DAEMON-003, DAEMON-004, DAEMON-005, DAEMON-006, DAEMON-007, DAEMON-008, DAEMON-009, DAEMON-010, DAEMON-011, AUTH-008, AUTH-009, AUTH-020, CLI-003, CLI-004, CLI-005, CLI-006, CLI-007, CLI-008, CLI-010, CLI-011, CLI-012, CLI-013, CLI-014, CLI-021, CLI-029, CLI-030, CLI-035
 #[tokio::main]
 async fn main() {
     let cli = Cli::parse();
@@ -236,6 +236,7 @@ async fn main() {
                 tmux_pane,
                 terminal_app,
                 pid: botsignal::process_discovery::find_claude_ancestor(),
+                source: payload.source,
             };
 
             post_to_daemon("session-add", "/session-add", &req, &api_key, &bind_addr).await;

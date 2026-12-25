@@ -43,12 +43,19 @@ impl Daemon {
         assert_eq!(status, 200, "{path} {body}");
     }
 
+    /// Register a session started as a new Claude.
     async fn add(&self, id: &str, pane: &str, pid: Option<u32>) {
-        let mut req = common::session_add_request(id);
-        req.tmux_pane = Some(pane.into());
-        req.pid = pid;
-        self.post("/session-add", serde_json::to_value(req).unwrap())
-            .await;
+        self.add_from(json!("startup"), id, pane, pid).await;
+    }
+
+    /// Register a session that continues in an existing process.
+    async fn resume(&self, id: &str, pane: &str, pid: Option<u32>) {
+        self.add_from(json!("resume"), id, pane, pid).await;
+    }
+
+    async fn add_from(&self, source: Value, id: &str, pane: &str, pid: Option<u32>) {
+        let body = json!({"session_id": id, "tmux_pane": pane, "pid": pid, "source": source});
+        self.post("/session-add", body).await;
     }
 
     async fn remove(&self, id: &str) {
@@ -127,11 +134,13 @@ fn drain(events: &mut Receiver<StateEvent>) -> Vec<String> {
 // @spec REG-037
 #[tokio::test]
 async fn a_new_session_id_in_the_same_process_replaces_the_old_one() {
-    let d = Daemon::with_running(&[100]).await;
-    d.add("startup", PANE, Some(100)).await;
-    d.add("resumed", PANE, Some(100)).await;
-    assert_eq!(d.listed().await, ["resumed"]);
-    assert_eq!(d.owner().as_deref(), Some("resumed"));
+    for source in ["resume", "clear"] {
+        let d = Daemon::with_running(&[100]).await;
+        d.add("old", PANE, Some(100)).await;
+        d.add_from(json!(source), "new", PANE, Some(100)).await;
+        assert_eq!(d.listed().await, ["new"], "{source}");
+        assert_eq!(d.owner().as_deref(), Some("new"), "{source}");
+    }
 }
 
 // @spec REG-037
@@ -159,7 +168,7 @@ async fn every_ended_session_on_the_pane_is_replaced() {
         ended.pid = Some(pid);
         d.state.lock().unwrap().sessions.insert(id.into(), ended);
     }
-    d.add("new", PANE, Some(100)).await;
+    d.resume("new", PANE, Some(100)).await;
     assert_eq!(d.listed().await, ["new"]);
 }
 
@@ -175,7 +184,7 @@ async fn a_nested_session_does_not_replace_the_live_session_on_its_pane() {
     assert_eq!(d.listed().await, ["nested", "outer"]);
 
     // The nested session's own id changes, though it never owned the pane.
-    d.add("nested-cleared", PANE, Some(200)).await;
+    d.resume("nested-cleared", PANE, Some(200)).await;
     assert_eq!(d.owner().as_deref(), Some("outer"));
     assert_eq!(d.listed().await, ["nested-cleared", "outer"]);
 }
@@ -186,13 +195,65 @@ async fn sessions_not_known_to_have_ended_are_kept() {
     for (old, new) in [(None, Some(100)), (Some(100), None), (None, None)] {
         let d = Daemon::with_running(&[100]).await;
         d.add("old", PANE, old).await;
-        d.add("new", PANE, new).await;
+        d.resume("new", PANE, new).await;
         assert_eq!(
             d.listed().await,
             ["new", "old"],
             "old pid {old:?}, new pid {new:?}"
         );
     }
+}
+
+/// Every `source` that does not say the session continues an earlier one.
+fn other_sources() -> [Value; 5] {
+    [
+        json!("startup"),
+        json!("compact"),
+        json!("not-yet-invented"),
+        json!(""),
+        Value::Null,
+    ]
+}
+
+// @spec REG-037, REG-038, REG-043
+#[tokio::test]
+async fn a_claude_sharing_the_pid_without_continuing_the_session_replaces_nothing() {
+    for source in other_sources() {
+        let d = Daemon::with_running(&[100]).await;
+        d.add("outer", PANE, Some(100)).await;
+        d.pin("outer").await;
+        d.add_from(source.clone(), "nested", PANE, Some(100)).await;
+        assert_eq!(d.listed().await, ["nested", "outer"], "source {source}");
+        assert!(d.is_pinned("outer").await, "source {source}");
+        assert!(!d.is_pinned("nested").await, "source {source}");
+    }
+}
+
+// @spec REG-037, REG-038
+#[tokio::test]
+async fn a_registration_without_the_source_field_replaces_nothing() {
+    let d = Daemon::with_running(&[100]).await;
+    d.add("outer", PANE, Some(100)).await;
+    let body = json!({"session_id": "nested", "tmux_pane": PANE, "pid": 100});
+    d.post("/session-add", body).await;
+    assert_eq!(d.listed().await, ["nested", "outer"]);
+}
+
+// @spec REG-048
+#[tokio::test]
+async fn the_source_appears_in_no_response_or_event() {
+    let d = Daemon::with_running(&[100]).await;
+    let mut events = d.events();
+    d.add_from(json!("distinctive-source"), "s", PANE, Some(100))
+        .await;
+    let status = d.status().await;
+    assert_eq!(status["claudes"][0]["session_id"], "s");
+    assert!(!status.to_string().contains("distinctive-source"));
+    let StateEvent::SessionAdded { session } = events.recv().await.unwrap() else {
+        panic!("expected the registration's event");
+    };
+    let sent = serde_json::to_string(&session).unwrap();
+    assert!(!sent.contains("distinctive-source"), "{sent}");
 }
 
 // @spec REG-037
@@ -202,9 +263,10 @@ async fn sessions_on_other_panes_or_without_one_are_kept() {
     d.add("other-pane", "%8", Some(100)).await;
     let mut no_pane = common::session_add_request("no-pane");
     no_pane.pid = Some(100);
-    let no_pane = serde_json::to_value(no_pane).unwrap();
+    let mut no_pane = serde_json::to_value(no_pane).unwrap();
+    no_pane["source"] = json!("resume");
     d.post("/session-add", no_pane.clone()).await;
-    d.add("new", PANE, Some(100)).await;
+    d.resume("new", PANE, Some(100)).await;
     // A session with no pane replaces nothing either.
     d.post("/session-add", no_pane).await;
     assert_eq!(d.listed().await, ["new", "no-pane", "other-pane"]);
@@ -225,7 +287,7 @@ async fn replacing_a_session_forgets_everything_held_for_it() {
         state.stale_candidates.insert("unrelated".into());
         state.tracking.record_hook("old");
     }
-    d.add("new", PANE, Some(100)).await;
+    d.resume("new", PANE, Some(100)).await;
 
     let state = d.state.lock().unwrap();
     assert!(!state.stale_candidates.contains("old"));
@@ -240,7 +302,7 @@ async fn clients_hear_of_the_removal_then_the_new_session() {
     let d = Daemon::with_running(&[100]).await;
     d.add("old", PANE, Some(100)).await;
     let mut events = d.events();
-    d.add("new", PANE, Some(100)).await;
+    d.resume("new", PANE, Some(100)).await;
     assert_eq!(drain(&mut events), ["-old", "+new"]);
 }
 
@@ -260,7 +322,7 @@ async fn whoever_hears_of_the_removal_already_finds_the_new_session() {
         listed.sort();
         (matches!(first, StateEvent::SessionRemoved { .. }), listed)
     });
-    d.add("new", PANE, Some(100)).await;
+    d.resume("new", PANE, Some(100)).await;
     let (removal_came_first, listed) = listener.await.unwrap();
     assert!(removal_came_first);
     assert_eq!(listed, ["new"]);
@@ -292,7 +354,7 @@ async fn a_replacement_is_logged_with_both_sessions_and_the_pane() {
     );
     let d = Daemon::with_running(&[100]).await;
     d.add("old-session", PANE, Some(100)).await;
-    d.add("new-session", PANE, Some(100)).await;
+    d.resume("new-session", PANE, Some(100)).await;
 
     let log = String::from_utf8(buffer.lock().unwrap().clone()).unwrap();
     let matching = log
@@ -364,7 +426,7 @@ async fn a_registration_overtaken_by_its_successor_is_not_stored() {
         d.wait_for_owner("old").await;
         gate.wait_for_readings(1).await;
         gate.release(1);
-        d.add("new", PANE, Some(100)).await;
+        d.resume("new", PANE, Some(100)).await;
         gate.release(0);
     };
     tokio::join!(old, new);
@@ -405,7 +467,7 @@ async fn an_overtaken_nested_registration_is_not_stored() {
                 .await
                 .unwrap()
                 .unwrap();
-        d.add("nested-new", PANE, Some(200)).await;
+        d.resume("nested-new", PANE, Some(200)).await;
         std::fs::remove_file(&transcript).unwrap();
         drop(writer);
     };
@@ -430,7 +492,7 @@ async fn an_overtaken_registration_leaves_its_earlier_record_alone() {
         d.wait_for_owner("old").await;
         gate.wait_for_readings(1).await;
         gate.release(1);
-        d.add("new", PANE, Some(100)).await;
+        d.resume("new", PANE, Some(100)).await;
         gate.release(0);
     };
     tokio::join!(old, new);
@@ -438,6 +500,34 @@ async fn an_overtaken_registration_leaves_its_earlier_record_alone() {
     assert_eq!(d.listed().await, ["new", "old"]);
     let state = d.state.lock().unwrap();
     assert_eq!(state.sessions["old"].tmux_pane.as_deref(), Some("%9"));
+}
+
+/// The outer session is slow to register and a Claude it started directly, with
+/// the same pid, is stored first. Whichever way the outer one started, neither
+/// has ended.
+// @spec REG-037, REG-038, REG-042
+#[tokio::test(flavor = "multi_thread")]
+async fn a_nested_claude_with_the_same_pid_does_not_overtake_the_outer_session() {
+    for outer_source in ["startup", "clear"] {
+        let d = Daemon::with_running(&[100]).await;
+        let gate = Gate::default();
+        gate.install(&d);
+
+        let outer = async {
+            d.add_from(json!(outer_source), "outer", PANE, Some(100))
+                .await;
+        };
+        let nested = async {
+            d.wait_for_owner("outer").await;
+            gate.wait_for_readings(1).await;
+            gate.release(1);
+            d.add("nested", PANE, Some(100)).await;
+            gate.release(0);
+        };
+        tokio::join!(outer, nested);
+
+        assert_eq!(d.listed().await, ["nested", "outer"], "{outer_source}");
+    }
 }
 
 // @spec REG-037, REG-042
@@ -454,7 +544,7 @@ async fn a_successor_still_registering_replaces_the_old_session_when_stored() {
     };
     let new = async {
         gate.wait_for_readings(1).await;
-        let register = d.add("new", PANE, Some(100));
+        let register = d.resume("new", PANE, Some(100));
         let release_old = async {
             // The successor has claimed the pane and waits on its reading.
             gate.wait_for_readings(2).await;
@@ -478,7 +568,7 @@ async fn a_pin_follows_a_session_whose_end_hook_was_cancelled() {
     let d = Daemon::with_running(&[100]).await;
     d.add("old", PANE, Some(100)).await;
     d.pin("old").await;
-    d.add("new", PANE, Some(100)).await;
+    d.resume("new", PANE, Some(100)).await;
     assert!(d.is_pinned("new").await);
     assert_eq!(d.listed().await, ["new"]);
 }
@@ -490,8 +580,23 @@ async fn a_pin_follows_a_session_whose_end_hook_arrived() {
     d.add("old", PANE, Some(100)).await;
     d.pin("old").await;
     d.remove("old").await;
-    d.add("new", PANE, Some(100)).await;
+    d.resume("new", PANE, Some(100)).await;
     assert!(d.is_pinned("new").await);
+}
+
+// @spec REG-044
+#[tokio::test]
+async fn a_held_pin_waits_for_a_session_that_continues_the_pinned_one() {
+    for source in other_sources() {
+        let d = Daemon::with_running(&[100]).await;
+        d.add("old", PANE, Some(100)).await;
+        d.pin("old").await;
+        d.remove("old").await;
+        d.add_from(source.clone(), "nested", PANE, Some(100)).await;
+        assert!(!d.is_pinned("nested").await, "source {source}");
+        d.add_from(json!("clear"), "new", PANE, Some(100)).await;
+        assert!(d.is_pinned("new").await, "source {source}");
+    }
 }
 
 // @spec REG-044
@@ -501,12 +606,12 @@ async fn a_held_pin_is_used_once() {
     d.add("first", PANE, Some(100)).await;
     d.pin("first").await;
     d.remove("first").await;
-    d.add("second", PANE, Some(100)).await;
+    d.resume("second", PANE, Some(100)).await;
     assert!(d.is_pinned("second").await);
     d.post("/pin", json!({"session_id": "second", "pinned": false}))
         .await;
     d.remove("second").await;
-    d.add("third", PANE, Some(100)).await;
+    d.resume("third", PANE, Some(100)).await;
     assert!(!d.is_pinned("third").await);
 }
 
@@ -515,10 +620,10 @@ async fn a_held_pin_is_used_once() {
 async fn an_unpinned_session_passes_on_no_pin() {
     let d = Daemon::with_running(&[100]).await;
     d.add("first", PANE, Some(100)).await;
-    d.add("second", PANE, Some(100)).await;
+    d.resume("second", PANE, Some(100)).await;
     assert!(!d.is_pinned("second").await);
     d.remove("second").await;
-    d.add("third", PANE, Some(100)).await;
+    d.resume("third", PANE, Some(100)).await;
     assert!(!d.is_pinned("third").await);
 }
 
@@ -533,7 +638,7 @@ async fn a_pin_does_not_pass_to_another_process_pane_or_unknown_pid() {
             if remove_first {
                 d.remove("old").await;
             }
-            d.add("new", pane, pid).await;
+            d.resume("new", pane, pid).await;
             assert!(
                 !d.is_pinned("new").await,
                 "removed first: {remove_first}, new session on {pane} with pid {pid:?}"
@@ -563,7 +668,7 @@ async fn pin_survives(between: Option<u32>, between_pane: &str) -> bool {
     d.pin("old").await;
     d.remove("old").await;
     d.add("between", between_pane, between).await;
-    d.add("new", PANE, Some(100)).await;
+    d.resume("new", PANE, Some(100)).await;
     d.is_pinned("new").await
 }
 
@@ -598,7 +703,7 @@ async fn a_session_that_does_not_own_the_pane_leaves_held_pins_alone() {
         state.tracking.claim_pane(PANE, "owner");
     }
     d.add("nested", PANE, Some(200)).await;
-    d.add("new", PANE, Some(100)).await;
+    d.resume("new", PANE, Some(100)).await;
     assert!(d.is_pinned("new").await);
 }
 

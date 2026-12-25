@@ -137,6 +137,16 @@ impl SessionTracking {
     }
 }
 
+/// Which `/session-add` request registered a session.
+#[derive(Debug, Clone, Copy)]
+pub struct Arrival {
+    /// The request's position among all registrations.
+    pub number: u64,
+    /// Whether its `source` says that the session continues in the process of
+    /// an earlier one, as after `/resume` or `/clear`.
+    pub continues_session: bool,
+}
+
 /// Shared application state
 pub type AppState = Arc<Mutex<State>>;
 
@@ -153,7 +163,7 @@ pub struct State {
     pub registrations: u64,
     /// Session ID → which arrival registered it, so that a slow registration
     /// can tell a newer session from an older one (REG-042).
-    pub arrivals: HashMap<String, u64>,
+    pub arrivals: HashMap<String, Arrival>,
     pub terminal_app: String,
     pub platform: Arc<dyn Platform>,
     pub tmux_resolver: TmuxResolver,
@@ -299,10 +309,14 @@ pub struct HookPayload {
     pub cwd: Option<String>,
     #[serde(default)]
     pub permission_mode: Option<String>,
+    /// Why a `SessionStart` hook fired: `startup`, `resume`, `clear` or
+    /// `compact`. Other hooks don't send it.
+    #[serde(default)]
+    pub source: Option<String>,
 }
 
 /// Request body for session-add (combines hook payload + tmux_pane)
-// @spec REG-032, REG-035
+// @spec REG-032, REG-035, REG-048
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SessionAddRequest {
     pub session_id: String,
@@ -320,6 +334,10 @@ pub struct SessionAddRequest {
     /// fails deserialization, which axum answers with 422.
     #[serde(default)]
     pub pid: Option<u32>,
+    /// Why the session started, as Claude Code's `SessionStart` hook reports
+    /// it. Used only while registering; never stored on the session.
+    #[serde(default)]
+    pub source: Option<String>,
 }
 
 /// Request body for session-remove

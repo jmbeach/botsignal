@@ -44,5 +44,6 @@ pub fn session_add_request(id: impl Into<String>) -> SessionAddRequest {
         tmux_pane: None,
         terminal_app: None,
         pid: None,
+        source: None,
     }
 }

@@ -915,3 +915,42 @@ async fn a_malformed_bind_address_is_reported_as_a_failed_connection() {
         assert_reports_no_connection(&output, subcommand);
     }
 }
+
+// @spec CLI-035
+#[tokio::test(flavor = "multi_thread")]
+async fn session_add_passes_on_how_the_session_started() {
+    let bodies = Arc::new(Mutex::new(Vec::new()));
+    let recorded = bodies.clone();
+    let app = axum::Router::new().route(
+        "/session-add",
+        axum::routing::post(move |axum::Json(body): axum::Json<serde_json::Value>| {
+            recorded.lock().unwrap().push(body);
+            async { axum::http::StatusCode::OK }
+        }),
+    );
+    let (port, _server) = serve(app).await;
+
+    for payload in [
+        r#"{"session_id": "s", "source": "clear"}"#,
+        r#"{"session_id": "s", "source": "Some New-Source"}"#,
+        r#"{"session_id": "s"}"#,
+    ] {
+        let output = run_with_stdin(cli_command(&["session-add", "%42"], port), payload).await;
+        assert_silent_success(&output, "session-add");
+    }
+
+    let sources: Vec<Option<serde_json::Value>> = bodies
+        .lock()
+        .unwrap()
+        .iter()
+        .map(|body| body.get("source").cloned())
+        .collect();
+    assert_eq!(
+        sources,
+        [
+            Some("clear".into()),
+            Some("Some New-Source".into()),
+            Some(serde_json::Value::Null)
+        ]
+    );
+}

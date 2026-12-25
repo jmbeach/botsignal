@@ -52,6 +52,7 @@ async fn register_session(state: AppState, req: SessionAddRequest) -> StatusCode
     // Claim the pane before reading it, so the reading belongs to this
     // session. The capture and the tmux context lookup run subprocesses, so
     // they run off the async workers.
+    let continues_session = matches!(req.source.as_deref(), Some("resume" | "clear"));
     let (arrival, claim) = {
         let mut s = lock_state(&state);
         s.registrations += 1;
@@ -59,7 +60,11 @@ async fn register_session(state: AppState, req: SessionAddRequest) -> StatusCode
             let owns = crate::state_poller::claim_pane(&mut s, &pane, &req.session_id, req.pid);
             (pane, owns, s.pane_reader.clone())
         });
-        (s.registrations, claim)
+        let arrival = Arrival {
+            number: s.registrations,
+            continues_session,
+        };
+        (arrival, claim)
     };
     let pane_lookup = match claim {
         Some((pane, owns, reader)) => tokio::task::spawn_blocking(move || {
@@ -119,17 +124,21 @@ async fn register_session(state: AppState, req: SessionAddRequest) -> StatusCode
 
 /// Store a newly registered session, replacing the sessions on its pane that
 /// are known to have ended and taking over the pin of the one it follows.
-/// `arrival` numbers the request among all registrations. The caller holds the
-/// lock throughout, so no reader sees both sessions.
+/// A shared pid alone doesn't show that one session follows another: a Claude
+/// started directly by another reports the outer one's pid, so the new session
+/// must also say that it continues one. The caller holds the lock throughout,
+/// so no reader sees both sessions.
 // @spec REG-037, REG-038, REG-039, REG-040, REG-041, REG-042, REG-043, REG-044, REG-046, WS-029
-fn store_registered(s: &mut crate::models::State, mut session: Session, arrival: u64) {
+fn store_registered(s: &mut crate::models::State, mut session: Session, arrival: Arrival) {
     if let Some(pane) = session.tmux_pane.clone() {
         let newer = s.sessions.values().find(|other| {
             other.session_id != session.session_id
                 && other.tmux_pane.as_deref() == Some(pane.as_str())
                 && other.pid.is_some()
                 && other.pid == session.pid
-                && s.arrivals.get(&other.session_id) > Some(&arrival)
+                && s.arrivals
+                    .get(&other.session_id)
+                    .is_some_and(|other| other.continues_session && other.number > arrival.number)
         });
         if let Some(newer) = newer {
             info!(
@@ -143,9 +152,10 @@ fn store_registered(s: &mut crate::models::State, mut session: Session, arrival:
 
         let owns_pane = s.tracking.owner_of(&pane) == Some(session.session_id.as_str());
         if let Some(pid) = session.pid {
-            session.pinned = s.held_pins.remove(&(pane.clone(), pid));
+            session.pinned = arrival.continues_session && s.held_pins.remove(&(pane.clone(), pid));
             if owns_pane {
-                s.held_pins.retain(|(held_pane, _)| *held_pane != pane);
+                s.held_pins
+                    .retain(|(held_pane, held_pid)| *held_pane != pane || *held_pid == pid);
             }
         }
 
@@ -156,9 +166,14 @@ fn store_registered(s: &mut crate::models::State, mut session: Session, arrival:
             .filter(|old| old.tmux_pane.as_deref() == Some(pane.as_str()))
             .filter_map(|old| {
                 let old_pid = old.pid?;
-                let same_process = session.pid == Some(old_pid);
-                (same_process || !(s.process_alive)(old_pid))
-                    .then(|| (old.session_id.clone(), same_process && old.pinned))
+                let arrived_later = s
+                    .arrivals
+                    .get(&old.session_id)
+                    .is_some_and(|old| old.number > arrival.number);
+                let continued =
+                    arrival.continues_session && session.pid == Some(old_pid) && !arrived_later;
+                (continued || !(s.process_alive)(old_pid))
+                    .then(|| (old.session_id.clone(), continued && old.pinned))
             })
             .collect();
         for (old_id, passes_on_pin) in ended {

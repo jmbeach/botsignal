@@ -4,7 +4,7 @@ The `Session` record and its wire format, plus the add / remove / status / pin /
 
 ## Status
 
-**MAPPED** - 2026-12-23. The LLD and 47 EARS specs were drafted from a line-by-line reading of `models.rs` and the registry handlers. No open gaps, but one deferred spec (REG-028) records a behaviour the LLD treats as a defect. Spec-to-test verification has not been run.
+**MAPPED** - 2026-12-23. The LLD and 48 EARS specs were drafted from a line-by-line reading of `models.rs` and the registry handlers. No open gaps, but one deferred spec (REG-028) records a behaviour the LLD treats as a defect. Spec-to-test verification has not been run.
 
 ## References
 
@@ -15,7 +15,7 @@ The `Session` record and its wire format, plus the add / remove / status / pin /
 - `docs/intent/session-registry/session-registry-design.md`
 
 ### EARS
-- `docs/intent/session-registry/session-registry-specs.md` (47 specs)
+- `docs/intent/session-registry/session-registry-specs.md` (48 specs)
 
 ### Tests
 - `tests/session_tests.rs`, `tests/session_model_tests.rs` — the record and its serde contract
@@ -45,7 +45,7 @@ The `Session` record and its wire format, plus the add / remove / status / pin /
 
 **Key Components:**
 1. `Session` — sixteen fields with a deliberate serde split: `session_id` always present, ten always emitted (null when absent), four omitted entirely when absent, `pinned` always emitted with a `false` default.
-2. `POST /session-add` — builds a fresh record, filling an absent `permission_mode` from the pane reading, `branch` from git, and tmux names from the pane. It also removes the sessions on the same pane known to have ended (same pid, or no running process), which `/resume` and `/clear` leave behind when Claude Code cancels their `SessionEnd` hook.
+2. `POST /session-add` — builds a fresh record, filling an absent `permission_mode` from the pane reading, `branch` from git, and tmux names from the pane. It also removes the sessions on the same pane known to have ended (its process has exited, or the new session has the same pid and a `source` of `resume` or `clear`), which `/resume` and `/clear` leave behind when Claude Code cancels their `SessionEnd` hook.
 3. `POST /session-remove`, replacement by a new session, and the reaper sweep — the three paths out of the registry, all broadcasting `SessionRemoved`. A pin removed through `/session-remove` is held on `State` for the next session with the same pane and pid.
 4. `GET /status` — serializes every session with `last_lines` populated onto a clone.
 5. `POST /pin` — the one mutation that leaves `last_updated` alone.
@@ -57,7 +57,7 @@ The `Session` record and its wire format, plus the add / remove / status / pin /
 |----------|----------|-------------|----------|------|
 | Session record & serialization | REG-001 to REG-004 | 4 | 0 | 0 |
 | Registration (`POST /session-add`) | REG-005 to REG-012, REG-028, REG-032, REG-033, REG-035, REG-036 | 12 | 1 | 0 |
-| Replacing an ended session | REG-037 to REG-042 | 6 | 0 | 0 |
+| Replacing an ended session | REG-037 to REG-042, REG-048 | 7 | 0 | 0 |
 | Keeping a pin across session ids | REG-043 to REG-047 | 5 | 0 | 0 |
 | Deregistration (`POST /session-remove`) | REG-013 to REG-015, REG-034 | 4 | 0 | 0 |
 | Reading (`GET /status`) | REG-016 to REG-020 | 5 | 0 | 0 |
@@ -65,7 +65,7 @@ The `Session` record and its wire format, plus the add / remove / status / pin /
 | `last_updated` | REG-024 to REG-027 | 4 | 0 | 0 |
 | Navigation (`POST /navigate`) | REG-029 to REG-031 | 3 | 0 | 0 |
 
-**Summary:** 46 of 46 active specs implemented; 1 deferred; no open gaps.
+**Summary:** 47 of 47 active specs implemented; 1 deferred; no open gaps.
 
 ## Key Findings
 

@@ -11,7 +11,7 @@ This segment owns the registry itself: the `Session` record, the map it lives in
 
 Storage is a `HashMap<String, Session>` keyed by `session_id`, inside `Arc<Mutex<State>>` (`src/models.rs`). Nothing is persisted; per the HLD's rebuild-don't-persist tenet, a daemon restart repopulates the map from process/pane discovery rather than from disk. The handlers live in `src/routes.rs`.
 
-Registration is an upsert with enrichment: the request carries only `session_id`, `transcript_path`, `cwd`, `permission_mode`, `tmux_pane`, `terminal_app`, and `pid`, and the handler fills in everything else it can derive — permission mode from a pane reading when the body omits it, git branch from the cwd, tmux session and window names from the pane, initial state from a pane reading (else the transcript, else `active`), and the first state-change anchor from the transcript.
+Registration is an upsert with enrichment: the request carries only `session_id`, `transcript_path`, `cwd`, `permission_mode`, `tmux_pane`, `terminal_app`, `pid`, and `source`, and the handler fills in everything else it can derive — permission mode from a pane reading when the body omits it, git branch from the cwd, tmux session and window names from the pane, initial state from a pane reading (else the transcript, else `active`), and the first state-change anchor from the transcript.
 
 ## The `Session` record
 
@@ -53,6 +53,7 @@ Request body (`SessionAddRequest`):
 | `tmux_pane` | `string` | no | Pane ID (`%N`) the session runs in. |
 | `terminal_app` | `string` | no | Terminal to activate, or the `"tmux"` sentinel. |
 | `pid` | `number` | no | Process id of the Claude process the session runs in; a whole number from 0 to 4294967295. |
+| `source` | `string` | no | How Claude Code says the session started: `startup`, `resume`, `clear`, or `compact`. Any other string is accepted and treated like an absent one. Used while registering, never stored on the record or shown to clients. |
 
 The response is `200 OK` with an empty body, unconditionally — there is no failure mode short of a body that will not deserialize (which axum rejects with `422` before the handler runs), such as one whose `pid` is negative, fractional, too large, or not a number.
 
@@ -78,25 +79,29 @@ In the same critical section the handler clears any stale-candidate record held 
 
 So when a session with a tmux pane is saved, the handler also removes every other session that names the same pane and is known to have ended. A session is known to have ended when either holds:
 
-- its `pid` equals the new session's `pid`: the process has moved on to the new session;
+- the new session's `source` is `resume` or `clear`, both have the same `pid`, and the old session registered earlier: the process has moved on to the new session;
 - its `pid` names no running process, by the same check pane ownership uses (SESS-028). Any running process counts, so a pid the OS has reused keeps the session until the reaper judges it.
 
-The new session need not own the pane. A `claude -p` started from inside another session never owns the pane it inherits, yet its own id can change too, and the two conditions protect the outer session either way: its pid is different and running.
+The new session need not own the pane. A `claude -p` started from inside another session never owns the pane it inherits, yet its own id can change too.
 
-A session on the pane whose `pid` is null, or names a different process that is still running, stays. It may be that live outer session, and removing it would make its hooks fail with `404` and its notifications stop. When one of the two pids is unknown the registry cannot tell these cases apart, and it keeps the older session for the reaper to judge.
+An equal pid alone does not show that the old session ended. The reported pid is that of the topmost of an unbroken run of Claude processes (DISC-026), so a `claude -p` that another Claude starts with no shell in between, as from a hook, reports the outer session's pid as well as inheriting its pane. Its `source` is what tells it apart: a new Claude reports `startup`, while `/resume` and `/clear` report themselves. When `source` is missing or unfamiliar, the registry keeps the old session.
+
+Two cases still remove a live session, because the reported values are the same as for a session that ended: a directly started `claude --resume` or `claude --continue` removes the outer session, and `/clear` or `/resume` in the outer session removes one it started directly that is still running.
+
+Every other session on the pane stays. It may be that live outer session, and removing it would make its hooks fail with `404` and its notifications stop. When one of the two pids is unknown the registry cannot tell these cases apart, and it keeps the older session for the reaper to judge.
 
 Each removal takes the same steps as `/session-remove` and the reaper, through one method on `State`: it deletes the record, clears the session's stale-candidate record and session-state's bookkeeping for it, and broadcasts `SessionRemoved`. The removals and the save share one critical section, with each `SessionRemoved` sent before the new session's `SessionAdded`, so no `/status` response shows both sessions. Each removal is logged at info level, naming both sessions and the pane.
 
-A registration can also find itself overtaken. It gathers what it needs from the pane, git and the transcript before it saves; if a newer session with the same pane and `pid` has been saved in that time, the older one has already ended, so the handler saves nothing and broadcasts nothing. When the newer one has arrived but is not saved yet, the older one is saved as usual and the newer one's save removes it. Whatever order the two finish in, the newer session is the one left. Newer means that its request arrived later: the daemon numbers registrations as they arrive, because pane ownership cannot tell two sessions apart when neither owns the pane.
+A registration can also find itself overtaken. It gathers what it needs from the pane, git and the transcript before it saves; if a newer session with the same pane and `pid`, and a `source` of `resume` or `clear`, has been saved in that time, the older one has already ended, so the handler saves nothing and broadcasts nothing. When the newer one has arrived but is not saved yet, the older one is saved as usual and the newer one's save removes it. Whatever order the two finish in, the newer session is the one left. Newer means that its request arrived later: the daemon numbers registrations as they arrive, because pane ownership cannot tell two sessions apart when neither owns the pane.
 
 ### Keeping a pin through `/resume` and `/clear`
 
-To the user, a pin marks the Claude running in a pane, and `/resume` and `/clear` keep that Claude running under a new session id. So the new session starts pinned when the session it follows was pinned. It follows a session when both have the same `tmux_pane` and the same known `pid`. The pin is the only thing that carries over; the state-change anchors start fresh, because they point into the old session's transcript.
+To the user, a pin marks the Claude running in a pane, and `/resume` and `/clear` keep that Claude running under a new session id. So the new session starts pinned when the session it follows was pinned. It follows a session when both have the same `tmux_pane` and the same known `pid`, and its own `source` is `resume` or `clear`. The pin is the only thing that carries over; the state-change anchors start fresh, because they point into the old session's transcript.
 
 The old session can leave by either route, and the pin survives both:
 
 - **Its `SessionEnd` hook was cancelled.** The record is still there when the new session is saved, and the handler copies the pin as it removes the record.
-- **Its `SessionEnd` hook arrived.** `/session-remove` deletes the record before the new session registers. When it deletes a pinned session that has a pane and a pid, it leaves a *held pin* on `State` for that pane and pid. The next registration with the same pane and pid starts pinned and uses the held pin up.
+- **Its `SessionEnd` hook arrived.** `/session-remove` deletes the record before the new session registers. When it deletes a pinned session that has a pane and a pid, it leaves a *held pin* on `State` for that pane and pid. The next registration with the same pane and pid, and a `source` of `resume` or `clear`, starts pinned and uses the held pin up. One with another `source` leaves it held.
 
 A new Claude started later in the same pane has a different pid, so it starts unpinned: a registration that owns a pane and has a known pid discards that pane's held pins for other pids. One with no known pid leaves them, since it may be the same Claude. A held pin for a pane that is never used again stays in memory until the daemon restarts; it is one small entry and appears in no response. Reaping a session leaves no held pin, because its process has exited.
 
@@ -146,7 +151,7 @@ Mixing wall-clock and file-mtime into one field is intentional and load-bearing:
 - Registration's permission-mode fallback is the pane reading's status-bar mode (`pane-reading` § Permission mode from the status bar, PANE-020, PANE-021). Pinned by `registration_takes_permission_mode_from_the_body_then_the_pane` in `tests/pane_state_source_tests.rs`, which classifies a fixture capture.
 - Deregistration leaves a pane the removed session owned without an owner (`session-state` § Choosing a session's state source, *One session per pane*, SESS-030). Pinned by `removing_the_owner_leaves_the_pane_without_one` in `tests/pane_state_source_tests.rs`.
 - Registration checks whether an earlier session's process is running through the seam on `State` that pane ownership uses, and discards a pane's held pins only for a session that owns the pane (`session-state` § Choosing a session's state source, *One session per pane*, SESS-028). Pinned by `a_nested_session_does_not_replace_the_live_session_on_its_pane` in `tests/session_replacement_tests.rs`.
-- Two session ids with one pid ran in the same Claude process, because the pid a hook reports is that of the session's own process, even when it was started from another session's shell (`discovery` § Process identity, DISC-026). Pinned by `a_resumed_session_replaces_the_one_its_process_ran_before` in `tests/claude_ancestor_tests.rs`.
+- Two session ids that ran in one Claude process report one pid, and so does a Claude started directly by that process, while one started from its shell reports its own (`discovery` § Process identity, DISC-026). Pinned by `a_resumed_session_replaces_the_one_its_process_ran_before` and `a_claude_started_directly_by_another_does_not_replace_it` in `tests/claude_ancestor_tests.rs`.
 
 ## Segment boundaries
 
@@ -173,7 +178,8 @@ Mixing wall-clock and file-mtime into one field is intentional and load-bearing:
 | `pid` on the wire | Emitted, `null` when unknown | Internal-only field; omit when absent | It identifies the session's process, so it follows the identity-field policy, and a client can see whether a session is tied to a process or tracked by directory alone. |
 | Stale-candidate record on re-registration | Cleared by `/session-add` and `/session-remove` | Leave clearing to the reaper's next sweep | A sweep that listed processes just before a session re-registered cannot see its new process; a surviving record would make that sweep delete a live session. |
 | Session left on a pane by `/resume` or `/clear` | A new registration removes the others on its pane that are known to have ended | Rely on the `SessionEnd` hook; remove whichever session owned the pane before, whatever its pid; hide the old session but keep its record | Claude Code cancels some `SessionEnd` hooks, and the reaper cannot help while the shared process runs. Removing without evidence would delete a live session when a nested one with an unknown pid takes its pane, which costs that session its notifications; a leftover entry costs only a stale row. |
-| Scope of replacement | Sessions naming the same tmux pane | Any session with the same pid, tmux or not | The reported pid is that of the topmost of a run of Claude processes (DISC-026), so sessions that one Claude process launches directly all report the same pid while running at once. The shared pane narrows the match to one terminal. |
+| Telling a continued session from a nested one with the same pid | The hook's `source`: only `resume` and `clear` continue a session | Pid and pane alone; also send the pid of the nearest Claude process and compare that | Pid and pane are the same for a Claude started directly by another, so relying on them deletes the live outer session and stops its notifications. The nearest pid would tell even a nested `--resume` apart, but only if every hook of a session runs under the same nearest Claude process, which nothing guarantees. |
+| Scope of replacement | Sessions naming the same tmux pane | Any session with the same pid, tmux or not | The reported pid is that of the topmost of a run of Claude processes (DISC-026), so sessions that one Claude process launches directly all report the same pid while running at once. Outside tmux nothing else ties the two sessions together, and resuming one of them would remove its siblings. |
 | Session whose transcript never appears | Not a sign that it ended | Remove it after N sweeps without a transcript file | A session waiting for its first prompt has no transcript either and can wait for hours, so no N separates the two. |
 | Pin after `/resume` or `/clear` | Follows the pane and process, whether or not the `SessionEnd` hook arrived | Start every new session unpinned; copy the pin only when the old record is still there; key the pin by pane alone | The user pinned the Claude in that pane, which is still running. Copying only from a leftover record would make the pin survive or not depending on whether Claude Code cancelled a hook. Keyed by pane alone, a pin would pass to an unrelated Claude started there later. |
 | Pin as a `Session` field | Boolean on the record, set by a dedicated endpoint | Separate pinned-ids set in `State` | [inferred] Every consumer that reads a session wants the flag with it; a side table would need joining in `/status`, `/ws` snapshots, and every event payload. |
@@ -185,7 +191,7 @@ Mixing wall-clock and file-mtime into one field is intentional and load-bearing:
 1. **Should `session-add` merge rather than overwrite?** The known-bad cases are `pinned` and the anchor pair (below). A merge would need a rule per field for "body omitted it" versus "body cleared it", which the current `#[serde(default)]`-everything request shape cannot express.
 2. **Should `session-remove` align with `/pin` and `/state-update` on `404`?** Aligning would make the status codes predictable at the cost of the hook-fires-for-unknown-session case, where the CLI would report the `404` as a hook error (`CLI-028`).
 3. **Should pinning have its own event type?** Related to the `StateChanged` reuse above; the answer depends on whether any client actually wants to react differently to the two.
-4. **Should a leftover session outside tmux be removed too?** After `/resume` or `/clear` with a cancelled `SessionEnd` hook, a session with no pane stays listed until its Claude process exits. Matching on pid alone would cover it once a session's own process can be told apart from a Claude process that launched it.
+4. **Should a leftover session outside tmux be removed too?** After `/resume` or `/clear` with a cancelled `SessionEnd` hook, a session with no pane stays listed until its Claude process exits. Matching on `source` and pid would cover it once a session's own process can be told apart from a Claude process that launched it.
 5. **Should `last_lines` be a query-parameter opt-in on `/status`?** Every caller pays for N transcript tail reads whether or not it renders them.
 
 ### Deferred
