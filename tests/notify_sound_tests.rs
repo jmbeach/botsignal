@@ -50,6 +50,7 @@ impl Platform for MockPlatform {
         _pane_id: Option<&str>,
         _terminal_app: &str,
         sound: Option<&str>,
+        _state: &str,
     ) {
         let mut calls = self.calls.lock().unwrap();
         calls.push(RecordedCall {
@@ -58,6 +59,12 @@ impl Platform for MockPlatform {
     }
 
     fn run_poll_loop(&self) {}
+
+    fn dismiss_notification(&self, _session_id: &str) {}
+
+    fn has_pending_notification(&self, _session_id: &str, _state: &str) -> bool {
+        false
+    }
 
     fn navigate_to_pane(&self, _app_name: &str, _pane_id: &str) -> Result<(), std::io::Error> {
         Ok(())

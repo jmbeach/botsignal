@@ -32,6 +32,22 @@ fn noop_platform_never_suppresses_without_pane() {
     );
 }
 
+// @spec PLAT-005
+#[test]
+fn noop_platform_never_has_a_pending_notification() {
+    let platform = botsignal::platform::NoopPlatform;
+    platform.send_notification("t", None, "m", "s1", None, "Terminal", None, "idle");
+    assert!(!platform.has_pending_notification("s1", "idle"));
+}
+
+// @spec PLAT-005
+#[test]
+fn noop_platform_dismisses_without_effect() {
+    let platform = botsignal::platform::NoopPlatform;
+    platform.dismiss_notification("s1");
+    assert!(!platform.has_pending_notification("s1", "idle"));
+}
+
 // ---------------------------------------------------------------------------
 // MockPlatform with configurable suppression
 // ---------------------------------------------------------------------------
@@ -49,7 +65,12 @@ impl Platform for SuppressingPlatform {
         _: Option<&str>,
         _: &str,
         _: Option<&str>,
+        _: &str,
     ) {
+    }
+    fn dismiss_notification(&self, _: &str) {}
+    fn has_pending_notification(&self, _: &str, _: &str) -> bool {
+        false
     }
     fn run_poll_loop(&self) {}
     fn navigate_to_pane(&self, _: &str, _: &str) -> Result<(), std::io::Error> {

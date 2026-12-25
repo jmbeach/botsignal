@@ -59,12 +59,19 @@ impl Platform for MockPlatform {
         _pane_id: Option<&str>,
         _terminal_app: &str,
         _sound: Option<&str>,
+        _state: &str,
     ) {
         let mut log = self.log.lock().unwrap();
         log.send_notification_calls += 1;
     }
 
     fn run_poll_loop(&self) {}
+
+    fn dismiss_notification(&self, _session_id: &str) {}
+
+    fn has_pending_notification(&self, _session_id: &str, _state: &str) -> bool {
+        false
+    }
 
     fn navigate_to_pane(&self, app_name: &str, pane_id: &str) -> Result<(), std::io::Error> {
         let mut log = self.log.lock().unwrap();

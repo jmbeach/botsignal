@@ -284,8 +284,10 @@ fn decide(info: PollInfo, reading: Option<PaneReading>) -> Decision {
 }
 
 /// Phase 3: apply decisions under the lock, log source changes, and send one
-/// `SessionUpdated` per changed session.
-fn apply_decisions(state: &AppState, decisions: Vec<Decision>) {
+/// `SessionUpdated` per changed session. Returns the pane-detected changes
+/// (session ID, new state) for phase 4 to report.
+fn apply_decisions(state: &AppState, decisions: Vec<Decision>) -> Vec<(String, String)> {
+    let mut reports = Vec::new();
     let mut guard = state.lock().unwrap_or_else(|e| {
         eprintln!("[botsignal] Recovered poisoned mutex in apply_decisions");
         e.into_inner()
@@ -380,6 +382,12 @@ fn apply_decisions(state: &AppState, decisions: Vec<Decision>) {
         if let Some(new_state) = d.new_state.filter(|_| !in_grace)
             && session.current_state.as_deref() != Some(new_state.as_str())
         {
+            // Pane-detected: read from the pane after a cycle that was already
+            // on the pane, so neither a first reading nor a switch back from
+            // the transcript notifies (SESS-040, SESS-041).
+            if d.source == StateSource::Pane && previous == Some(StateSource::Pane) {
+                reports.push((d.session_id.clone(), new_state.clone()));
+            }
             tracing::info!(
                 session_id = %d.session_id,
                 old_state = ?session.current_state,
@@ -410,11 +418,12 @@ fn apply_decisions(state: &AppState, decisions: Vec<Decision>) {
             guard.broadcast(StateEvent::SessionUpdated { session: snapshot });
         }
     }
+    reports
 }
 
-/// One poll cycle: collect → read panes and transcripts → apply. The lock is
-/// never held across a capture or a file read.
-// @spec SESS-001, SESS-019, SESS-023, SESS-024, SESS-025, SESS-026, SESS-027, SESS-029, SESS-031, SESS-033, SESS-034, SESS-035, SESS-036, SESS-037, SESS-038, SESS-039, REG-025, WS-009
+/// One poll cycle: collect → read panes and transcripts → apply → report.
+/// The lock is never held across a capture, a file read or a report.
+// @spec SESS-040, SESS-041, SESS-043, SESS-001, SESS-019, SESS-023, SESS-024, SESS-025, SESS-026, SESS-027, SESS-029, SESS-031, SESS-033, SESS-034, SESS-035, SESS-036, SESS-037, SESS-038, SESS-039, REG-025, WS-009
 pub fn poll_state_shared(state: &AppState) {
     let infos = collect_poll_infos(state);
     if infos.is_empty() {
@@ -431,7 +440,10 @@ pub fn poll_state_shared(state: &AppState) {
         .zip(readings)
         .map(|(info, reading)| decide(info, reading))
         .collect();
-    apply_decisions(state, decisions);
+    let reports = apply_decisions(state, decisions);
+    for (session_id, new_state) in reports {
+        crate::notify::pane_change(state, &session_id, &new_state);
+    }
 }
 
 /// Spawn the background poller: each cycle starts `POLL_INTERVAL` after the

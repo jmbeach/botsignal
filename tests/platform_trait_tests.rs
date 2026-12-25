@@ -52,6 +52,7 @@ fn noop_platform_send_notification_does_not_panic() {
         Some("%42"),
         "Ghostty",
         None,
+        "idle",
     );
 }
 
@@ -67,6 +68,7 @@ fn noop_platform_send_notification_with_no_subtitle_does_not_panic() {
         None,
         "Ghostty",
         None,
+        "idle",
     );
 }
 
