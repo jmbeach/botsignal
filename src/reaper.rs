@@ -153,14 +153,45 @@ pub fn run_sweep_shared(state: &AppState, processes: &[ProcessInfo]) {
     run_sweep(&mut lock(), processes, &resolved);
 }
 
+/// Sweep on a process listing, or skip the sweep if the listing failed (`None`),
+/// leaving sessions and strikes as they are.
+// @spec REAP-023, REAP-024
+pub fn sweep_listing(state: &AppState, listing: Option<&[ProcessInfo]>) {
+    if let Some(processes) = listing {
+        run_sweep_shared(state, processes);
+    }
+}
+
+/// What to tell the user when process listings start or stop failing, or `None`
+/// if nothing changed.
+// @spec REAP-025, REAP-026, REAP-027
+pub fn listing_report(was_failing: bool, is_failing: bool) -> Option<&'static str> {
+    match (was_failing, is_failing) {
+        (false, true) => Some(
+            "Warning: the process table could not be read, so stale sessions are not being removed.",
+        ),
+        (true, false) => {
+            Some("The process table can be read again; stale sessions are being removed again.")
+        }
+        _ => None,
+    }
+}
+
 /// Spawn a background task that periodically reaps stale sessions.
-// @spec REAP-001, REAP-002, REAP-003
+// @spec REAP-001, REAP-002, REAP-003, REAP-025, REAP-026, REAP-027
 pub fn spawn_reaper(state: AppState) {
     tokio::spawn(async move {
+        let mut was_failing = false;
         loop {
             tokio::time::sleep(std::time::Duration::from_secs(30)).await;
-            let processes = enumerate_claude_processes();
-            run_sweep_shared(&state, &processes);
+            let listing = enumerate_claude_processes();
+            let is_failing = listing.is_none();
+            if let Some(report) = listing_report(was_failing, is_failing) {
+                // stderr rather than `tracing`, so RUST_LOG cannot hide it.
+                eprintln!("{report}");
+            }
+            was_failing = is_failing;
+            sweep_listing(&state, listing.as_deref());
         }
     });
 }
