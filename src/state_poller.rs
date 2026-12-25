@@ -384,8 +384,11 @@ fn apply_decisions(state: &AppState, decisions: Vec<Decision>) -> Vec<(String, S
         {
             // Pane-detected: read from the pane after a cycle that was already
             // on the pane, so neither a first reading nor a switch back from
-            // the transcript notifies (SESS-040, SESS-041).
-            if d.source == StateSource::Pane && previous == Some(StateSource::Pane) {
+            // the transcript notifies (SESS-040, SESS-041). A move into
+            // `active` only dismisses, so any pane reading reports it (SESS-044).
+            if d.source == StateSource::Pane
+                && (previous == Some(StateSource::Pane) || new_state == "active")
+            {
                 reports.push((d.session_id.clone(), new_state.clone()));
             }
             tracing::info!(
@@ -423,7 +426,7 @@ fn apply_decisions(state: &AppState, decisions: Vec<Decision>) -> Vec<(String, S
 
 /// One poll cycle: collect → read panes and transcripts → apply → report.
 /// The lock is never held across a capture, a file read or a report.
-// @spec SESS-040, SESS-041, SESS-043, SESS-001, SESS-019, SESS-023, SESS-024, SESS-025, SESS-026, SESS-027, SESS-029, SESS-031, SESS-033, SESS-034, SESS-035, SESS-036, SESS-037, SESS-038, SESS-039, REG-025, WS-009
+// @spec SESS-040, SESS-041, SESS-043, SESS-044, SESS-001, SESS-019, SESS-023, SESS-024, SESS-025, SESS-026, SESS-027, SESS-029, SESS-031, SESS-033, SESS-034, SESS-035, SESS-036, SESS-037, SESS-038, SESS-039, REG-025, WS-009
 pub fn poll_state_shared(state: &AppState) {
     let infos = collect_poll_infos(state);
     if infos.is_empty() {

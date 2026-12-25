@@ -42,6 +42,9 @@ fn record_sent(
     list: &mut VecDeque<InternalPendingNotification>,
     entry: InternalPendingNotification,
 ) {
+    // A concurrent send for the same session may have dismissed and queued
+    // since this send's own dismissal: keep one entry per session.
+    remove_pending_for_session(list, &entry.session_id);
     enforce_pending_limit(list, MAX_PENDING);
     list.push_back(entry);
 }
@@ -1356,6 +1359,22 @@ mod tests {
         assert_eq!(
             sessions(&list),
             vec![("a".into(), "waiting_for_permission".into())]
+        );
+    }
+
+    // @spec PLAT-MAC-004, NOTIF-012
+    #[test]
+    fn a_second_send_for_a_session_replaces_its_queued_entry() {
+        let mut list = VecDeque::new();
+        record_sent(&mut list, entry("a", "idle"));
+        record_sent(&mut list, entry("b", "idle"));
+        record_sent(&mut list, entry("a", "waiting_for_user"));
+        assert_eq!(
+            sessions(&list),
+            vec![
+                ("b".into(), "idle".into()),
+                ("a".into(), "waiting_for_user".into())
+            ]
         );
     }
 

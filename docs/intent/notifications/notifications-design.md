@@ -31,7 +31,7 @@ A request missing any required field fails deserialization and returns `422` bef
 
 ## Notifying on pane-detected changes
 
-The session-state segment's poller reports each state change it reads from a session's pane, and only those: a change inferred from the transcript fallback is never reported, and neither is a session's first pane reading (see `session-state` § The state poller). This segment decides which reported changes notify.
+The session-state segment's poller reports each state change it reads from a session's pane, and only those: a change inferred from the transcript fallback is never reported, and neither is a session's first pane reading (see `session-state` § The state poller). A change into `active` read from the pane is reported whatever came before it, since this segment only dismisses on it. This segment decides which reported changes notify.
 
 A reported change notifies when the session's new state is `idle`, `waiting_for_user` or `waiting_for_permission`. A change into `active` sends nothing; it dismisses the session's pending notification (see *Leaving a notifying state* below). A report reaches this segment after the poller has released the state lock, so a hook may have moved the session since; if the session is gone or no longer in the reported state, the report is dropped, since the hook's word is newer.
 
@@ -151,7 +151,7 @@ The same suppression question is asked a second time when a notification is clic
 ## Relies on
 
 - A `/notify` notification announces the state its `notification_type` moves the session to (`session-state` § State transition sources, SESS-005, SESS-006, SESS-007). Pinned by `a_notify_announces_the_state_its_type_moves_the_session_to` in `tests/pane_notification_tests.rs`, which compares the announced state with the state the request leaves the session in.
-- Pane-detected changes arrive only from pane readings, never the transcript fallback or a session's first reading (`session-state` § The state poller, SESS-040, SESS-041). Pinned by `a_change_read_from_the_pane_after_a_pane_cycle_is_reported` and `a_change_into_active_read_from_the_pane_is_reported` in `tests/pane_notification_tests.rs`, which drive the poller.
+- Pane-detected changes arrive only from pane readings, never the transcript fallback or a session's first reading (`session-state` § The state poller, SESS-040, SESS-041), and a pane reading's move into `active` arrives whatever source came before it (SESS-044). Pinned by `a_change_read_from_the_pane_after_a_pane_cycle_is_reported`, `a_change_into_active_read_from_the_pane_is_reported` and `the_first_pane_reading_after_the_fallback_reports_a_move_into_active` in `tests/pane_notification_tests.rs`, which drive the poller.
 - A hook that moves a session into `active` is reported (`session-state` § State transition sources, SESS-042). Pinned by `a_state_update_into_active_reports_the_session_became_active` in `tests/pane_notification_tests.rs`.
 - Pending notifications can be dismissed and asked about by session and announced state (`platform` § The Platform trait and compile-time selection, PLAT-001, PLAT-MAC-028, PLAT-MAC-029). Pinned by the recording platform in `tests/pane_notification_tests.rs`, which keeps a pending notification per session as the trait contract states it (a send replaces, a dismiss clears).
 

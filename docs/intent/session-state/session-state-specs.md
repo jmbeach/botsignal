@@ -38,7 +38,8 @@ prefix: SESS
 
 - [x] **SESS-040**: When the state poller applies a state change to a session from a readable pane reading, and before that cycle the state source the poller had recorded for the session was the pane reading, the system shall report the change and its new state to the notifications segment after releasing the state lock.
 - [x] **SESS-043**: The state poller shall record, for each session, the state source used by each of its cycles that reaches the apply phase for that session, including a cycle whose pane reading SESS-025 holds back and an unreadable reading that keeps the session on the pane (SESS-036), and no `/notify`, `/state-update` or `/session-add` request shall change that record.
-- [x] **SESS-041**: The state poller shall not report to the notifications segment a state change inferred from the transcript fallback, a change applied from a pane reading when the poller had recorded no state source or the transcript for that session before that cycle, or an update dropped in its apply phase.
+- [x] **SESS-041**: The state poller shall not report to the notifications segment a state change inferred from the transcript fallback, a change into a state other than `active` applied from a pane reading when the poller had recorded no state source or the transcript for that session before that cycle, or an update dropped in its apply phase.
+- [x] **SESS-044**: When the state poller applies a change of a session into `active` from a readable pane reading, whatever state source it had recorded for the session before that cycle, the system shall report to the notifications segment that the pane moved the session into `active`, after releasing the state lock.
 
 ## State source selection
 

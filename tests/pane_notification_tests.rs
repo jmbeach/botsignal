@@ -474,15 +474,11 @@ fn content(call: &Call) -> (&str, &str, Option<&str>) {
 #[test]
 fn an_idle_notification_reads_claude_finished_with_the_stop_sound() {
     let _env = ENV_MUTEX.lock().unwrap_or_else(|e| e.into_inner());
-    let (call, path, _dir) = send_with_sounds("idle");
-    let expected = botsignal::settings::get_sound_for_type(&path, Some("stop"));
+    let (call, _path, _dir) = send_with_sounds("idle");
+    let expected = Some("Hero");
     assert_eq!(
         content(&call),
-        (
-            "Claude finished",
-            "Waiting for your next prompt",
-            expected.as_deref()
-        )
+        ("Claude finished", "Waiting for your next prompt", expected)
     );
 }
 
@@ -490,14 +486,14 @@ fn an_idle_notification_reads_claude_finished_with_the_stop_sound() {
 #[test]
 fn a_permission_notification_uses_the_permission_prompt_sound() {
     let _env = ENV_MUTEX.lock().unwrap_or_else(|e| e.into_inner());
-    let (call, path, _dir) = send_with_sounds("waiting_for_permission");
-    let expected = botsignal::settings::get_sound_for_type(&path, Some("permission_prompt"));
+    let (call, _path, _dir) = send_with_sounds("waiting_for_permission");
+    let expected = Some("Glass");
     assert_eq!(
         content(&call),
         (
             "Claude needs permission",
             "Waiting for you to approve a tool",
-            expected.as_deref()
+            expected
         )
     );
 }
@@ -506,15 +502,11 @@ fn a_permission_notification_uses_the_permission_prompt_sound() {
 #[test]
 fn a_question_notification_uses_the_sound_for_no_type() {
     let _env = ENV_MUTEX.lock().unwrap_or_else(|e| e.into_inner());
-    let (call, path, _dir) = send_with_sounds("waiting_for_user");
-    let expected = botsignal::settings::get_sound_for_type(&path, None);
+    let (call, _path, _dir) = send_with_sounds("waiting_for_user");
+    let expected = Some("Ping");
     assert_eq!(
         content(&call),
-        (
-            "Claude has a question",
-            "Waiting for your answer",
-            expected.as_deref()
-        )
+        ("Claude has a question", "Waiting for your answer", expected)
     );
 }
 
@@ -732,6 +724,24 @@ fn the_first_pane_reading_after_the_transcript_fallback_is_not_reported() {
     poll_state_shared(&state);
     assert_eq!(current(&state, ID).as_deref(), Some("idle"));
     assert_eq!(recorder.calls(), vec![]);
+}
+
+// @spec SESS-044, NOTIF-033
+#[test]
+fn the_first_pane_reading_after_the_fallback_reports_a_move_into_active() {
+    let recorder = Recorder::default();
+    let (state, readings) = one_session(&recorder, "idle");
+    settle_on_pane(&state, &readings, &recorder, "idle");
+    readings.unreadable(PANE);
+    for _ in 0..3 {
+        poll_state_shared(&state);
+    }
+    recorder.clear();
+    readings.set(PANE, "active");
+    poll_state_shared(&state);
+    assert_eq!(current(&state, ID).as_deref(), Some("active"));
+    assert_eq!(recorder.dismissals(), 1);
+    assert!(recorder.sends().is_empty());
 }
 
 // @spec SESS-041

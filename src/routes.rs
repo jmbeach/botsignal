@@ -392,28 +392,34 @@ pub async fn state_update(
             .as_deref()
             .and_then(read_last_message_uuid);
 
-        let mut s = lock_state(&state);
-        match s.sessions.get_mut(&req.session_id) {
-            Some(session) if session.current_state == observed_state => {
-                let prior_last = session.last_state_change_message_uuid.clone();
-                session.prev_state_change_message_uuid = prior_last;
-                session.last_state_change_message_uuid = new_last_anchor;
-                session.current_state = Some(req.state.clone());
-                session.last_updated = Some(chrono::Utc::now().to_rfc3339());
-                s.broadcast(StateEvent::StateChanged {
-                    session_id: req.session_id.clone(),
-                    state: req.state.clone(),
-                });
-                s.tracking.record_hook(&req.session_id);
-                drop(s);
-                if req.state == "active" {
-                    crate::notify::became_active(&state, &req.session_id);
+        {
+            let mut s = lock_state(&state);
+            match s.sessions.get_mut(&req.session_id) {
+                Some(session) if session.current_state == observed_state => {
+                    let prior_last = session.last_state_change_message_uuid.clone();
+                    session.prev_state_change_message_uuid = prior_last;
+                    session.last_state_change_message_uuid = new_last_anchor;
+                    session.current_state = Some(req.state.clone());
+                    session.last_updated = Some(chrono::Utc::now().to_rfc3339());
+                    s.broadcast(StateEvent::StateChanged {
+                        session_id: req.session_id.clone(),
+                        state: req.state.clone(),
+                    });
+                    s.tracking.record_hook(&req.session_id);
                 }
-                return StatusCode::OK;
+                Some(_) => continue, // state moved under us — retry with a fresh snapshot
+                None => return StatusCode::NOT_FOUND,
             }
-            Some(_) => continue, // state moved under us — retry with a fresh snapshot
-            None => return StatusCode::NOT_FOUND,
         }
+        if req.state == "active" {
+            // The dismissal can run a subprocess: keep it off the async
+            // worker, but finish it before answering the hook.
+            let st = state.clone();
+            let id = req.session_id.clone();
+            let _ =
+                tokio::task::spawn_blocking(move || crate::notify::became_active(&st, &id)).await;
+        }
+        return StatusCode::OK;
     }
 }
 
