@@ -153,14 +153,22 @@ pub fn run_sweep_shared(state: &AppState, processes: &[ProcessInfo]) {
     run_sweep(&mut lock(), processes, &resolved);
 }
 
+/// Sweep on a process listing, or skip the sweep if the listing failed (`None`),
+/// leaving sessions and strikes as they are.
+// @spec REAP-023, REAP-024
+pub fn sweep_listing(state: &AppState, listing: Option<&[ProcessInfo]>) {
+    if let Some(processes) = listing {
+        run_sweep_shared(state, processes);
+    }
+}
+
 /// Spawn a background task that periodically reaps stale sessions.
 // @spec REAP-001, REAP-002, REAP-003
 pub fn spawn_reaper(state: AppState) {
     tokio::spawn(async move {
         loop {
             tokio::time::sleep(std::time::Duration::from_secs(30)).await;
-            let processes = enumerate_claude_processes();
-            run_sweep_shared(&state, &processes);
+            sweep_listing(&state, enumerate_claude_processes().as_deref());
         }
     });
 }

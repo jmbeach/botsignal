@@ -11,7 +11,8 @@ prefix: CLI
 - [x] **CLI-002**: If the user invokes `botsignal` with an unrecognized subcommand, then the binary shall print usage help to stderr and exit with a non-zero code.
 - [x] **CLI-003**: When the user runs `botsignal start`, the binary shall run the daemon in the foreground of that process rather than acting as an HTTP client.
 - [x] **CLI-004**: When the user runs `botsignal keygen`, the CLI shall generate a replacement API key, persist it to the config file, and print it to stdout.
-- [x] **CLI-005**: When the user runs `botsignal debug get-claude-processes`, the CLI shall print the Claude processes visible to process discovery — with pid, parent, name, exe, cmd, and cwd — to stdout and exit 0.
+- [x] **CLI-005**: When the user runs `botsignal debug get-claude-processes` and every process listing it makes succeeds (as DISC-030 judges a listing), the CLI shall print the Claude processes visible to process discovery — with pid, parent, name, exe, cmd, and cwd — to stdout and exit 0.
+- [x] **CLI-035**: If any process listing made by `botsignal debug get-claude-processes` fails (as DISC-030 judges a listing), then the CLI shall print `Error: could not read the process table` to stderr, print nothing to stdout other than log output, and exit 1.
 
 ## Hook payload intake
 

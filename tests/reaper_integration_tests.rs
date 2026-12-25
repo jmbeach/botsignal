@@ -2,7 +2,7 @@ mod common;
 
 use botsignal::models::{AppState, SessionAddRequest, State, StatusResponse};
 use botsignal::process_discovery::ProcessInfo;
-use botsignal::reaper::run_sweep_shared;
+use botsignal::reaper::{run_sweep_shared, sweep_listing};
 use std::sync::{Arc, Mutex};
 
 /// Spin up the daemon on a random port and return (base_url, shared_state).
@@ -123,4 +123,32 @@ async fn session_resumed_during_a_sweep_is_not_reaped_on_its_old_strike() {
 
     sweep(200);
     assert!(state.lock().unwrap().stale_candidates.is_empty());
+}
+
+/// Pins the registry's decision that `/session-add` clears a session's strike
+/// (REG-033): a strike from before a skipped sweep is gone once the session
+/// registers again.
+// @spec REAP-024
+#[tokio::test]
+async fn registering_during_a_skipped_sweep_starts_the_strikes_over() {
+    let (base, state) = start_server().await;
+    let client = reqwest::Client::new();
+    let register = || {
+        client
+            .post(format!("{base}/session-add"))
+            .json(&common::session_add_request("again"))
+            .send()
+    };
+
+    assert_eq!(register().await.unwrap().status(), 200);
+    sweep_listing(&state, Some(&[]));
+    assert!(state.lock().unwrap().stale_candidates.contains("again"));
+
+    sweep_listing(&state, None);
+    assert_eq!(register().await.unwrap().status(), 200);
+    sweep_listing(&state, None);
+    assert!(state.lock().unwrap().stale_candidates.is_empty());
+
+    sweep_listing(&state, Some(&[]));
+    assert!(state.lock().unwrap().sessions.contains_key("again"));
 }

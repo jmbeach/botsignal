@@ -28,7 +28,8 @@ testable without a clock, a process table, or a filesystem:
 | `check_session_liveness(&sessions, &[ProcessInfo], &resolved) -> HashSet<String>` | Pure: which session IDs currently look dead |
 | `run_sweep(&mut State, &[ProcessInfo], &resolved)` | One sweep against owned state: candidate bookkeeping, removals, broadcasts, logging |
 | `run_sweep_shared(&AppState, &[ProcessInfo])` | Collects cwds under the lock, resolves them unlocked, then locks again and calls `run_sweep` |
-| `spawn_reaper(AppState)` | The 30-second loop: sleep, enumerate processes, sweep |
+| `sweep_listing(&AppState, Option<&[ProcessInfo]>)` | Runs `run_sweep_shared` on a listing that succeeded; does nothing with one that failed |
+| `spawn_reaper(AppState)` | The 30-second loop: sleep, enumerate processes, hand the listing to `sweep_listing` |
 
 The grace-period bookkeeping lives on `State` as `stale_candidates: HashSet<String>`
 (session-registry owns the field). The reaper is its only reader and the only writer that
@@ -100,6 +101,12 @@ matters when a session holding a strike re-registers between a sweep's process
 enumeration and its evaluation: the new pid is missing from that sweep's list, and an
 inherited strike would delete a live session.
 
+**A failed process listing skips the sweep.** When discovery reports that the process
+table could not be read, there is no evidence about any session, so nothing is judged:
+no session is removed, no strike is added, and none is cleared. The next sweep comes at
+the usual interval. Strikes are consecutive across sweeps that ran, so a session found
+stale, then skipped, then found stale again is removed: two real listings agreed.
+
 The grace period is therefore counted in sweeps survived, not wall-clock time.
 `stale_candidates` stores no timestamps, so a paused or delayed reaper loop stretches the
 "~60 seconds" arbitrarily, and there is no way to ask how long a session has been a
@@ -128,7 +135,8 @@ The "no claude processes found" case — the single most important diagnostic, s
 empty enumeration means *every* session is a removal candidate — is flagged by the
 discovery segment's `enumerate_claude_processes`, which logs the empty case explicitly
 and otherwise logs the count and each process's pid and cwd. The reaper's own snapshot log
-covers the same ground from the consumer side.
+covers the same ground from the consumer side. A skipped sweep emits none of the logs
+above; discovery's warning about the failed listing is its record.
 
 The summary counts are approximate: `sessions_checked` is read after removals have been
 applied, so it under-reports by the number of sessions reaped in that sweep.
@@ -151,6 +159,9 @@ applied, so it under-reports by the number of sessions reaped in that sweep.
 
 ## Relies on
 
+- A sweep runs only on a listing that discovery reports as read (`discovery` § When the
+  process table cannot be read, DISC-030, DISC-031). Pinned by
+  `failed_listings_remove_nothing_and_leave_strikes_alone` in `tests/reaper_tests.rs`.
 - A session's pid is compared against the pids discovery enumerates, so both must name the
   same process of a nested pair (`discovery` § Process identity, DISC-003, DISC-026).
   Pinned by `a_hook_registered_session_lives_exactly_as_long_as_its_claude_process` in
@@ -175,6 +186,7 @@ applied, so it under-reports by the number of sessions reaped in that sweep.
 | Pid-less session beside identified ones | Any process in the directory keeps it alive | Ignore processes already claimed by another session's pid | Excluding claimed processes would catch more dead sessions but turns any mistaken claim into deletion of a live one. |
 | Closed tmux panes | Not a staleness signal | Treat a session whose `tmux_pane` is missing from `tmux list-panes` as stale | Closing a pane normally ends the Claude process in it, which the pid check sees; a process that outlives its pane is still a live session. The pane listing is also empty when tmux itself fails, so trusting it would make every tmux session a removal candidate. |
 | Grace before removal | Two consecutive sweeps | Remove on first detection; wall-clock timeout | A single enumeration is a snapshot that can transiently miss a process; deleting a live session from every client's view is worse than ~60 seconds of a dead one lingering. |
+| Failed process listing | Skip the sweep and leave strikes as they are | Clear all strikes; retry at once; treat it as an empty listing | An empty listing makes every session stale, so two failures in a row would empty the session map. Clearing strikes would discard evidence from a listing that worked. A retry adds a second path for something the next sweep covers 30 seconds later. |
 | Grace bookkeeping | `HashSet` of candidate IDs, no timestamps | `HashMap<id, first_seen_stale>` | [inferred] The sweep interval is fixed, so "survived one sweep" and "~30 seconds" were treated as the same statement; a set is the smaller structure. |
 | Removal ordering within a sweep | Compute removals from the pre-existing candidate set, then insert new candidates | Insert candidates first, then remove all stale candidates | Inserting first would make a session stale-and-removed in one sweep, collapsing the grace period to zero. |
 | Recovery handling | Clear candidacy for any session no longer stale | Let strikes accumulate across non-consecutive sweeps | Cumulative strikes would eventually reap a healthy session that had two unrelated bad samples; consecutive strikes only fire on sustained absence. |
@@ -207,18 +219,18 @@ owns it.
   `HashSet::insert` return value is discarded. It happens to be correct only because
   removals are computed first, which makes the counter silently wrong if that ordering is
   ever changed.
-- **A failed process listing looks like no Claude running.** Enumeration returns an empty
-  list either way, so two failures in a row remove every session.
 - **The 30-second interval is a bare literal** in `spawn_reaper`, duplicated nowhere and
   configurable nowhere.
-- **`spawn_reaper` itself is untested.** Coverage stops at `run_sweep_shared`: the
-  integration test drives sweeps by calling it directly, so the interval, the pre-sweep
+- **`spawn_reaper` itself is untested.** Coverage stops at `sweep_listing` and
+  `run_sweep_shared`: the tests drive sweeps by calling them directly, so the interval, the pre-sweep
   sleep, and the enumerate-then-sweep pairing are unexercised.
 - **Per-session debug logging is unconditional**, so a fleet of sessions produces a log
   line per session per 30 seconds at debug level.
 
 ## Behavioral Quirks
 
+- **Nothing is reaped while the process table stays unreadable.** Dead sessions remain
+  listed, with a warning in the log every 30 seconds, until a listing succeeds.
 - **Without a pid, being alive is a property of a directory.** Two pid-less sessions in one
   repository are indistinguishable to the reaper; kill one and both stay listed.
 - **Sessions that shared one process share its fate.** `/clear` starts a new session id in

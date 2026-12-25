@@ -1,8 +1,8 @@
 mod common;
 
 use botsignal::models::{AppState, Session, State};
-use botsignal::process_discovery::ProcessInfo;
-use botsignal::reaper::{resolve_cwds, run_sweep, run_sweep_shared};
+use botsignal::process_discovery::{ProcessInfo, claude_processes_in};
+use botsignal::reaper::{resolve_cwds, run_sweep, run_sweep_shared, sweep_listing};
 use serde_json::{Value, json};
 use std::sync::{Arc, Mutex};
 use std::time::SystemTime;
@@ -348,6 +348,63 @@ fn session_recovery_clears_stale_candidate() {
 }
 
 // ---------------------------------------------------------------------------
+// Failed process listings
+// ---------------------------------------------------------------------------
+
+/// Pins discovery's decision that a failed listing is distinguishable from one
+/// without Claude processes (DISC-030, DISC-031). The listing comes from
+/// discovery: a `System` that was never refreshed is what sysinfo leaves behind
+/// when it cannot read the process table.
+// @spec REAP-023
+#[test]
+fn failed_listings_remove_nothing_and_leave_strikes_alone() {
+    let state = state_with_sessions(vec![
+        make_session("struck", "/gone"),
+        make_session("unstruck", "/home/user/project"),
+    ]);
+    state
+        .lock()
+        .unwrap()
+        .stale_candidates
+        .insert("struck".to_string());
+
+    let failed = claude_processes_in(&sysinfo::System::new());
+    let log = debug_log_of(|| {
+        for _ in 0..3 {
+            sweep_listing(&state, failed.as_deref());
+        }
+    });
+
+    let state = state.lock().unwrap();
+    let mut ids: Vec<&String> = state.sessions.keys().collect();
+    ids.sort();
+    assert_eq!(ids, ["struck", "unstruck"]);
+    let strikes: Vec<&String> = state.stale_candidates.iter().collect();
+    assert_eq!(strikes, ["struck"]);
+    assert!(log.is_empty(), "a skipped sweep logged {log:#?}");
+}
+
+// @spec REAP-024
+#[test]
+fn a_strike_from_before_a_skipped_sweep_still_counts_after_it() {
+    let state = state_with_sessions(vec![
+        make_session("dead", "/gone"),
+        make_session("back", "/home/user/project"),
+    ]);
+    sweep_listing(&state, Some(&[]));
+    assert_eq!(state.lock().unwrap().stale_candidates.len(), 2);
+
+    sweep_listing(&state, None);
+    assert_eq!(state.lock().unwrap().sessions.len(), 2, "removed on a skip");
+
+    sweep_listing(&state, Some(&[make_process(1, "/home/user/project")]));
+    let state = state.lock().unwrap();
+    let ids: Vec<&String> = state.sessions.keys().collect();
+    assert_eq!(ids, ["back"]);
+    assert!(state.stale_candidates.is_empty());
+}
+
+// ---------------------------------------------------------------------------
 // Stale session removal is logged at info level
 // Uses tracing's test support to capture log output.
 // ---------------------------------------------------------------------------
@@ -392,6 +449,12 @@ fn stale_session_removal_is_logged_at_info_level() {
 
 /// Helper: run one sweep and return its debug log lines.
 fn debug_log_of_one_sweep(sessions: Vec<Session>, processes: &[ProcessInfo]) -> Vec<String> {
+    let state = state_with_sessions(sessions);
+    debug_log_of(|| run_sweep_shared(&state, processes))
+}
+
+/// Helper: run `action` and return the debug log lines it emits.
+fn debug_log_of(action: impl FnOnce()) -> Vec<String> {
     let buffer = Arc::new(Mutex::new(Vec::<u8>::new()));
     let writer = buffer.clone();
     let subscriber = tracing_subscriber::fmt()
@@ -399,8 +462,7 @@ fn debug_log_of_one_sweep(sessions: Vec<Session>, processes: &[ProcessInfo]) -> 
         .with_max_level(tracing::Level::DEBUG)
         .with_ansi(false)
         .finish();
-    let state = state_with_sessions(sessions);
-    tracing::subscriber::with_default(subscriber, || run_sweep_shared(&state, processes));
+    tracing::subscriber::with_default(subscriber, action);
     let bytes = buffer.lock().unwrap();
     String::from_utf8_lossy(&bytes)
         .lines()

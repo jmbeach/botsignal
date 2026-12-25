@@ -4,7 +4,7 @@ The `botsignal` subcommand surface — hook stdin parsing, notify-payload normal
 
 ## Status
 
-**MAPPED** - 2026-12-23. The LLD and 34 EARS specs cover the clap surface and the five client subcommands, with no open gaps. Spec-to-test verification has not been run.
+**MAPPED** - 2026-12-23. The LLD and 35 EARS specs cover the clap surface and the five client subcommands, with no open gaps. Spec-to-test verification has not been run.
 
 ## References
 
@@ -15,13 +15,14 @@ The `botsignal` subcommand surface — hook stdin parsing, notify-payload normal
 - `docs/intent/cli/cli-design.md`
 
 ### EARS
-- `docs/intent/cli/cli-specs.md` (34 specs)
+- `docs/intent/cli/cli-specs.md` (35 specs)
 
 ### Tests
 - `tests/cli_tests.rs` — spawns the real binary against a test daemon: request effects, response status reporting, transport failure, the time limit, and ignoring proxies
 - `tests/config_path_tests.rs` — `keygen` persisting and printing a key (`CLI-004`)
 - `tests/question_preview_tests.rs` — `build_notify_request`'s `AskUserQuestion` title path
 - `tests/claude_ancestor_tests.rs` — the `pid` `session-add` sends, run under real process trees (`CLI-029` / `CLI-030`)
+- `tests/failed_listing_tests.rs` — `debug get-claude-processes` after a real failed listing, macOS only (`CLI-035`)
 
 ### Code
 - `src/main.rs` (clap surface, client subcommands, `load_client_config`, `post_to_daemon`)
@@ -42,7 +43,7 @@ The `botsignal` subcommand surface — hook stdin parsing, notify-payload normal
 
 | Category | Spec IDs | Implemented | Deferred | Gaps |
 |----------|----------|-------------|----------|------|
-| Subcommand surface | CLI-001 to CLI-005 | 5 | 0 | 0 |
+| Subcommand surface | CLI-001 to CLI-005, CLI-035 | 6 | 0 | 0 |
 | Hook payload intake | CLI-006 to CLI-009 | 4 | 0 | 0 |
 | Request construction | CLI-010 to CLI-014 | 5 | 0 | 0 |
 | Notify payload normalization | CLI-015 to CLI-020 | 6 | 0 | 0 |
@@ -50,7 +51,7 @@ The `botsignal` subcommand surface — hook stdin parsing, notify-payload normal
 | Client configuration and transport | CLI-023 to CLI-028, CLI-031 to CLI-034 | 10 | 0 | 0 |
 | Session process identity | CLI-029 to CLI-030 | 2 | 0 | 0 |
 
-**Summary:** 34 of 34 specs implemented; no open gaps; none deferred.
+**Summary:** 35 of 35 specs implemented; no open gaps; none deferred.
 
 ## Key Findings
 
@@ -58,8 +59,7 @@ The `botsignal` subcommand surface — hook stdin parsing, notify-payload normal
 2. **Two panic paths in payload handling** — the `Stop` and `PreToolUse` arms index `raw["session_id"]`, which panics if `raw` is not a JSON object, while every other field access uses the safe `.get()` form; and `truncate_message` computes `max - 3`, so a caller passing `max < 3` with a longer string panics in debug builds and silently returns the whole string plus `...` in release.
 3. **`build_notify_request` folds two unrelated outcomes into `None`** — "this `PreToolUse` was intentionally ignored" and "this payload failed to deserialize" are indistinguishable to the caller, so a malformed payload produces a stderr line and exit 0.
 4. **`session-remove` and `state-active` parse a `tmux_pane` positional argument and bind it to `_`** — accepted and discarded (`CLI-009`).
-5. **`debug get-claude-processes` samples the process table twice** — it builds its own `System` and also calls `enumerate_claude_processes`, which builds another one internally, so a process that exits between samples is counted but not printed.
-6. **Coverage is thin where it looks thickest** — the notify-forwarding tests in `tests/cli_tests.rs` bind the daemon's state and never inspect it, so the `tmux_pane` plumbing they are named for is not asserted. Malformed stdin is untested for every subcommand, and `build_notify_request`'s `Stop`, ignored-`PreToolUse`, and fallthrough arms are untested.
+5. **Coverage is thin where it looks thickest** — the notify-forwarding tests in `tests/cli_tests.rs` bind the daemon's state and never inspect it, so the `tmux_pane` plumbing they are named for is not asserted. Malformed stdin is untested for every subcommand, and `build_notify_request`'s `Stop`, ignored-`PreToolUse`, and fallthrough arms are untested.
 
 ## Work Required
 

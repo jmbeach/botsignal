@@ -71,7 +71,7 @@ Because the client and the daemon read the same three resolvers from the same en
 
 ## Exit codes and error reporting
 
-All errors are written to stderr with an `Error: ` prefix; apart from logging enabled through `RUST_LOG`, nothing diagnostic goes to stdout, which is reserved for `keygen`'s key and the debug dump. A client subcommand exits 1 when stdin cannot be read, when stdin is not valid JSON, when it cannot connect to the daemon (daemon not running, or a configured bind address that does not form a valid URL), when the connection yields no valid HTTP response, when the daemon does not answer within the time limit, or when the daemon answers with any status outside 2xx. It exits 0 otherwise.
+All errors are written to stderr with an `Error: ` prefix; apart from log output, nothing diagnostic goes to stdout, which is reserved for `keygen`'s key and the debug dump. A client subcommand exits 1 when stdin cannot be read, when stdin is not valid JSON, when it cannot connect to the daemon (daemon not running, or a configured bind address that does not form a valid URL), when the connection yields no valid HTTP response, when the daemon does not answer within the time limit, or when the daemon answers with any status outside 2xx. It exits 0 otherwise.
 
 All five client subcommands send through one function, `post_to_daemon`, so they treat the response alike. A rejected request prints `Error: {subcommand} failed with status {status}`, for example `Error: state-active failed with status 404 Not Found`, and nothing else about the response: the status alone tells a wrong key from an unknown session. On 2xx the four hook subcommands print nothing about the response, and their stdout stays empty because Claude Code can add a hook's stdout to the conversation. Debug logging is the exception: when `RUST_LOG` enables it, every subcommand writes its log lines to stdout. `navigate` prints `Navigated to session {id}`.
 
@@ -80,6 +80,8 @@ No status is exempt. A `401` means the client's key is not the one the running d
 A request that runs out of time prints `Error: {subcommand} timed out after 5 seconds waiting for the botsignal daemon`. The wording differs from the connection error because the remedy does: a daemon that cannot be reached needs starting, and one that does not answer needs restarting, by SIGKILL if a stuck request holds up its graceful shutdown (`daemon` § Shutdown). A timeout does not say whether the daemon acted on the request, which may still take effect after the client has given up. The client never retries, since a second `notify` could notify the user twice.
 
 A connection that closes early, or that answers with something other than HTTP, prints `Error: {subcommand} connected to the botsignal daemon but got no valid response`. The daemon may have been killed mid-request, or another program may be listening on its port. Like a timeout, this does not say whether the daemon acted on the request.
+
+`debug get-claude-processes` lists processes once and hands that listing to discovery, so the processes it counts are the ones it can describe. When discovery reports the listing as failed, the command prints `Error: could not read the process table` and exits 1. Saying that no Claude processes were found would send the user looking for a matching problem that isn't there.
 
 The exit code for a rejected or unanswered request is 1 and never 2. Claude Code reports a hook that exits 1 and carries on, but treats exit 2 as an instruction to block: on `UserPromptSubmit` it would discard the user's prompt. A monitoring failure must not stop the session being monitored.
 
@@ -92,12 +94,13 @@ The exit code for a rejected or unanswered request is 1 and never 2. Claude Code
 - **session-registry** (`REG-*`) owns what `/session-add` and `/session-remove` do with a request, including how the `"tmux"` sentinel is later filtered.
 - **session-state** (`SESS-*`) owns the state each request produces; `state-active` is one of its named triggers.
 - **platform** (`PLAT-*`) owns pane focus and terminal activation; the `/navigate` route's contract belongs to session-registry. This segment owns the `navigate --session-id` client only.
-- **discovery** (`DISC-*`) owns `detect_terminal_app`, `find_claude_ancestor`, and `enumerate_claude_processes`; this segment calls the first two from `session-add` and the last from `debug get-claude-processes`.
+- **discovery** (`DISC-*`) owns `detect_terminal_app`, `find_claude_ancestor`, and `enumerate_claude_processes`; this segment calls the first two from `session-add` and, from `debug get-claude-processes`, the last one's judgment of a listing (`claude_processes_in`).
 
 ## Relies on
 
 - Client subcommands read the settings file, and create it when it is missing, at the path settings resolves (`settings` § Config file location, CFG-004). Pinned by `a_hook_run_before_the_daemon_creates_the_settings_file_the_daemon_reads` in `tests/cli_tests.rs`.
 - `session-add` sends the pid that discovery identifies as the session's process (`discovery` § Process identity, DISC-026, DISC-027). Pinned by `a_hook_registered_session_lives_exactly_as_long_as_its_claude_process` in `tests/claude_ancestor_tests.rs`.
+- `debug get-claude-processes` prints the processes discovery enumerates, and tells a failed listing from an empty one (`discovery` § Process identity, § When the process table cannot be read, DISC-001 to DISC-003, DISC-030, DISC-031). Pinned by `debug_command_reports_a_failed_listing` in `tests/failed_listing_tests.rs`.
 - The pid travels in the registration request's field for it (`session-registry` § Registration: `POST /session-add`, REG-032). Pinned by `sends_the_pid_of_the_claude_process_above_an_intermediate_shell` in the same file.
 - Every client subcommand sends the header the daemon's middleware requires, and reports the middleware's rejection when its key is wrong (`auth` § Bearer middleware, AUTH-012, AUTH-013, AUTH-016). Pinned by `accepted_hook_requests_exit_zero_and_print_nothing` and `every_hook_subcommand_reports_a_rejected_key` in `tests/cli_tests.rs`.
 - `notify` reports the daemon's answer for a session it does not track (`notifications` § The `/notify` contract, NOTIF-003). Pinned by `notify_and_state_active_report_an_untracked_session` in `tests/cli_tests.rs`.
@@ -139,7 +142,6 @@ The exit code for a rejected or unanswered request is 1 and never 2. Claude Code
 - The `Stop` and `PreToolUse` arms index `raw["session_id"]`, which panics if `raw` is not a JSON object, while every other field access uses the safe `.get()` form.
 - `truncate_message` computes `max - 3`; a caller passing `max < 3` with a longer string panics in debug builds and silently returns the whole string plus `...` in release. Nothing enforces a floor.
 - `tracing_subscriber` is initialized for every subcommand, but the one-shot clients report exclusively through `eprintln!`; the only log lines they produce are debug-level ones, mostly from the HTTP library.
-- `debug get-claude-processes` builds its own `System` *and* calls `enumerate_claude_processes`, which builds another one internally. The process table is sampled twice, so a process that exits between samples is counted but not printed.
 - `navigate` hand-rolls its body as `serde_json::json!({"session_id": …})` instead of using a request struct, so the client and the route's `NavigateRequest` can drift without a compile error.
 - CLI coverage in `tests/cli_tests.rs` spawns the real binary, but the notify-forwarding tests bind the daemon's state and never inspect it, so the `tmux_pane` plumbing they are named for is not actually asserted. Malformed stdin is untested for every subcommand, and `build_notify_request`'s `Stop`, ignored-`PreToolUse`, and fallthrough arms are untested (`tests/question_preview_tests.rs` covers only the AskUserQuestion title).
 

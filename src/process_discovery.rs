@@ -147,8 +147,7 @@ fn is_claude_process(p: &sysinfo::Process) -> bool {
     p.name().to_string_lossy() == "claude"
 }
 
-// @spec DISC-001, DISC-002, DISC-003, REAP-015
-pub fn enumerate_claude_processes() -> Vec<ProcessInfo> {
+pub fn enumerate_claude_processes() -> Option<Vec<ProcessInfo>> {
     let sys = System::new_with_specifics(
         RefreshKind::nothing().with_processes(
             ProcessRefreshKind::nothing()
@@ -156,6 +155,22 @@ pub fn enumerate_claude_processes() -> Vec<ProcessInfo> {
                 .with_exe(UpdateKind::Always),
         ),
     );
+    claude_processes_in(&sys)
+}
+
+/// The Claude processes in a listing of the process table, or `None` if the
+/// listing failed. sysinfo reports no error, but a listing that worked always
+/// includes the current process.
+// @spec DISC-001, DISC-002, DISC-003, DISC-030, DISC-031, DISC-032, REAP-015
+pub fn claude_processes_in(sys: &System) -> Option<Vec<ProcessInfo>> {
+    if sys
+        .process(sysinfo::Pid::from_u32(std::process::id()))
+        .is_none()
+    {
+        tracing::warn!("the process table could not be read");
+        return None;
+    }
+
     let processes: Vec<ProcessInfo> = sys
         .processes()
         .values()
@@ -195,7 +210,7 @@ pub fn enumerate_claude_processes() -> Vec<ProcessInfo> {
         }
     }
 
-    processes
+    Some(processes)
 }
 
 /// Find the Claude process the current process runs under: the nearest Claude
@@ -228,9 +243,11 @@ pub fn find_claude_ancestor() -> Option<u32> {
     Some(claude.pid().as_u32())
 }
 
-// @spec DISC-011
+// @spec DISC-011, DISC-033
 pub fn discover_sessions() -> Vec<Session> {
-    let claude_processes = enumerate_claude_processes();
+    let Some(claude_processes) = enumerate_claude_processes() else {
+        return Vec::new();
+    };
     let pane_pid_map = crate::tmux::build_pane_pid_map();
     discover_sessions_with_processes(claude_processes, &pane_pid_map)
 }

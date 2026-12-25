@@ -131,7 +131,7 @@ async fn post_to_daemon(
     }
 }
 
-// @spec DAEMON-001, DAEMON-002, DAEMON-003, DAEMON-004, DAEMON-005, DAEMON-006, DAEMON-007, DAEMON-008, DAEMON-009, DAEMON-010, DAEMON-011, AUTH-008, AUTH-009, AUTH-020, CLI-003, CLI-004, CLI-005, CLI-006, CLI-007, CLI-008, CLI-010, CLI-011, CLI-012, CLI-013, CLI-014, CLI-021, CLI-029, CLI-030
+// @spec DAEMON-001, DAEMON-002, DAEMON-003, DAEMON-004, DAEMON-005, DAEMON-006, DAEMON-007, DAEMON-008, DAEMON-009, DAEMON-010, DAEMON-011, AUTH-008, AUTH-009, AUTH-020, CLI-003, CLI-004, CLI-005, CLI-006, CLI-007, CLI-008, CLI-010, CLI-011, CLI-012, CLI-013, CLI-014, CLI-021, CLI-029, CLI-030, CLI-035
 #[tokio::main]
 async fn main() {
     let cli = Cli::parse();
@@ -348,11 +348,14 @@ async fn main() {
                             .with_cmd(UpdateKind::Always),
                     ),
                 );
+                let Some(matched) = botsignal::process_discovery::claude_processes_in(&sys) else {
+                    eprintln!("Error: could not read the process table");
+                    std::process::exit(1);
+                };
                 let total = sys.processes().len();
                 println!("sysinfo found {} total processes", total);
                 println!();
 
-                let matched = botsignal::process_discovery::enumerate_claude_processes();
                 let print_process = |p: &sysinfo::Process| {
                     let name = p.name().to_string_lossy().into_owned();
                     let exe = p

@@ -193,7 +193,7 @@ async fn a_hook_registered_session_lives_exactly_as_long_as_its_claude_process()
         .unwrap();
     let inner: u32 = line.trim().parse().unwrap();
 
-    let running = enumerate_claude_processes();
+    let running = enumerate_claude_processes().unwrap();
     let sweep_twice = |processes: &[_]| {
         run_sweep_shared(&f.state, processes);
         run_sweep_shared(&f.state, processes);
@@ -210,7 +210,7 @@ async fn a_hook_registered_session_lives_exactly_as_long_as_its_claude_process()
     );
     assert!(kept, "reaped while its process was running");
     assert!(
-        !sweep_twice(&enumerate_claude_processes()),
+        !sweep_twice(&enumerate_claude_processes().unwrap()),
         "kept after its process exited"
     );
 }

@@ -4,7 +4,7 @@ Process and session-file enumeration, matching a Claude process to its transcrip
 
 ## Status
 
-**MAPPED** - 2026-12-23. The LLD and 29 EARS specs were drafted from a line-by-line reading of `process_discovery.rs` and the tmux helpers. No open gaps and no deferred specs, but a large share of the specs describe code with no test coverage at all. Spec-to-test verification has not been run.
+**MAPPED** - 2026-12-23. The LLD and 33 EARS specs were drafted from a line-by-line reading of `process_discovery.rs` and the tmux helpers. No open gaps and no deferred specs, but a large share of the specs describe code with no test coverage at all. Spec-to-test verification has not been run.
 
 ## References
 
@@ -15,7 +15,7 @@ Process and session-file enumeration, matching a Claude process to its transcrip
 - `docs/intent/discovery/discovery-design.md`
 
 ### EARS
-- `docs/intent/discovery/discovery-specs.md` (29 specs)
+- `docs/intent/discovery/discovery-specs.md` (33 specs)
 
 ### Tests
 - `tests/process_discovery_tests.rs` — matching and session-file enumeration
@@ -28,6 +28,8 @@ Process and session-file enumeration, matching a Claude process to its transcrip
 - `tests/session_add_context_tests.rs` — branch resolution through registration (`DISC-019` / `DISC-020`)
 - `tests/terminal_precedence_tests.rs` — detected terminal against settings (`DISC-016`)
 - `tests/discovery_pid_tests.rs` — when a discovered session carries a pid (`DISC-028` / `DISC-029`)
+- `tests/process_listing_tests.rs` — a failed process listing told apart from an empty one, and its warning (`DISC-030` to `DISC-032`)
+- `tests/failed_listing_tests.rs` — the daemon starting after a real failed listing, macOS only (`DISC-033`)
 
 ### Code
 - `src/process_discovery.rs`
@@ -50,21 +52,21 @@ Process and session-file enumeration, matching a Claude process to its transcrip
 
 | Category | Spec IDs | Implemented | Deferred | Gaps |
 |----------|----------|-------------|----------|------|
-| Process enumeration | DISC-001 to DISC-003 | 3 | 0 | 0 |
+| Process enumeration | DISC-001 to DISC-003, DISC-030 to DISC-032 | 6 | 0 | 0 |
 | Session file enumeration | DISC-004 to DISC-005 | 2 | 0 | 0 |
 | Matching a process to a transcript | DISC-006 to DISC-008 | 3 | 0 | 0 |
 | Deduplication | DISC-009 to DISC-010 | 2 | 0 | 0 |
-| Discovery result | DISC-011 to DISC-018 | 8 | 0 | 0 |
+| Discovery result | DISC-011 to DISC-018, DISC-033 | 9 | 0 | 0 |
 | Git branch resolution | DISC-019 to DISC-020 | 2 | 0 | 0 |
 | Terminal detection from the environment | DISC-021 to DISC-023 | 3 | 0 | 0 |
 | Terminal detection by process tree | DISC-024 to DISC-025 | 2 | 0 | 0 |
 | Session process identity | DISC-026 to DISC-029 | 4 | 0 | 0 |
 
-**Summary:** 29 of 29 specs implemented; none deferred; no open gaps.
+**Summary:** 33 of 33 specs implemented; none deferred; no open gaps.
 
 ## Key Findings
 
-1. **Test coverage stops at the pure functions.** `enumerate_claude_processes`, `is_claude_process` and the child-process pruning are exercised only by one end-to-end test with a stand-in Claude binary (`tests/claude_ancestor_tests.rs`); `build_pane_pid_map` and the pane/parent-pid join have no tests anywhere — so `DISC-002`, `DISC-014` and the kernel-name fallback in `DISC-001` are marked implemented on the strength of reading the code alone. This is the largest reason the segment is MAPPED and not AUDITED.
+1. **Test coverage stops at the pure functions.** `is_claude_process` and the child-process pruning are exercised only by one end-to-end test with a stand-in Claude binary (`tests/claude_ancestor_tests.rs`); `build_pane_pid_map` and the pane/parent-pid join have no tests anywhere — so `DISC-002`, `DISC-014` and the kernel-name fallback in `DISC-001` are marked implemented on the strength of reading the code alone. This is the largest reason the segment is MAPPED and not AUDITED.
 2. **`encode_path` collapses `/` and `_` to the same character**, so distinct project directories can encode identically and be matched to each other's transcripts (`DISC-007`).
 3. **Discovery's `terminal_app` reads the daemon's environment**, so every non-tmux session is labelled with the terminal the *daemon* runs in, regardless of where the session actually runs (`DISC-016`).
 4. **The pane join is fragile and silent** — the pane map keys on pane shell pid against the Claude process's parent pid, so any wrapper script or subshell launch yields `tmux_pane: None`; and `build_pane_pid_map()` returns an empty map indistinguishably for "tmux not installed", "tmux failed", and "no panes", with no logging on any path.
@@ -79,7 +81,7 @@ Process and session-file enumeration, matching a Claude process to its transcrip
 ## Work Required
 
 ### Must Fix
-1. Cover the untested core: `enumerate_claude_processes` and `is_claude_process` beyond the one nested-pair case, `build_pane_pid_map`, and the pane/parent-pid join. Two specs and part of a third currently rest on untested behaviour.
+1. Cover the untested core: `is_claude_process` beyond the one nested-pair case, `build_pane_pid_map`, and the pane/parent-pid join. Two specs and part of a third currently rest on untested behaviour.
 
 ### Should Fix
 2. Make `encode_path` injective, or detect and report the collision, so two directories cannot claim each other's transcripts.

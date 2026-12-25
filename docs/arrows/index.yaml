@@ -159,7 +159,7 @@ arrows:
       - pane-reading
       - session-registry
     detail: discovery.md
-    next: "Close the coverage hole before auditing: build_pane_pid_map and the pane/parent-pid join have no tests anywhere, and enumerate_claude_processes and is_claude_process are exercised only by one nested-pair test."
+    next: "Close the coverage hole before auditing: build_pane_pid_map and the pane/parent-pid join have no tests anywhere, and is_claude_process is exercised only by one nested-pair test."
     drift: null
 
   reaper:
@@ -173,7 +173,7 @@ arrows:
       - session-registry
       - session-state
     detail: reaper.md
-    next: "Distinguish a failed process listing from an empty one (bts-bsf), so two failed enumerations in a row cannot remove every session."
+    next: "Fix the two sweep-summary counters (REAP-017), then test spawn_reaper: the interval, the pre-sweep sleep, and the enumerate-then-sweep pairing."
     drift: null
 
   notifications:
