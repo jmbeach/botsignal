@@ -30,7 +30,7 @@ The `botsignal start` startup sequence — seeding, background tasks, bind/port 
 
 ## Architecture
 
-**Purpose:** Wire the other twelve segments together into a running process: discover what is already on the machine, start the background loops, bind the HTTP listener, and drain cleanly on SIGINT or SIGTERM.
+**Purpose:** Wire the other thirteen segments together into a running process: discover what is already on the machine, start the background loops, bind the HTTP listener, and drain cleanly on SIGINT or SIGTERM.
 
 **Key Components:**
 1. Startup sequence (`main.rs`) — seed the session map from process discovery, check platform prerequisites, spawn the reaper and state poller, ensure the API key, gate on config file permissions, bind.

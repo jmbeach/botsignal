@@ -19,7 +19,13 @@ arrows:
     blocks:
       - cli
       - websocket
-    blockedBy: []
+    blockedBy:
+      - auth
+      - discovery
+      - platform
+      - reaper
+      - session-state
+      - settings
     detail: daemon.md
     next: "Implement DAEMON-012 — build the router with the address actually bound instead of the hardcoded 127.0.0.1 — which unblocks the websocket loopback gate (WS-011/WS-028)."
     drift: "main.rs binds the resolved address but constructs the router via build_authenticated_router, which hardcodes 127.0.0.1 as the advertised bind address. A non-loopback bind is served as if it were loopback."
@@ -43,12 +49,16 @@ arrows:
 
   auth:
     status: MAPPED
-    sampled: 2026-08-02
+    sampled: 2026-12-24
     audited: null
-    blocks: []
-    blockedBy: []
+    blocks:
+      - cli
+      - daemon
+      - websocket
+    blockedBy:
+      - settings
     detail: auth.md
-    next: "Implement AUTH-007 (create/rewrite settings.toml as 0600 rather than inheriting the umask) so the writer cannot produce a file the startup gate rejects, and AUTH-018 (constant-time token comparison)."
+    next: "No open gap specs. Make a failed settings write exit 1 instead of panicking, then test what is still untested: startup key generation (AUTH-008), the permission gate's exit (AUTH-010), the rejection log (AUTH-017), and the leftover clauses of AUTH-009 and AUTH-019."
     drift: null
 
   settings:
@@ -56,7 +66,10 @@ arrows:
     sampled: 2026-08-02
     audited: null
     blocks:
+      - auth
       - cli
+      - daemon
+      - notifications
     blockedBy: []
     detail: settings.md
     next: "Add a resolver function for port in settings.rs, so that every setting resolves through the same shape and the same test files."
@@ -67,21 +80,28 @@ arrows:
     sampled: 2026-12-23
     audited: null
     blocks:
+      - activity-window
       - cli
       - discovery
+      - notifications
       - reaper
+      - websocket
     blockedBy:
       - pane-reading
       - session-state
     detail: session-registry.md
     next: "Revisit REG-028 (currently deferred): a duplicate POST /session-add resets pinned and both state-change anchors, which the LLD records as a real defect rather than an accepted behaviour."
-    drift: "WS-016 says a /ws snapshot carries last_lines: null for a missing transcript, while REG-003, REG-019 and the code omit the key on every payload. The existing /status test cannot tell the two apart."
+    drift: null
 
   session-state:
     status: MAPPED
     sampled: 2026-12-23
     audited: null
     blocks:
+      - activity-window
+      - cli
+      - daemon
+      - notifications
       - reaper
       - session-registry
     blockedBy:
@@ -109,19 +129,22 @@ arrows:
     sampled: 2026-08-02
     audited: null
     blocks: []
-    blockedBy: []
+    blockedBy:
+      - session-registry
+      - session-state
     detail: activity-window.md
-    next: "No open gap specs. Bound the transcript read — this endpoint parses the entire transcript into memory per request, the only unbounded read in the HTTP path — and cover the malformed-line and absent-transcript_path branches before auditing."
+    next: "No open gap specs. Bound the transcript read — this endpoint parses the entire transcript into memory per request, the only read that holds a whole transcript in memory — and cover the malformed-line and absent-transcript_path branches before auditing."
     drift: null
 
   transcripts:
     status: MAPPED
     sampled: 2026-12-23
     audited: null
-    blocks: []
+    blocks:
+      - websocket
     blockedBy: []
     detail: transcripts.md
-    next: "Implement TRANS-013 — read_last_message_uuid should read a bounded tail rather than scanning the whole file on every state transition — and give it direct tests, which it has none of today."
+    next: "Implement TRANS-013 (bts-wcp): read_last_message_uuid and read_last_lines should read a bounded tail instead of the whole file. First decide what a window that falls short returns. Give read_last_message_uuid direct tests, which it has none of today."
     drift: "The doc comment on infer_session_state states a 16 KB tail; the code reads 128 KB."
 
   discovery:
@@ -130,6 +153,7 @@ arrows:
     audited: null
     blocks:
       - cli
+      - daemon
       - reaper
     blockedBy:
       - pane-reading
@@ -142,7 +166,8 @@ arrows:
     status: MAPPED
     sampled: 2026-08-02
     audited: null
-    blocks: []
+    blocks:
+      - daemon
     blockedBy:
       - discovery
       - session-registry
@@ -155,9 +180,13 @@ arrows:
     status: MAPPED
     sampled: 2026-08-02
     audited: null
-    blocks: []
+    blocks:
+      - cli
     blockedBy:
       - platform
+      - session-registry
+      - session-state
+      - settings
     detail: notifications.md
     next: "Implement NOTIF-020 — a suppressed notification must still dismiss the session's pending notification. The fix has to reach into the platform layer, where dedup lives inside send_notification, the call suppression skips."
     drift: "notify_dedup_tests and notify_dedup_isolation_tests assert the opposite of their names: they pin that the route dispatches once per request and does not dedup. The dedup invariant itself is untested at any level."
@@ -167,6 +196,7 @@ arrows:
     sampled: 2026-08-02
     audited: null
     blocks:
+      - daemon
       - notifications
       - pane-reading
       - session-state
@@ -181,7 +211,10 @@ arrows:
     audited: null
     blocks: []
     blockedBy:
+      - auth
       - daemon
+      - session-registry
+      - transcripts
     detail: websocket.md
     next: "Blocked on DAEMON-012. Once the router carries the real bind address, WS-028 and WS-011 become reachable; independently, implement WS-021 (session_updated frame, never observed over a real socket) and WS-023 (lag recovery via a fresh snapshot)."
-    drift: "The loopback gate never fires in the running daemon — ws_handler reads a bind address the router hardcodes to 127.0.0.1 — so WS-011, the entire token-exposure mitigation for query-parameter auth, is unreachable in production. WS-027 is marked implemented, but nothing reads the socket, which is what makes tungstenite answer pings. WS-016 promises last_lines: null where the code omits the key."
+    drift: "The loopback gate never fires in the running daemon — ws_handler reads a bind address the router hardcodes to 127.0.0.1 — so WS-011, the entire token-exposure mitigation for query-parameter auth, is unreachable in production."

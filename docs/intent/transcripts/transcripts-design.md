@@ -33,7 +33,7 @@ Transcripts grow to many megabytes over a long session, and the daemon re-reads 
 
 That posture is fully realized in exactly one place. `infer_session_state` stats the file, seeks to `len - 128 KB` (or to the start for smaller files), reads from there, and scans the resulting lines in reverse. Reverse scanning is what makes the blind seek safe: the seek almost certainly lands mid-line, but that partial first line is the *last* thing the reverse scan would reach, and it fails to parse anyway. The scan returns from the first line that yields a verdict, so the common case reads a handful of lines out of a 128 KB buffer.
 
-The other two readers stream the whole file. Memory stays bounded — `BufReader` yields one line at a time and only the ring buffer or a single `String` is retained, so the "do not load the entire file into memory" half of the requirement holds everywhere — but the I/O is proportional to file size. For `read_last_message_uuid` there is no reason for that — uuids appear on essentially every entry, so a tail window would find one immediately — and it sits on the hot path, running on every real state transition and every discovery pass. That gap is recorded below and specced as `TRANS-013`.
+The other two readers stream the whole file. Memory stays bounded — `BufReader` yields one line at a time and only the ring buffer or a single `String` is retained, so the "do not load the entire file into memory" half of the requirement holds everywhere — but the I/O is proportional to file size. Neither needs that: uuids appear on essentially every entry, and `last_lines` wants only the last five, so a tail window would normally hold the answer to both. Both also sit on hot paths. `read_last_message_uuid` runs on every real state transition and every discovery pass, and `read_last_lines` runs for every session on every `GET /status`. `TRANS-013` requires a bounded read of both.
 
 ## Consumers
 
@@ -69,11 +69,12 @@ Every one of these is called with the mutex released; no transcript read happens
 1. **Should the tail window be configurable?** 128 KB is a hardcoded constant chosen for typical transcripts. A session with very large tool outputs could in principle push every verdict-bearing entry out of the window, and there is no evidence today of whether that happens.
 2. **Should the readers share one scanning primitive?** Two of them are the same loop with a different predicate; a single "scan lines, apply predicate, bounded or unbounded" helper would make the tail-vs-full-file choice a parameter rather than a copy.
 3. **Is `read_last_lines`' fixed limit of 5 the right contract?** It is a preview for `/status` and no caller asks for a different count, but the number is baked into the function rather than passed by the caller.
+4. **What should a bounded read return when its window falls short?** A few very large entries can leave the window with fewer than 5 valid entries, or with no uuid, while earlier entries would satisfy `TRANS-001` or `TRANS-006`. `TRANS-013` has to either widen the window until it has enough or relax those two specs.
 
 ## Technical Debt & Inconsistencies
 
-- `read_last_message_uuid` scans the entire transcript on every real state transition and on every discovered session, while inference next to it reads a 128 KB tail. It is the one full-file read on a hot path, with no semantic reason to be one.
-- The efficiency intent ("read from the end, do not load large transcripts entirely") is only implemented for inference. `read_last_message_uuid`'s full scan is tracked as the open gap `TRANS-013`.
+- `read_last_message_uuid` scans the entire transcript on every real state transition and on every discovered session, while inference next to it reads a 128 KB tail. `read_last_lines` does the same for every session on every `GET /status`. Neither has a semantic reason to read the whole file. Bounding both is the open gap `TRANS-013`, tracked as `bts-wcp`.
+- The efficiency intent ("read from the end, do not load large transcripts entirely") is only implemented for inference.
 - `read_last_message_uuid` has no direct test anywhere — no coverage of a malformed tail, an empty file, a file with no trailing newline, or a file with no uuid-bearing entries. Its behavior is exercised only indirectly through the anchor tests.
 - The doc comment on `infer_session_state` states a 16 KB tail; the code reads 128 KB.
 - A truncated final line is skipped with no signal. That is correct for a transcript being appended to right now, but it is indistinguishable from a genuinely corrupt file — a transcript whose every line is garbage reads as "empty" to two readers and as `active` to the third.

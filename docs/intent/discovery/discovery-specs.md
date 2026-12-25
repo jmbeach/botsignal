@@ -33,7 +33,7 @@ prefix: DISC
 
 - [x] **DISC-011**: When the daemon detects sessions at startup, the system shall use process-and-session-file discovery as the sole mechanism and shall not identify sessions by matching the tmux `pane_current_command` string.
 - [x] **DISC-012**: When no Claude process is running, when `HOME` is unset, or when `~/.claude/projects` does not exist, the system shall return an empty discovery result.
-- [x] **DISC-013**: When building a session from a matched process and transcript, the system shall set `session_id` from the transcript filename, `transcript_path` to the matched transcript, and `cwd` to the process's working directory, and shall set `last_lines` to null and `pinned` to false.
+- [x] **DISC-013**: When building a session from a matched process and transcript, the system shall set `session_id` from the transcript filename, `transcript_path` to the matched transcript, and `cwd` to the process's working directory, and shall leave `last_lines` absent and set `pinned` to false.
 - [x] **DISC-028**: When building a discovered session from a Claude process that shares no candidate transcript, as narrowed by DISC-008, with any other Claude process enumerated per DISC-001 to DISC-003, the system shall set the session's `pid` to that process's pid.
 - [x] **DISC-029**: When building a discovered session from a Claude process that shares at least one candidate transcript, as narrowed by DISC-008, with another Claude process enumerated per DISC-001 to DISC-003, the system shall set the session's `pid` to null.
 - [x] **DISC-014**: When building a discovered session, the system shall set `tmux_pane` to the tmux pane whose shell pid equals the Claude process's parent pid, and to null when no pane matches.

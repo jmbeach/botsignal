@@ -19,6 +19,7 @@ The `botsignal` subcommand surface — hook stdin parsing, notify-payload normal
 
 ### Tests
 - `tests/cli_tests.rs` — spawns the real binary against a test daemon: request effects, response status reporting, transport failure, the time limit, and ignoring proxies
+- `tests/config_path_tests.rs` — `keygen` persisting and printing a key (`CLI-004`)
 - `tests/question_preview_tests.rs` — `build_notify_request`'s `AskUserQuestion` title path
 - `tests/claude_ancestor_tests.rs` — the `pid` `session-add` sends, run under real process trees (`CLI-029` / `CLI-030`)
 
