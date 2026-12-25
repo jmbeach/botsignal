@@ -214,3 +214,75 @@ async fn a_hook_registered_session_lives_exactly_as_long_as_its_claude_process()
         "kept after its process exited"
     );
 }
+
+/// A shell command that registers `id` on pane %42 the way a `SessionStart`
+/// hook does.
+fn register(id: &str, source: &str) -> String {
+    let payload = json!({ "session_id": id, "source": source }).to_string();
+    format!(r#"echo '{payload}' | "$BOTSIGNAL" session-add %42"#)
+}
+
+impl Fixture {
+    /// The registered session ids, sorted.
+    fn listed(&self) -> Vec<String> {
+        let state = self.state.lock().unwrap();
+        let mut ids: Vec<String> = state.sessions.keys().cloned().collect();
+        ids.sort();
+        ids
+    }
+}
+
+/// Pins discovery's process identity (DISC-026) against the real process table:
+/// two session ids from one Claude process report one pid, and a Claude started
+/// from that session's shell reports its own.
+// @spec REG-037, REG-038, CLI-035
+#[tokio::test(flavor = "multi_thread")]
+async fn a_resumed_session_replaces_the_one_its_process_ran_before() {
+    let f = Fixture::new().await;
+    f.state.lock().unwrap().process_alive = Arc::new(botsignal::models::process_is_running);
+    let mut cmd = f.claude();
+    // claude -> session-add twice, then claude -> bash -> claude -> session-add
+    cmd.args([
+        "-c",
+        &format!(
+            r#"{}; {}; /bin/bash -c '"$CLAUDE" -c "$INNER"; exit $?'; exit $?"#,
+            register("startup", "startup"),
+            register("resumed", "resume")
+        ),
+    ])
+    .env(
+        "INNER",
+        format!("{}; exit $?", register("nested", "startup")),
+    );
+    run(cmd);
+    assert_eq!(f.listed(), ["nested", "resumed"]);
+}
+
+/// The shell replaces itself with the nested Claude, so nothing separates the
+/// two Claudes and both report the outer one's pid (DISC-026).
+// @spec REG-037, REG-038, CLI-035
+#[tokio::test(flavor = "multi_thread")]
+async fn a_claude_started_directly_by_another_does_not_replace_it() {
+    let f = Fixture::new().await;
+    f.state.lock().unwrap().process_alive = Arc::new(botsignal::models::process_is_running);
+    let mut cmd = f.claude();
+    cmd.args([
+        "-c",
+        &format!(
+            r#"{}; /bin/sh -c 'exec "$CLAUDE" -c "$INNER"'; exit $?"#,
+            register("outer", "startup")
+        ),
+    ])
+    .env(
+        "INNER",
+        format!("{}; exit $?", register("nested", "startup")),
+    );
+    run(cmd);
+
+    assert_eq!(f.listed(), ["nested", "outer"]);
+    let state = f.state.lock().unwrap();
+    assert_eq!(
+        state.sessions["nested"].pid, state.sessions["outer"].pid,
+        "the case under test: a shared pid"
+    );
+}

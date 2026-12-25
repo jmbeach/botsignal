@@ -4,7 +4,7 @@ The in-process event bus and the `GET /ws` endpoint that streams state changes t
 
 ## Status
 
-**MAPPED** - 2026-12-23. The LLD and 28 EARS specs were drafted from a line-by-line reading of `src/routes.rs::ws_handler`, `src/models.rs` (`StateEvent`, `State::broadcast`), and the router wiring in `src/lib.rs`. Four specs are open gaps, one of which (`WS-028`) is blocked on the daemon segment's `DAEMON-012`. Spec-to-test verification has not been run.
+**MAPPED** - 2026-12-23. The LLD and 29 EARS specs were drafted from a line-by-line reading of `src/routes.rs::ws_handler`, `src/models.rs` (`StateEvent`, `State::broadcast`), and the router wiring in `src/lib.rs`. Four specs are open gaps, one of which (`WS-028`) is blocked on the daemon segment's `DAEMON-012`. Spec-to-test verification has not been run.
 
 ## References
 
@@ -15,7 +15,7 @@ The in-process event bus and the `GET /ws` endpoint that streams state changes t
 - `docs/intent/websocket/websocket-design.md`
 
 ### EARS
-- `docs/intent/websocket/websocket-specs.md` (28 specs)
+- `docs/intent/websocket/websocket-specs.md` (29 specs)
 
 ### Tests
 - `tests/state_poller_tests.rs`, `tests/pane_state_source_tests.rs` — poller-driven `SessionUpdated` emission
@@ -23,6 +23,7 @@ The in-process event bus and the `GET /ws` endpoint that streams state changes t
 - `tests/ws_last_lines_tests.rs` — `last_lines` population per frame
 - `tests/ws_auth_tests.rs` — token gate
 - `tests/ws_streaming_tests.rs` — snapshot, `session_added`, `session_removed`, `state_changed` frames
+- `tests/session_replacement_tests.rs` — `SessionRemoved` for a session replaced on its pane (`WS-029`)
 - `tests/ws_loopback_tests.rs` — loopback gate, using `build_authenticated_router_with_bind_addr` to pass a real bind address
 
 ### Code
@@ -46,13 +47,13 @@ The in-process event bus and the `GET /ws` endpoint that streams state changes t
 | Category | Spec IDs | Implemented | Deferred | Gaps |
 |----------|----------|-------------|----------|------|
 | Event bus | WS-001 to WS-002 | 2 | 0 | 0 |
-| Event emission | WS-003 to WS-009 | 7 | 0 | 0 |
+| Event emission | WS-003 to WS-009, WS-029 | 8 | 0 | 0 |
 | `GET /ws` admission | WS-010 to WS-014, WS-028 | 4 | 0 | 2 |
 | Initial snapshot | WS-015 to WS-017 | 3 | 0 | 0 |
 | Streamed event frames | WS-018 to WS-022 | 4 | 0 | 1 |
 | Lag recovery and lifecycle | WS-023 to WS-027 | 3 | 1 | 1 |
 
-**Summary:** 23 of 28 specs implemented; 1 deferred; 4 open gaps.
+**Summary:** 24 of 29 specs implemented; 1 deferred; 4 open gaps.
 
 ## Key Findings
 

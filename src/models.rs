@@ -137,6 +137,16 @@ impl SessionTracking {
     }
 }
 
+/// Which `/session-add` request registered a session.
+#[derive(Debug, Clone, Copy)]
+pub struct Arrival {
+    /// The request's position among all registrations.
+    pub number: u64,
+    /// Whether its `source` says that the session continues in the process of
+    /// an earlier one, as after `/resume` or `/clear`.
+    pub continues_session: bool,
+}
+
 /// Shared application state
 pub type AppState = Arc<Mutex<State>>;
 
@@ -144,6 +154,16 @@ pub type AppState = Arc<Mutex<State>>;
 pub struct State {
     pub sessions: HashMap<String, Session>,
     pub stale_candidates: HashSet<String>,
+    /// (pane, pid) of pinned sessions deleted by `/session-remove`, whose pin
+    /// passes to the next session registered with both (REG-045). Never sent to
+    /// clients.
+    // @spec REG-047
+    pub held_pins: HashSet<(String, u32)>,
+    /// How many `/session-add` requests have arrived.
+    pub registrations: u64,
+    /// Session ID → which arrival registered it, so that a slow registration
+    /// can tell a newer session from an older one (REG-042).
+    pub arrivals: HashMap<String, Arrival>,
     pub terminal_app: String,
     pub platform: Arc<dyn Platform>,
     pub tmux_resolver: TmuxResolver,
@@ -177,6 +197,9 @@ impl Default for State {
         Self {
             sessions: HashMap::new(),
             stale_candidates: HashSet::new(),
+            held_pins: HashSet::new(),
+            registrations: 0,
+            arrivals: HashMap::new(),
             terminal_app,
             platform,
             tmux_resolver: Arc::new(crate::tmux::resolve_tmux_context),
@@ -196,6 +219,9 @@ impl State {
         Self {
             sessions: HashMap::new(),
             stale_candidates: HashSet::new(),
+            held_pins: HashSet::new(),
+            registrations: 0,
+            arrivals: HashMap::new(),
             terminal_app: "Terminal".to_string(),
             platform: Arc::new(platform),
             tmux_resolver: Arc::new(|_| None),
@@ -206,6 +232,20 @@ impl State {
             tracking: SessionTracking::default(),
             broadcast_tx,
         }
+    }
+
+    /// Delete a session with everything held for it, announcing the removal
+    /// only when it was registered. Returns the deleted record. Every path that
+    /// removes a session goes through here.
+    pub fn remove_session(&mut self, session_id: &str) -> Option<Session> {
+        self.stale_candidates.remove(session_id);
+        self.tracking.forget_session(session_id);
+        self.arrivals.remove(session_id);
+        let removed = self.sessions.remove(session_id)?;
+        self.broadcast(StateEvent::SessionRemoved {
+            session_id: session_id.to_string(),
+        });
+        Some(removed)
     }
 
     /// Broadcast a state event. Ignores errors when there are no active receivers.
@@ -269,10 +309,14 @@ pub struct HookPayload {
     pub cwd: Option<String>,
     #[serde(default)]
     pub permission_mode: Option<String>,
+    /// Why a `SessionStart` hook fired: `startup`, `resume`, `clear` or
+    /// `compact`. Other hooks don't send it.
+    #[serde(default)]
+    pub source: Option<String>,
 }
 
 /// Request body for session-add (combines hook payload + tmux_pane)
-// @spec REG-032, REG-035
+// @spec REG-032, REG-035, REG-048
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SessionAddRequest {
     pub session_id: String,
@@ -290,6 +334,10 @@ pub struct SessionAddRequest {
     /// fails deserialization, which axum answers with 422.
     #[serde(default)]
     pub pid: Option<u32>,
+    /// Why the session started, as Claude Code's `SessionStart` hook reports
+    /// it. Used only while registering; never stored on the session.
+    #[serde(default)]
+    pub source: Option<String>,
 }
 
 /// Request body for session-remove

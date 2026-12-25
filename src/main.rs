@@ -236,6 +236,7 @@ async fn main() {
                 tmux_pane,
                 terminal_app,
                 pid: botsignal::process_discovery::find_claude_ancestor(),
+                source: payload.source,
             };
 
             post_to_daemon("session-add", "/session-add", &req, &api_key, &bind_addr).await;

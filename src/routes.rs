@@ -52,21 +52,28 @@ async fn register_session(state: AppState, req: SessionAddRequest) -> StatusCode
     // Claim the pane before reading it, so the reading belongs to this
     // session. The capture and the tmux context lookup run subprocesses, so
     // they run off the async workers.
-    let pane_lookup = match req.tmux_pane.clone() {
-        Some(pane) => {
-            let (owns, reader) = {
-                let mut s = lock_state(&state);
-                let owns = crate::state_poller::claim_pane(&mut s, &pane, &req.session_id, req.pid);
-                (owns, s.pane_reader.clone())
-            };
-            tokio::task::spawn_blocking(move || {
-                let reading = owns.then(|| reader(&pane));
-                let context = crate::tmux::resolve_tmux_context(&pane);
-                (reading, context)
-            })
-            .await
-            .ok()
-        }
+    let continues_session = matches!(req.source.as_deref(), Some("resume" | "clear"));
+    let (arrival, claim) = {
+        let mut s = lock_state(&state);
+        s.registrations += 1;
+        let claim = req.tmux_pane.clone().map(|pane| {
+            let owns = crate::state_poller::claim_pane(&mut s, &pane, &req.session_id, req.pid);
+            (pane, owns, s.pane_reader.clone())
+        });
+        let arrival = Arrival {
+            number: s.registrations,
+            continues_session,
+        };
+        (arrival, claim)
+    };
+    let pane_lookup = match claim {
+        Some((pane, owns, reader)) => tokio::task::spawn_blocking(move || {
+            let reading = owns.then(|| reader(&pane));
+            let context = crate::tmux::resolve_tmux_context(&pane);
+            (reading, context)
+        })
+        .await
+        .ok(),
         None => None,
     };
     let pane_reading = pane_lookup.as_ref().and_then(|(reading, _)| *reading);
@@ -111,15 +118,85 @@ async fn register_session(state: AppState, req: SessionAddRequest) -> StatusCode
         last_state_change_message_uuid,
         prev_state_change_message_uuid: None,
     };
-    let mut s = lock_state(&state);
-    s.stale_candidates.remove(&req.session_id);
-    s.tracking.record_write(&req.session_id);
-    s.sessions.insert(req.session_id, session.clone());
-    s.broadcast(StateEvent::SessionAdded { session });
+    store_registered(&mut lock_state(&state), session, arrival);
     StatusCode::OK
 }
 
-// @spec REG-013, REG-014, REG-034, SESS-030, WS-004
+/// Store a newly registered session, replacing the sessions on its pane that
+/// are known to have ended and taking over the pin of the one it follows.
+/// A shared pid alone doesn't show that one session follows another: a Claude
+/// started directly by another reports the outer one's pid, so the new session
+/// must also say that it continues one. The caller holds the lock throughout,
+/// so no reader sees both sessions.
+// @spec REG-037, REG-038, REG-039, REG-040, REG-041, REG-042, REG-043, REG-044, REG-046, WS-029
+fn store_registered(s: &mut crate::models::State, mut session: Session, arrival: Arrival) {
+    if let Some(pane) = session.tmux_pane.clone() {
+        let newer = s.sessions.values().find(|other| {
+            other.session_id != session.session_id
+                && other.tmux_pane.as_deref() == Some(pane.as_str())
+                && other.pid.is_some()
+                && other.pid == session.pid
+                && s.arrivals
+                    .get(&other.session_id)
+                    .is_some_and(|other| other.continues_session && other.number > arrival.number)
+        });
+        if let Some(newer) = newer {
+            info!(
+                session_id = %session.session_id,
+                newer_session_id = %newer.session_id,
+                tmux_pane = %pane,
+                "session not stored: its process has moved on to a newer session"
+            );
+            return;
+        }
+
+        let owns_pane = s.tracking.owner_of(&pane) == Some(session.session_id.as_str());
+        if let Some(pid) = session.pid {
+            session.pinned = arrival.continues_session && s.held_pins.remove(&(pane.clone(), pid));
+            if owns_pane {
+                s.held_pins
+                    .retain(|(held_pane, held_pid)| *held_pane != pane || *held_pid == pid);
+            }
+        }
+
+        let ended: Vec<(String, bool)> = s
+            .sessions
+            .values()
+            .filter(|old| old.session_id != session.session_id)
+            .filter(|old| old.tmux_pane.as_deref() == Some(pane.as_str()))
+            .filter_map(|old| {
+                let old_pid = old.pid?;
+                let arrived_later = s
+                    .arrivals
+                    .get(&old.session_id)
+                    .is_some_and(|old| old.number > arrival.number);
+                let continued =
+                    arrival.continues_session && session.pid == Some(old_pid) && !arrived_later;
+                (continued || !(s.process_alive)(old_pid))
+                    .then(|| (old.session_id.clone(), continued && old.pinned))
+            })
+            .collect();
+        for (old_id, passes_on_pin) in ended {
+            session.pinned |= passes_on_pin;
+            info!(
+                session_id = %old_id,
+                new_session_id = %session.session_id,
+                tmux_pane = %pane,
+                "removed ended session: a new session registered on its pane"
+            );
+            s.remove_session(&old_id);
+        }
+    }
+
+    s.stale_candidates.remove(&session.session_id);
+    s.tracking.record_write(&session.session_id);
+    s.arrivals.insert(session.session_id.clone(), arrival);
+    s.sessions
+        .insert(session.session_id.clone(), session.clone());
+    s.broadcast(StateEvent::SessionAdded { session });
+}
+
+// @spec REG-013, REG-014, REG-034, REG-045, SESS-030, WS-004
 pub async fn session_remove(
     State(state): State<AppState>,
     Json(req): Json<SessionRemoveRequest>,
@@ -127,12 +204,13 @@ pub async fn session_remove(
     info!(session_id = %req.session_id, "POST /session-remove");
     debug!(?req, "session-remove request details");
     let mut s = lock_state(&state);
-    s.stale_candidates.remove(&req.session_id);
-    s.tracking.forget_session(&req.session_id);
-    if s.sessions.remove(&req.session_id).is_some() {
-        s.broadcast(StateEvent::SessionRemoved {
-            session_id: req.session_id,
-        });
+    // `/resume` and `/clear` end a session and start another in the same
+    // process, so its pin waits for the one that may follow.
+    if let Some(removed) = s.remove_session(&req.session_id)
+        && removed.pinned
+        && let (Some(pane), Some(pid)) = (removed.tmux_pane, removed.pid)
+    {
+        s.held_pins.insert((pane, pid));
     }
     StatusCode::OK
 }

@@ -18,7 +18,7 @@ The `botsignal` subcommand surface — hook stdin parsing, notify-payload normal
 - `docs/intent/cli/cli-specs.md` (35 specs)
 
 ### Tests
-- `tests/cli_tests.rs` — spawns the real binary against a test daemon: request effects, response status reporting, transport failure, the time limit, and ignoring proxies
+- `tests/cli_tests.rs` — spawns the real binary against a test daemon: request effects, the forwarded `source`, response status reporting, transport failure, the time limit, and ignoring proxies
 - `tests/config_path_tests.rs` — `keygen` persisting and printing a key (`CLI-004`)
 - `tests/question_preview_tests.rs` — `build_notify_request`'s `AskUserQuestion` title path
 - `tests/claude_ancestor_tests.rs` — the `pid` `session-add` sends, run under real process trees (`CLI-029` / `CLI-030`)
@@ -45,7 +45,7 @@ The `botsignal` subcommand surface — hook stdin parsing, notify-payload normal
 |----------|----------|-------------|----------|------|
 | Subcommand surface | CLI-001 to CLI-005, CLI-035 | 6 | 0 | 0 |
 | Hook payload intake | CLI-006 to CLI-009 | 4 | 0 | 0 |
-| Request construction | CLI-010 to CLI-014 | 5 | 0 | 0 |
+| Request construction | CLI-010 to CLI-014, CLI-035 | 6 | 0 | 0 |
 | Notify payload normalization | CLI-015 to CLI-020 | 6 | 0 | 0 |
 | navigate | CLI-021 to CLI-022 | 2 | 0 | 0 |
 | Client configuration and transport | CLI-023 to CLI-028, CLI-031 to CLI-034 | 10 | 0 | 0 |

@@ -154,7 +154,8 @@ applied, so it under-reports by the number of sessions reaped in that sweep.
   takes the process list as a parameter and never reads the process table itself.
 - **session-registry** owns the session map, the `stale_candidates` field, and the
   `SessionRemoved` event contract; the reaper's removals are one of that event's
-  triggers, alongside `/session-remove`.
+  triggers, alongside `/session-remove` and a new session replacing an ended one on its
+  pane.
 - **session-state** owns what a live session is doing, read from its pane or, without
   one, its transcript. The division: the reaper handles *dead processes* and deletes;
   session-state labels live ones. A session being reaped is a statement about the OS,
@@ -243,7 +244,8 @@ owns it.
   repository are indistinguishable to the reaper; kill one and both stay listed.
 - **Sessions that shared one process share its fate.** `/clear` starts a new session id in
   the same Claude process. If the old session's `SessionEnd` never arrives, both ids carry
-  the same live pid and the old one stays listed until that process exits.
+  the same live pid, so the reaper keeps both. In tmux the registry removes the old one when
+  the new one registers on its pane; outside tmux it stays listed until that process exits.
 - **Resuming a session in a new process needs the hook.** Discovery runs only at startup, so
   without a `SessionStart` hook a resumed session still carries its former pid and is
   reaped even though the new process runs in the same directory.

@@ -36,7 +36,7 @@ The daemon must already be running when a hook fires — a hook subcommand that 
 
 ## Hook payload normalization
 
-`session-add`, `session-remove`, and `state-active` deserialize stdin straight into `HookPayload` (`session_id` required; `transcript_path`, `cwd`, `permission_mode` optional) and copy the fields they need. `notify` cannot do that, because the three hook events it serves have three different shapes and none of them is a `NotifyRequest`. `build_notify_request` maps a raw `serde_json::Value` to `Option<NotifyRequest>` by branching on `hook_event_name`:
+`session-add`, `session-remove`, and `state-active` deserialize stdin straight into `HookPayload` (`session_id` required; `transcript_path`, `cwd`, `permission_mode`, `source` optional) and copy the fields they need. `notify` cannot do that, because the three hook events it serves have three different shapes and none of them is a `NotifyRequest`. `build_notify_request` maps a raw `serde_json::Value` to `Option<NotifyRequest>` by branching on `hook_event_name`:
 
 | `hook_event_name` | Title | Message | `notification_type` |
 |---|---|---|---|
@@ -68,6 +68,8 @@ Because the client and the daemon read the same three resolvers from the same en
 `session-add` additionally resolves the terminal app to record alongside the session. When a pane argument is present it sends the literal `"tmux"` — a sentinel meaning "this session lives in a tmux pane, ask the daemon's own terminal default when you need a real app name". When there is no pane, it auto-detects the terminal and falls back to the configured one when detection finds nothing (`CFG-014`), because outside tmux the terminal app is the only handle a notification click has.
 
 `session-add` also sends the pid of the Claude process it runs under, found by climbing its own process ancestors. The hook payload does not name that process, and only the hook's side of the connection can see it. When no Claude ancestor is found, as when a person runs the command from a plain shell, the request carries no pid and registration proceeds; this is not an error.
+
+It also passes on the payload's `source`, which says how the session started, exactly as Claude Code wrote it. The pid cannot always tell a session that continues in the same process from a new Claude started inside it; `source` can.
 
 ## Exit codes and error reporting
 
@@ -102,6 +104,7 @@ The exit code for a rejected or unanswered request is 1 and never 2. Claude Code
 - `session-add` sends the pid that discovery identifies as the session's process (`discovery` § Process identity, DISC-026, DISC-027). Pinned by `a_hook_registered_session_lives_exactly_as_long_as_its_claude_process` in `tests/claude_ancestor_tests.rs`.
 - `debug get-claude-processes` prints the processes discovery enumerates, and tells a failed listing from an empty one (`discovery` § Process identity, § When the process table cannot be read, DISC-001 to DISC-003, DISC-030, DISC-031). Pinned by `debug_command_reports_a_failed_listing` in `tests/failed_listing_tests.rs`.
 - The pid travels in the registration request's field for it (`session-registry` § Registration: `POST /session-add`, REG-032). Pinned by `sends_the_pid_of_the_claude_process_above_an_intermediate_shell` in the same file.
+- The hook's `source` travels in the registration request's field for it (`session-registry` § Registration: `POST /session-add`, REG-037, REG-048). Pinned by `a_resumed_session_replaces_the_one_its_process_ran_before` in the same file.
 - Every client subcommand sends the header the daemon's middleware requires, and reports the middleware's rejection when its key is wrong (`auth` § Bearer middleware, AUTH-012, AUTH-013, AUTH-016). Pinned by `accepted_hook_requests_exit_zero_and_print_nothing` and `every_hook_subcommand_reports_a_rejected_key` in `tests/cli_tests.rs`.
 - `notify` reports the daemon's answer for a session it does not track (`notifications` § The `/notify` contract, NOTIF-003). Pinned by `notify_and_state_active_report_an_untracked_session` in `tests/cli_tests.rs`.
 - `state-active` does the same (`session-state` § State transition sources, SESS-008). Pinned by the same test.
