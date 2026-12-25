@@ -17,6 +17,7 @@ arrows:
     sampled: 2026-12-23
     audited: null
     blocks:
+      - cli
       - websocket
     blockedBy:
       - auth
@@ -36,6 +37,7 @@ arrows:
     blocks: []
     blockedBy:
       - auth
+      - daemon
       - discovery
       - notifications
       - session-registry
