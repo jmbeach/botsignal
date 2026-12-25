@@ -258,7 +258,7 @@ async fn a_resumed_session_replaces_the_one_its_process_ran_before() {
     assert_eq!(f.listed(), ["nested", "resumed"]);
 }
 
-/// The shell replaces itself with its only command, so nothing separates the
+/// The shell replaces itself with the nested Claude, so nothing separates the
 /// two Claudes and both report the outer one's pid (DISC-026).
 // @spec REG-037, REG-038, CLI-035
 #[tokio::test(flavor = "multi_thread")]
@@ -269,7 +269,7 @@ async fn a_claude_started_directly_by_another_does_not_replace_it() {
     cmd.args([
         "-c",
         &format!(
-            r#"{}; /bin/sh -c '"$CLAUDE" -c "$INNER"'; exit $?"#,
+            r#"{}; /bin/sh -c 'exec "$CLAUDE" -c "$INNER"'; exit $?"#,
             register("outer", "startup")
         ),
     ])
