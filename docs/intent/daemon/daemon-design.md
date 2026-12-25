@@ -20,7 +20,7 @@ The steps run in this fixed order. The ordering is load-bearing in places and in
 | # | Step | Failure behavior |
 |---|---|---|
 | 1 | `State::default()` — loads settings, constructs the real platform, spawns the platform poll thread | panics on mutex poisoning only |
-| 2 | `discover_sessions()` and merge into the session map with `entry().or_insert()` | never blocks startup; discovery logs a warning when the process table cannot be read, and its other failures are silent |
+| 2 | `discover_sessions()` and merge into the session map with `entry().or_insert()` | never stops startup; when the process table cannot be read, discovery retries for about 0.2 seconds, then reports it on stderr; its other failures are silent |
 | 3 | `platform.check_prerequisites()` | warnings only; never blocks startup |
 | 4 | `spawn_reaper(state)` | — |
 | 5 | `spawn_state_poller(state)` | — |
@@ -77,7 +77,7 @@ If `serve` returns an error, the daemon prints it to stderr and exits 1. axum 0.
 - The listen address and port come from the settings resolvers (`settings` § Precedence resolvers, CFG-012, CFG-022 to CFG-024). The port from the environment is pinned by the tests in `tests/daemon_shutdown_tests.rs`, which start the daemon on a port they choose; the rest is unpinned.
 - Startup obtains the API key, stops when the settings file's permissions are too open, and serves behind the Bearer middleware (`auth` § Key lifecycle, § Bearer middleware, AUTH-008 to AUTH-010, AUTH-012). Use of a stored key is pinned by `sigterm_completes_in_flight_request_and_exits_zero` in `tests/daemon_shutdown_tests.rs`; the rest is unpinned.
 - The session map is seeded with the sessions discovery builds (`discovery` § Enrichment of a discovered session, DISC-013). Unpinned.
-- Startup goes on when discovery's process listing fails, because discovery then returns an empty result (`discovery` § When the process table cannot be read, DISC-033). Pinned by `daemon_starts_empty_and_says_so_after_a_failed_listing` in `tests/failed_listing_tests.rs`.
+- Startup goes on when discovery's process listing fails, because discovery then returns an empty result (`discovery` § When the process table cannot be read, DISC-033, DISC-034). Pinned by `daemon_starts_empty_and_says_so_after_a_failed_listing` in `tests/failed_listing_tests.rs`.
 - Startup runs the platform's prerequisite check, which reports problems without failing (`platform` § The Platform trait and compile-time selection, PLAT-007). Unpinned.
 - The reaper is spawned before the listener binds, counting on it to wait before its first sweep (`reaper` § The sweep and the two-strike grace period, REAP-002). Unpinned.
 - The state poller is spawned at the same point, counting on it to wait before its first poll (`session-state` § The state poller, SESS-018). Unpinned.
@@ -113,7 +113,7 @@ If `serve` returns an error, the daemon prints it to stderr and exits 1. axum 0.
 
 ## Behavioral Quirks
 
-- **Startup is silent about what it discovered.** The only startup output is the listening address (and the API key on first run); a machine with ten pre-existing sessions and one with none look identical on stderr.
+- **Startup is silent about what it discovered.** Unless the process table could not be read, the only startup output is the listening address (and the API key on first run); a machine with ten pre-existing sessions and one with none look identical on stderr.
 - **The daemon writes its own config on first start.** `ensure_api_key` creates `settings.toml` when absent, so a "read-only" startup is not read-only — and the permission gate immediately afterwards is checking a file the daemon just created.
 - **A stale `settings.toml` mode stops the daemon, not the CLI.** The 0600 gate runs only in `start`; hook subcommands call `ensure_api_key` without it, so they keep working against a world-readable config.
 - **Only the first stop signal counts.** Pressing Ctrl-C again, or sending `kill` again, does not hurry a drain that is waiting on a slow client.

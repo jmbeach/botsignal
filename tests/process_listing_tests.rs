@@ -3,7 +3,7 @@
 //! sysinfo reports no error. When it cannot read the process table it leaves its
 //! process map empty, which is also the state of a `System` never refreshed.
 
-use botsignal::process_discovery::claude_processes_in;
+use botsignal::process_discovery::{claude_processes_in, list_for_startup};
 use std::process::{Command, Stdio};
 use std::sync::{Arc, Mutex};
 use sysinfo::{Pid, ProcessesToUpdate, System};
@@ -86,12 +86,37 @@ fn a_listing_with_no_claude_in_it_succeeded() {
 
 // @spec DISC-032
 #[test]
-fn a_failed_listing_logs_one_warning_and_nothing_else() {
+fn a_failed_listing_logs_one_debug_line_and_nothing_else() {
     let log = log_of_enumerating(&System::new());
     assert_eq!(log.len(), 1, "{log:#?}");
-    assert!(log[0].contains("WARN"), "{log:#?}");
+    assert!(log[0].contains("DEBUG"), "{log:#?}");
     assert!(
         log[0].contains("process table could not be read"),
         "{log:#?}"
     );
+}
+
+/// Startup's listing when the first `failures` attempts fail, and how many
+/// attempts it made.
+fn startup_listing_after(failures: usize) -> (bool, usize) {
+    let mut attempts = 0;
+    let listing = list_for_startup(|| {
+        attempts += 1;
+        (attempts > failures).then(Vec::new)
+    });
+    (listing.is_some(), attempts)
+}
+
+// @spec DISC-033
+#[test]
+fn startup_lists_again_until_a_listing_succeeds() {
+    assert_eq!(startup_listing_after(0), (true, 1));
+    assert_eq!(startup_listing_after(1), (true, 2));
+    assert_eq!(startup_listing_after(2), (true, 3));
+}
+
+// @spec DISC-033
+#[test]
+fn startup_gives_up_after_three_failed_listings() {
+    assert_eq!(startup_listing_after(usize::MAX), (false, 3));
 }

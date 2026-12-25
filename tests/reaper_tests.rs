@@ -2,7 +2,7 @@ mod common;
 
 use botsignal::models::{AppState, Session, State};
 use botsignal::process_discovery::{ProcessInfo, claude_processes_in};
-use botsignal::reaper::{resolve_cwds, run_sweep, run_sweep_shared, sweep_listing};
+use botsignal::reaper::{listing_report, resolve_cwds, run_sweep, run_sweep_shared, sweep_listing};
 use serde_json::{Value, json};
 use std::sync::{Arc, Mutex};
 use std::time::SystemTime;
@@ -402,6 +402,33 @@ fn a_strike_from_before_a_skipped_sweep_still_counts_after_it() {
     let ids: Vec<&String> = state.sessions.keys().collect();
     assert_eq!(ids, ["back"]);
     assert!(state.stale_candidates.is_empty());
+}
+
+// @spec REAP-025, REAP-026, REAP-027
+#[test]
+fn listing_failures_are_reported_when_they_start_and_when_they_stop() {
+    let started = listing_report(false, true).expect("start of failures not reported");
+    assert!(
+        started.contains("process table could not be read"),
+        "{started}"
+    );
+    assert!(
+        started.contains("stale sessions are not being removed"),
+        "{started}"
+    );
+
+    let stopped = listing_report(true, false).expect("recovery not reported");
+    assert!(
+        stopped.contains("process table can be read again"),
+        "{stopped}"
+    );
+    assert!(
+        stopped.contains("stale sessions are being removed again"),
+        "{stopped}"
+    );
+
+    assert_eq!(listing_report(true, true), None);
+    assert_eq!(listing_report(false, false), None);
 }
 
 // ---------------------------------------------------------------------------

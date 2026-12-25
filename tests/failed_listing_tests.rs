@@ -56,14 +56,12 @@ fn debug_command_reports_a_failed_listing() {
     );
     assert_eq!(output.status.code(), Some(1));
     let stdout = String::from_utf8_lossy(&output.stdout);
-    assert!(
-        stdout.lines().all(|line| line.contains(" WARN ")),
-        "more than log output on stdout: {stdout}"
-    );
+    assert!(stdout.is_empty(), "printed to stdout: {stdout}");
 }
 
-/// Pins the daemon's reliance on discovery returning an empty result.
-// @spec DAEMON-001, DISC-032, DISC-033
+/// Pins the daemon's reliance on discovery returning an empty result. With logs
+/// off, only a message that `RUST_LOG` cannot hide gets through.
+// @spec DAEMON-001, DISC-033, DISC-034
 #[tokio::test]
 async fn daemon_starts_empty_and_says_so_after_a_failed_listing() {
     let home = tempfile::tempdir().unwrap();
@@ -78,8 +76,9 @@ async fn daemon_starts_empty_and_says_so_after_a_failed_listing() {
     let mut daemon = botsignal_without_a_process_table(home.path())
         .arg("start")
         .env("BOTSIGNAL_PORT", port.to_string())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null())
+        .env("RUST_LOG", "off")
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped())
         .spawn()
         .unwrap();
     let mut exited = None;
@@ -99,10 +98,14 @@ async fn daemon_starts_empty_and_says_so_after_a_failed_listing() {
 
     let status: serde_json::Value = status.unwrap().json().await.unwrap();
     assert_eq!(status["claudes"], serde_json::json!([]));
-    let log = String::from_utf8_lossy(&output.stdout);
-    assert!(
-        log.lines()
-            .any(|l| l.contains("WARN") && l.contains("process table could not be read")),
-        "no warning in the daemon's log: {log}"
-    );
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    let reports: Vec<&str> = stderr
+        .lines()
+        .filter(|l| {
+            l.contains("process table could not be read")
+                && l.contains("sessions already running will not be listed")
+                && l.contains("SessionStart")
+        })
+        .collect();
+    assert_eq!(reports.len(), 1, "startup's report in stderr: {stderr}");
 }

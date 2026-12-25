@@ -167,7 +167,7 @@ pub fn claude_processes_in(sys: &System) -> Option<Vec<ProcessInfo>> {
         .process(sysinfo::Pid::from_u32(std::process::id()))
         .is_none()
     {
-        tracing::warn!("the process table could not be read");
+        tracing::debug!("the process table could not be read");
         return None;
     }
 
@@ -243,9 +243,34 @@ pub fn find_claude_ancestor() -> Option<u32> {
     Some(claude.pid().as_u32())
 }
 
-// @spec DISC-011, DISC-033
+/// The first listing from `list` that succeeds, or `None` after three failures.
+/// Startup discovers only once, so one unlucky listing must not decide it.
+// @spec DISC-033
+pub fn list_for_startup(
+    mut list: impl FnMut() -> Option<Vec<ProcessInfo>>,
+) -> Option<Vec<ProcessInfo>> {
+    const RETRIES: usize = 2;
+    const RETRY_DELAY: std::time::Duration = std::time::Duration::from_millis(100);
+
+    let mut listing = list();
+    for _ in 0..RETRIES {
+        if listing.is_some() {
+            break;
+        }
+        std::thread::sleep(RETRY_DELAY);
+        listing = list();
+    }
+    listing
+}
+
+// @spec DISC-011, DISC-033, DISC-034
 pub fn discover_sessions() -> Vec<Session> {
-    let Some(claude_processes) = enumerate_claude_processes() else {
+    let Some(claude_processes) = list_for_startup(enumerate_claude_processes) else {
+        // stderr rather than `tracing`, so RUST_LOG cannot hide it.
+        eprintln!(
+            "Warning: the process table could not be read, so sessions already running will not be \
+             listed until their SessionStart hook fires again."
+        );
         return Vec::new();
     };
     let pane_pid_map = crate::tmux::build_pane_pid_map();

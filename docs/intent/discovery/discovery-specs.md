@@ -14,7 +14,7 @@ prefix: DISC
 - [x] **DISC-027**: If no Claude process is found within 20 ancestors of the current process, or an ancestor cannot be read before one is found, then the lookup for the Claude process that the current process runs under shall return null.
 - [x] **DISC-030**: When enumerating Claude processes, the system shall treat the process listing as failed if the listing does not contain the current process, and as successful otherwise, including when it contains no Claude process.
 - [x] **DISC-031**: If the process listing for a Claude-process enumeration failed (DISC-030), then the enumeration shall return a result that its caller can tell apart from a successful enumeration that found no Claude processes.
-- [x] **DISC-032**: If the process listing for a Claude-process enumeration failed (DISC-030), then the system shall emit one `warn`-level log stating that the process table could not be read, and shall not log that no Claude processes were found.
+- [x] **DISC-032**: If the process listing for a Claude-process enumeration failed (DISC-030), then the enumeration shall emit one `debug`-level log stating that the process table could not be read, and shall not log that no Claude processes were found.
 
 ## Session file enumeration
 
@@ -36,7 +36,8 @@ prefix: DISC
 
 - [x] **DISC-011**: When the daemon detects sessions at startup, the system shall use process-and-session-file discovery as the sole mechanism and shall not identify sessions by matching the tmux `pane_current_command` string.
 - [x] **DISC-012**: When no Claude process is running, when `HOME` is unset, or when `~/.claude/projects` does not exist, the system shall return an empty discovery result.
-- [x] **DISC-033**: If the process listing for startup discovery failed (DISC-030), then the system shall return an empty discovery result without listing processes again.
+- [x] **DISC-033**: If the process listing for startup discovery failed (DISC-030), then the system shall list processes again, up to two more times and 100 ms after each failure, continue with the first listing that succeeds, and return an empty discovery result if all three fail.
+- [x] **DISC-034**: If all three process listings for startup discovery failed (DISC-033), then the system shall write one message to stderr, regardless of log-level configuration, stating that the process table could not be read and that sessions already running will not be listed until their `SessionStart` hook fires again.
 - [x] **DISC-013**: When building a session from a matched process and transcript, the system shall set `session_id` from the transcript filename, `transcript_path` to the matched transcript, and `cwd` to the process's working directory, and shall leave `last_lines` absent and set `pinned` to false.
 - [x] **DISC-028**: When building a discovered session from a Claude process that shares no candidate transcript, as narrowed by DISC-008, with any other Claude process enumerated per DISC-001 to DISC-003, the system shall set the session's `pid` to that process's pid.
 - [x] **DISC-029**: When building a discovered session from a Claude process that shares at least one candidate transcript, as narrowed by DISC-008, with another Claude process enumerated per DISC-001 to DISC-003, the system shall set the session's `pid` to null.

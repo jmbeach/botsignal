@@ -4,7 +4,7 @@ Process and session-file enumeration, matching a Claude process to its transcrip
 
 ## Status
 
-**MAPPED** - 2026-12-23. The LLD and 33 EARS specs were drafted from a line-by-line reading of `process_discovery.rs` and the tmux helpers. No open gaps and no deferred specs, but a large share of the specs describe code with no test coverage at all. Spec-to-test verification has not been run.
+**MAPPED** - 2026-12-23. The LLD and 34 EARS specs were drafted from a line-by-line reading of `process_discovery.rs` and the tmux helpers. No open gaps and no deferred specs, but a large share of the specs describe code with no test coverage at all. Spec-to-test verification has not been run.
 
 ## References
 
@@ -15,7 +15,7 @@ Process and session-file enumeration, matching a Claude process to its transcrip
 - `docs/intent/discovery/discovery-design.md`
 
 ### EARS
-- `docs/intent/discovery/discovery-specs.md` (33 specs)
+- `docs/intent/discovery/discovery-specs.md` (34 specs)
 
 ### Tests
 - `tests/process_discovery_tests.rs` — matching and session-file enumeration
@@ -28,8 +28,8 @@ Process and session-file enumeration, matching a Claude process to its transcrip
 - `tests/session_add_context_tests.rs` — branch resolution through registration (`DISC-019` / `DISC-020`)
 - `tests/terminal_precedence_tests.rs` — detected terminal against settings (`DISC-016`)
 - `tests/discovery_pid_tests.rs` — when a discovered session carries a pid (`DISC-028` / `DISC-029`)
-- `tests/process_listing_tests.rs` — a failed process listing told apart from an empty one, and its warning (`DISC-030` to `DISC-032`)
-- `tests/failed_listing_tests.rs` — the daemon starting after a real failed listing, macOS only (`DISC-033`)
+- `tests/process_listing_tests.rs` — a failed process listing told apart from an empty one, its log, and startup's retries (`DISC-030` to `DISC-033`)
+- `tests/failed_listing_tests.rs` — the daemon starting after a real failed listing, macOS only (`DISC-033` / `DISC-034`)
 
 ### Code
 - `src/process_discovery.rs`
@@ -56,13 +56,13 @@ Process and session-file enumeration, matching a Claude process to its transcrip
 | Session file enumeration | DISC-004 to DISC-005 | 2 | 0 | 0 |
 | Matching a process to a transcript | DISC-006 to DISC-008 | 3 | 0 | 0 |
 | Deduplication | DISC-009 to DISC-010 | 2 | 0 | 0 |
-| Discovery result | DISC-011 to DISC-018, DISC-033 | 9 | 0 | 0 |
+| Discovery result | DISC-011 to DISC-018, DISC-033 to DISC-034 | 10 | 0 | 0 |
 | Git branch resolution | DISC-019 to DISC-020 | 2 | 0 | 0 |
 | Terminal detection from the environment | DISC-021 to DISC-023 | 3 | 0 | 0 |
 | Terminal detection by process tree | DISC-024 to DISC-025 | 2 | 0 | 0 |
 | Session process identity | DISC-026 to DISC-029 | 4 | 0 | 0 |
 
-**Summary:** 33 of 33 specs implemented; none deferred; no open gaps.
+**Summary:** 34 of 34 specs implemented; none deferred; no open gaps.
 
 ## Key Findings
 
