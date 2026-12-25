@@ -35,7 +35,7 @@ prefix: REG
 - [x] **REG-039**: When `POST /session-add` removes an ended session (REG-037), the system shall clear any stale-candidate record and all session-state bookkeeping (SESS-032) held for the removed session.
 - [x] **REG-040**: When `POST /session-add` removes an ended session (REG-037), the system shall broadcast that session's `SessionRemoved` event (WS-029) before the new session's `SessionAdded` event, both within the critical section that removes the one and stores the other.
 - [x] **REG-041**: When `POST /session-add` removes an ended session (REG-037), the system shall emit an `info`-level log naming the removed session, the new session, and the tmux pane.
-- [x] **REG-042**: If, when `POST /session-add` is about to store a session with a non-null `pid`, the session's tmux pane is owned (SESS-028) by a different registered session with the same `pid`, then the system shall respond `200 OK` without storing the session, changing any record already stored under its `session_id`, or broadcasting any event.
+- [x] **REG-042**: If, when `POST /session-add` is about to store a session with a tmux pane and a non-null `pid`, a different registered session has the same `tmux_pane` and `pid` and its `POST /session-add` request arrived later, then the system shall respond `200 OK` without storing the session, changing any record already stored under its `session_id`, or broadcasting any event.
 
 ## Keeping a pin across session ids
 

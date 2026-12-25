@@ -373,6 +373,48 @@ async fn a_registration_overtaken_by_its_successor_is_not_stored() {
     assert_eq!(drain(&mut events), ["+new"]);
 }
 
+/// The pair shares a pane that a live outer session owns, so neither ever owns
+/// it. A session that does not own its pane takes no pane reading, so the older
+/// registration is held on its transcript instead: a pipe, which opens and
+/// reads only as far as the test lets it.
+// @spec REG-037, REG-042
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn an_overtaken_nested_registration_is_not_stored() {
+    let d = Daemon::with_running(&[100, 200]).await;
+    d.add("outer", PANE, Some(100)).await;
+
+    let dir = tempfile::tempdir().unwrap();
+    let transcript = dir.path().join("transcript.jsonl");
+    let path = std::ffi::CString::new(transcript.to_str().unwrap()).unwrap();
+    // SAFETY: `path` is a valid C string for the length of the call.
+    assert_eq!(unsafe { libc::mkfifo(path.as_ptr(), 0o600) }, 0);
+
+    let mut old = common::session_add_request("nested-old");
+    old.tmux_pane = Some(PANE.into());
+    old.pid = Some(200);
+    old.transcript_path = Some(transcript.to_string_lossy().into_owned());
+    let old = async {
+        d.post("/session-add", serde_json::to_value(old).unwrap())
+            .await;
+    };
+    let new = async {
+        // Opening the writing end waits until the older registration reads.
+        let path = transcript.clone();
+        let writer =
+            tokio::task::spawn_blocking(move || std::fs::File::options().write(true).open(path))
+                .await
+                .unwrap()
+                .unwrap();
+        d.add("nested-new", PANE, Some(200)).await;
+        std::fs::remove_file(&transcript).unwrap();
+        drop(writer);
+    };
+    tokio::join!(old, new);
+
+    assert_eq!(d.owner().as_deref(), Some("outer"));
+    assert_eq!(d.listed().await, ["nested-new", "outer"]);
+}
+
 // @spec REG-042, REG-006
 #[tokio::test(flavor = "multi_thread")]
 async fn an_overtaken_registration_leaves_its_earlier_record_alone() {

@@ -90,12 +90,7 @@ pub fn run_sweep(state: &mut State, processes: &[ProcessInfo], resolved: &HashMa
         .collect();
 
     for id in &to_remove {
-        state.sessions.remove(id);
-        state.stale_candidates.remove(id);
-        state.tracking.forget_session(id);
-        state.broadcast(crate::models::StateEvent::SessionRemoved {
-            session_id: id.clone(),
-        });
+        state.remove_session(id);
         tracing::info!(session_id = %id, "Reaped stale session");
     }
 

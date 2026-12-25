@@ -149,6 +149,11 @@ pub struct State {
     /// clients.
     // @spec REG-047
     pub held_pins: HashSet<(String, u32)>,
+    /// How many `/session-add` requests have arrived.
+    pub registrations: u64,
+    /// Session ID → which arrival registered it, so that a slow registration
+    /// can tell a newer session from an older one (REG-042).
+    pub arrivals: HashMap<String, u64>,
     pub terminal_app: String,
     pub platform: Arc<dyn Platform>,
     pub tmux_resolver: TmuxResolver,
@@ -183,6 +188,8 @@ impl Default for State {
             sessions: HashMap::new(),
             stale_candidates: HashSet::new(),
             held_pins: HashSet::new(),
+            registrations: 0,
+            arrivals: HashMap::new(),
             terminal_app,
             platform,
             tmux_resolver: Arc::new(crate::tmux::resolve_tmux_context),
@@ -203,6 +210,8 @@ impl State {
             sessions: HashMap::new(),
             stale_candidates: HashSet::new(),
             held_pins: HashSet::new(),
+            registrations: 0,
+            arrivals: HashMap::new(),
             terminal_app: "Terminal".to_string(),
             platform: Arc::new(platform),
             tmux_resolver: Arc::new(|_| None),
@@ -213,6 +222,20 @@ impl State {
             tracking: SessionTracking::default(),
             broadcast_tx,
         }
+    }
+
+    /// Delete a session with everything held for it, announcing the removal
+    /// only when it was registered. Returns the deleted record. Every path that
+    /// removes a session goes through here.
+    pub fn remove_session(&mut self, session_id: &str) -> Option<Session> {
+        self.stale_candidates.remove(session_id);
+        self.tracking.forget_session(session_id);
+        self.arrivals.remove(session_id);
+        let removed = self.sessions.remove(session_id)?;
+        self.broadcast(StateEvent::SessionRemoved {
+            session_id: session_id.to_string(),
+        });
+        Some(removed)
     }
 
     /// Broadcast a state event. Ignores errors when there are no active receivers.
