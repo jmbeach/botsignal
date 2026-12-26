@@ -63,7 +63,7 @@ prefix: NOTIF
 
 - [x] **NOTIF-035**: When the session registry reports that it removed a session (REG-049), the system shall call the platform's `dismiss_notification_sent_before` for that session with the removal time the report carries, whether or not a notification is known to be pending, and shall itself send no notification, without making the suppression decision.
 - [x] **NOTIF-036**: When the session registry reports that it removed a session (REG-049), the system shall make the `dismiss_notification_sent_before` call on a new thread started for that removal and return to the registry without waiting for that call.
-- [x] **NOTIF-037**: If the thread for a removal's dismissal (NOTIF-036) cannot be started, then the system shall log a warning naming the session and return to the registry without dismissing.
+- [x] **NOTIF-037**: If the thread for a removal's dismissal (NOTIF-036) cannot be started, then the system shall write one line to stderr, regardless of log-level configuration, naming the session and the error, and return to the registry without dismissing.
 
 ## Dispatch ordering
 

@@ -178,21 +178,22 @@ pub fn session_removed(
     let spawned = std::thread::Builder::new()
         .name("dismiss-removed".into())
         .spawn(move || platform.dismiss_notification_sent_before(&id, removed_at));
-    report_dismissal_spawn(session_id, spawned);
+    // stderr rather than `tracing`, so RUST_LOG cannot hide it.
+    if let Some(line) = dismissal_spawn_report(session_id, &spawned) {
+        eprintln!("{line}");
+    }
 }
 
-/// Warn when a removal's dismissal thread could not be started; the removal
-/// goes through regardless and the notification stays.
+/// The stderr line for a removal's dismissal thread that could not be
+/// started, or `None` when it started. The removal goes through regardless and
+/// the notification stays.
 // @spec NOTIF-037
-pub fn report_dismissal_spawn(
+pub fn dismissal_spawn_report(
     session_id: &str,
-    spawned: std::io::Result<std::thread::JoinHandle<()>>,
-) {
-    if let Err(e) = spawned {
-        tracing::warn!(
-            session_id = %session_id,
-            error = %e,
-            "could not start a thread to dismiss the removed session's notification"
-        );
-    }
+    spawned: &std::io::Result<std::thread::JoinHandle<()>>,
+) -> Option<String> {
+    let e = spawned.as_ref().err()?;
+    Some(format!(
+        "[botsignal] Could not start a thread to dismiss the notification of removed session {session_id}: {e}"
+    ))
 }

@@ -63,9 +63,9 @@ When the registry removes a session, whether `POST /session-remove` deleted it, 
 
 The registry reports a removal only when it deleted a record, with the time it deleted it. A request to remove a session the registry does not hold reports nothing: no notification can be pending for it, since `/notify` rejects unknown sessions and a pane-detected change for one is dropped.
 
-**The dismissal spares newer notifications.** Like a dismissal on becoming active, it leaves alone any notification whose send began at or after the removal. A session registered again under the same id may have sent it since, and that notification announces the new session's state. The cost is that a `/notify` request already under way when its session was removed keeps its notification too (see Behavioral Quirks).
+**The dismissal spares newer notifications.** Like a dismissal on becoming active, it leaves alone any notification whose send began at or after the removal. A session registered again under the same id may have sent it since, and that notification announces the new session's state. The cost is that a send already under way when its session was removed can keep its notification (see Behavioral Quirks).
 
-**The removal does not wait for it.** The registry removes sessions with its state lock held, and dismissing asks the platform, which on macOS runs a subprocess. The dismissal therefore runs on a thread of its own: the removal hands it off and returns at once, and no hook request or background loop waits on the platform for the lock. If the thread cannot be started, the dismissal is skipped with a warning in the log and the removal goes through regardless: a notification left on screen costs one stray click, while a removal that failed would keep a dead session listed.
+**The removal does not wait for it.** The registry removes sessions with its state lock held, and dismissing asks the platform, which on macOS runs a subprocess. The dismissal therefore runs on a thread of its own: the removal hands it off and returns at once, and no hook request or background loop waits on the platform for the lock. If the thread cannot be started, the dismissal is skipped with a line on stderr naming the session and the error, where `RUST_LOG` cannot hide it, and the removal goes through regardless: a notification left on screen costs one stray click, while a removal that failed would keep a dead session listed.
 
 ## Presentation resolution
 
@@ -133,7 +133,8 @@ The same suppression question is asked a second time when a notification is clic
 
 1. **Should `notification_type` become a closed enum with an `Other(String)` arm?** Today it is an `Option<String>` compared against literals in two places (sound lookup here, state mapping in session-state), with no shared list of known values. Forward-compatibility does not require the type to be unstructured.
 2. **Should suppression be user-configurable?** There is no setting to disable it. A user on a large monitor who keeps the terminal frontmost while working elsewhere gets no notifications at all, with only an info log to explain it.
-3. **Should the two-window case suppress?** The single-window rule is deliberately blunt. Per-window session attribution would be more accurate but needs window-to-session mapping that nothing currently maintains.
+3. **Should a send still in flight be stopped by a dismissal that runs before it posts?** The platform dismisses only what is already posted or queued, so a send that began before a removal, or before a move into `active`, and posts after the dismissal leaves a notification behind. Closing it would need the platform to remember each session's latest dismissal and re-check it once its send has posted.
+4. **Should the two-window case suppress?** The single-window rule is deliberately blunt. Per-window session attribution would be more accurate but needs window-to-session mapping that nothing currently maintains.
 
 ## Technical Debt & Inconsistencies
 
@@ -146,7 +147,7 @@ The same suppression question is asked a second time when a notification is clic
 
 ## Behavioral Quirks
 
-- **The notification fires before the session is re-checked.** Dispatch happens before the state-transition loop, which re-reads the session. A session removed mid-request still produces a desktop notification, then the state loop finds nothing and exits. When that send begins after the removal, the removal's dismissal spares it, so the notification stays until it is clicked, closed, or replaced. A pane-detected change has the same window: it checks the session, releases the lock to resolve the subtitle, and then dispatches.
+- **The notification fires before the session is re-checked.** Dispatch happens before the state-transition loop, which re-reads the session. A session removed mid-request still produces a desktop notification, then the state loop finds nothing and exits. That notification survives the removal's dismissal in two ways. A send that begins after the removal is spared by it. A send that began before the removal but has not yet been posted when the dismissal runs finds nothing to remove; the platform then posts and queues it. Either way the notification stays until it is clicked, closed, or replaced. A pane-detected change has the same window: it checks the session, releases the lock to resolve the subtitle, and then dispatches.
 - **Suppressed does not mean unhandled.** A suppressed notification still returns `200`, still resolves and returns a subtitle, and still moves the session's state. Only the delivery is skipped.
 - **`404` and `422` mean different things about ordering.** `422` is a deserialization failure — the handler never ran and the session was never looked up. `404` means the body was well-formed but the session is unknown. A malformed body for an unknown session reports `422`.
 - **Sound `None` and sound `"none"` are not the same.** `None` means "say nothing about sound" and lets the platform's default behaviour apply; `"none"` is an explicit request for silence.

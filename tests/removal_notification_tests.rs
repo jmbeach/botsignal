@@ -6,7 +6,6 @@
 mod common;
 
 use std::collections::HashMap;
-use std::io::Write;
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
@@ -301,6 +300,8 @@ fn a_removal_only_dismisses_with_the_time_it_is_given() {
     );
 }
 
+// The call runs on a thread of its own, so a removal that waited for its
+// dismissal fails here instead of hanging the test.
 // @spec NOTIF-036
 #[test]
 fn a_removal_returns_before_its_dismissal_finishes() {
@@ -308,78 +309,74 @@ fn a_removal_returns_before_its_dismissal_finishes() {
     recorder.hold(true);
     let platform: Arc<dyn Platform> = Arc::new(RecordingPlatform(recorder.clone()));
 
-    notify::session_removed(&platform, "gone", Instant::now());
+    let (returned, returns) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        notify::session_removed(&platform, "gone", Instant::now());
+        let _ = returned.send(());
+    });
+    let outcome = returns.recv_timeout(RESPONSE);
 
     // The dismissal has started and is held open, yet the call has returned.
-    recorder.wait_for_dismissal_of("gone");
+    let dismissal_started = outcome.is_ok() && {
+        recorder.wait_for_dismissal_of("gone");
+        true
+    };
     recorder.hold(false);
+    outcome.expect("session_removed waited for the dismissal");
+    assert!(dismissal_started);
 }
 
 // Pins the registry's reliance on the report not waiting on the platform
-// (notifications § When a session leaves the registry).
+// (notifications § When a session leaves the registry). The daemon and the
+// request run on a thread of their own, so a handler that blocked on the
+// dismissal fails this test instead of hanging it.
 // @spec REG-049, NOTIF-036
-#[tokio::test]
-async fn session_remove_responds_while_the_dismissal_is_held() {
-    let d = Daemon::with_running(&[]).await;
-    d.insert("gone", 100);
-    d.recorder.hold(true);
+#[test]
+fn session_remove_responds_while_the_dismissal_is_held() {
+    let (ready, daemon) = std::sync::mpsc::channel();
+    let (responded, responses) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let runtime = tokio::runtime::Runtime::new().unwrap();
+        runtime.block_on(async {
+            let d = Daemon::with_running(&[]).await;
+            d.insert("gone", 100);
+            d.recorder.hold(true);
+            ready.send((d.recorder.clone(), d.state.clone())).unwrap();
+            d.remove("gone").await;
+            let _ = responded.send(());
+        });
+    });
+    let (recorder, state) = daemon.recv_timeout(RESPONSE).expect("daemon started");
 
-    tokio::time::timeout(RESPONSE, d.remove("gone"))
-        .await
-        .expect("/session-remove waited for the dismissal");
-    d.recorder.wait_for_dismissal_of("gone");
+    let outcome = responses.recv_timeout(RESPONSE);
     // The lock is free while the dismissal is still held.
-    assert!(d.state.lock().unwrap().sessions.is_empty());
-    d.recorder.hold(false);
+    let lock_was_free = outcome.is_ok() && {
+        recorder.wait_for_dismissal_of("gone");
+        state.try_lock().is_ok_and(|s| s.sessions.is_empty())
+    };
+    recorder.hold(false);
+    outcome.expect("/session-remove waited for the dismissal");
+    assert!(lock_was_free);
 }
 
 // ---------------------------------------------------------------------------
 // A dismissal thread that cannot be started
 // ---------------------------------------------------------------------------
 
-struct LogCapture(Arc<Mutex<Vec<u8>>>);
-impl Write for LogCapture {
-    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
-        self.0.lock().unwrap().extend_from_slice(buf);
-        Ok(buf.len())
-    }
-    fn flush(&mut self) -> std::io::Result<()> {
-        Ok(())
-    }
-}
-
-fn captured_warnings(run: impl FnOnce()) -> Vec<String> {
-    let buffer = Arc::new(Mutex::new(Vec::new()));
-    let writer = buffer.clone();
-    let subscriber = tracing_subscriber::fmt()
-        .with_writer(move || LogCapture(writer.clone()))
-        .with_max_level(tracing::Level::WARN)
-        .with_ansi(false)
-        .finish();
-    tracing::subscriber::with_default(subscriber, run);
-    let log = String::from_utf8(buffer.lock().unwrap().clone()).unwrap();
-    log.lines()
-        .filter(|l| l.contains("WARN"))
-        .map(str::to_string)
-        .collect()
+// @spec NOTIF-037
+#[test]
+fn a_dismissal_thread_that_cannot_start_reports_the_session_and_the_error() {
+    let spawned = Err(std::io::Error::other("no threads left"));
+    let line =
+        notify::dismissal_spawn_report("gone", &spawned).expect("a failed start is reported");
+    assert!(line.contains("gone"), "{line}");
+    assert!(line.contains("no threads left"), "{line}");
+    assert_eq!(line.lines().count(), 1, "{line}");
 }
 
 // @spec NOTIF-037
 #[test]
-fn a_dismissal_thread_that_cannot_start_is_logged_as_a_warning() {
-    let warnings = captured_warnings(|| {
-        notify::report_dismissal_spawn("gone", Err(std::io::Error::other("no threads left")));
-    });
-    assert_eq!(warnings.len(), 1, "{warnings:?}");
-    assert!(warnings[0].contains("gone"), "{warnings:?}");
-}
-
-// @spec NOTIF-037
-#[test]
-fn a_dismissal_thread_that_starts_logs_nothing() {
-    let warnings = captured_warnings(|| {
-        let handle = std::thread::spawn(|| {});
-        notify::report_dismissal_spawn("gone", Ok(handle));
-    });
-    assert!(warnings.is_empty(), "{warnings:?}");
+fn a_dismissal_thread_that_starts_reports_nothing() {
+    let spawned = Ok(std::thread::spawn(|| {}));
+    assert_eq!(notify::dismissal_spawn_report("gone", &spawned), None);
 }
