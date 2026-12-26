@@ -143,7 +143,11 @@ fn entries_with_text_are_messages_and_are_returned_whole() {
     let messages = [
         json!({"type": "user", "message": {"content": "hello"}}),
         json!({"type": "user", "isMeta": false, "message": {"content": "hello"}}),
+        // Claude Code's own markup is text like any other.
         json!({"type": "user", "message": {"content": "<command-name>/clear</command-name>"}}),
+        json!({"type": "user", "message": {"content": "<local-command-stdout>ok</local-command-stdout>"}}),
+        json!({"type": "user", "message": {"content": "<task-notification>done</task-notification>"}}),
+        json!({"type": "user", "message": {"content": [{"type": "text", "text": "[Request interrupted by user]"}]}}),
         json!({"type": "user", "isCompactSummary": true, "message": {"content": "Summary"}}),
         json!({"type": "assistant", "message": {"content": [
             {"type": "text", "text": " "},
