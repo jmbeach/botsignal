@@ -57,7 +57,7 @@ prefix: REG
 
 - [x] **REG-016**: When a `GET /status` request is received, the system shall respond `200 OK` with a JSON body `{"claudes": [...]}` containing every tracked session serialized per `REG-001`–`REG-004`.
 - [x] **REG-017**: When a `GET /status` request is received and no sessions are tracked, the system shall respond `200 OK` with `{"claudes": []}`.
-- [x] **REG-018**: When a `GET /status` request is received, the system shall populate each session's `last_lines` with up to the last 5 valid JSON entries from that session's transcript, read per `TRANS-*`, whether the session's `current_state` came from a hook, a pane reading, or the transcript.
+- [x] **REG-018**: When a `GET /status` request is received, the system shall populate each session's `last_lines` with that session's message preview (`TRANS-001`), whether the session's `current_state` came from a hook, a pane reading, or the transcript.
 - [x] **REG-019**: If a session in a `GET /status` response has no `transcript_path` or its transcript cannot be opened, then the system shall omit that session's `last_lines` key.
 - [x] **REG-020**: When a `GET /status` request is received, each session object shall include a `last_updated` field, which MAY be `null`.
 

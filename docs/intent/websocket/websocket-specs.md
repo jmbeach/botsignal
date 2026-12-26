@@ -33,7 +33,7 @@ prefix: WS
 ## Initial snapshot
 
 - [x] **WS-015**: When a `/ws` connection is upgraded, the system shall send as its first frame a JSON text message `{"event":"snapshot","data":{"claudes":[…]}}` containing every session currently registered.
-- [x] **WS-016**: Each session in a `/ws` `snapshot` frame shall carry a `last_lines` field holding up to the last 5 parsed JSON values from that session's transcript, and shall omit the `last_lines` key (REG-003) when the session has no `transcript_path` or its transcript cannot be opened.
+- [x] **WS-016**: Each session in a `/ws` `snapshot` frame shall carry a `last_lines` field holding that session's message preview (`TRANS-001`), and shall omit the `last_lines` key (REG-003) when the session has no `transcript_path` or its transcript cannot be opened.
 - [x] **WS-017**: When building a `/ws` snapshot, the system shall subscribe to the broadcast channel within the same state-lock acquisition that reads the session map, so that no mutation falls between the snapshot's contents and the first streamed event.
 
 ## Streamed event frames

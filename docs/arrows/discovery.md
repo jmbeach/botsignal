@@ -70,13 +70,12 @@ Process and session-file enumeration, matching a Claude process to its transcrip
 2. **`encode_path` collapses `/` and `_` to the same character**, so distinct project directories can encode identically and be matched to each other's transcripts (`DISC-007`).
 3. **Discovery's `terminal_app` reads the daemon's environment**, so every non-tmux session is labelled with the terminal the *daemon* runs in, regardless of where the session actually runs (`DISC-016`).
 4. **The pane join is fragile and silent** — the pane map keys on pane shell pid against the Claude process's parent pid, so any wrapper script or subshell launch yields `tmux_pane: None`; and `build_pane_pid_map()` returns an empty map indistinguishably for "tmux not installed", "tmux failed", and "no panes", with no logging on any path.
-5. **Two full passes per discovered session on the startup path** — `read_last_message_uuid` scans the whole transcript while inference reads a 128 KB tail.
-6. **The `sessions-index.json` fallback is silent and lossy** — a malformed index is indistinguishable from an absent one, and the resulting "project path" is not a path at all, which quietly forces the lossy match branch. The test for `DISC-005` asserts only that the resulting path is non-empty, which the fallback also satisfies, so the behaviour it is named for is not pinned.
-7. **Process start time has whole-second resolution**, which the 5-second grace window papers over rather than addresses; the grace is a bare literal at the call site (`DISC-008`).
-8. **A discovered session is not necessarily a discovered process** — processes that lose the dedup race vanish without a trace, so `/status` can show fewer sessions than there are Claude processes running (`DISC-010`).
-9. **Matching is directory-scoped, not session-scoped** — two sessions in one project directory are told apart only by transcript recency, so a session that has not written since the other started can be assigned the wrong transcript.
-10. **`deduplicate_sessions` returns newest-first, not input order**, so callers must join on pid; the current caller does, but the ordering is undocumented in the signature. The tie-break for identical start times is unspecified and falls out of the sort's stability.
-11. **The post-dedup transcript lookup searches every process's flattened candidate list** rather than the claiming process's own, harmless only because session ids are unique across the tree.
+5. **The `sessions-index.json` fallback is silent and lossy** — a malformed index is indistinguishable from an absent one, and the resulting "project path" is not a path at all, which quietly forces the lossy match branch. The test for `DISC-005` asserts only that the resulting path is non-empty, which the fallback also satisfies, so the behaviour it is named for is not pinned.
+6. **Process start time has whole-second resolution**, which the 5-second grace window papers over rather than addresses; the grace is a bare literal at the call site (`DISC-008`).
+7. **A discovered session is not necessarily a discovered process** — processes that lose the dedup race vanish without a trace, so `/status` can show fewer sessions than there are Claude processes running (`DISC-010`).
+8. **Matching is directory-scoped, not session-scoped** — two sessions in one project directory are told apart only by transcript recency, so a session that has not written since the other started can be assigned the wrong transcript.
+9. **`deduplicate_sessions` returns newest-first, not input order**, so callers must join on pid; the current caller does, but the ordering is undocumented in the signature. The tie-break for identical start times is unspecified and falls out of the sort's stability.
+10. **The post-dedup transcript lookup searches every process's flattened candidate list** rather than the claiming process's own, harmless only because session ids are unique across the tree.
 
 ## Work Required
 

@@ -1,7 +1,8 @@
 use crate::models::Session;
 use std::collections::{HashMap, HashSet};
 use std::fs::{self, File};
-use std::io::BufRead;
+use std::io::{Read, Seek, SeekFrom};
+use std::ops::ControlFlow;
 use std::path::Path;
 use std::process::Command;
 use std::time::SystemTime;
@@ -599,60 +600,137 @@ pub fn deduplicate_sessions(
     results
 }
 
-/// Read a JSONL transcript file and return the uuid of the last
-/// uuid-bearing entry. Scans forward end-to-end, remembering the most recent
-/// `uuid` field seen; the caller treats the result as the tail anchor.
-/// Returns `None` if the file cannot be opened or contains no entries with a
-/// `uuid` field.
+/// How much of a transcript the preview and uuid readers read at a time.
+const TRANSCRIPT_BLOCK: u64 = 128 * 1024;
+
+/// How many messages a session's `last_lines` holds.
+const PREVIEW_MESSAGES: usize = 5;
+
+/// Passes the lines in the first `len` bytes of `source` to `visit`, newest
+/// first, until `visit` breaks or the start is reached.
+///
+/// Reads backward one block at a time. A line cut by a block's edge is kept in
+/// pieces and visited once the block holding its beginning has been read. A
+/// failed or short read ends the scan and drops the incomplete line.
+// @spec TRANS-013, TRANS-014, TRANS-017, TRANS-018, TRANS-019, TRANS-020
+fn visit_lines_from_end<R: Read + Seek>(
+    mut source: R,
+    len: u64,
+    mut visit: impl FnMut(&[u8]) -> ControlFlow<()>,
+) {
+    let mut block = Vec::new();
+    // The incomplete line, last piece first.
+    let mut pieces: Vec<Vec<u8>> = Vec::new();
+    let mut end = len;
+
+    while end > 0 {
+        let start = end.saturating_sub(TRANSCRIPT_BLOCK);
+        block.resize((end - start) as usize, 0);
+        if source.seek(SeekFrom::Start(start)).is_err() || source.read_exact(&mut block).is_err() {
+            return;
+        }
+
+        let mut rest = block.as_slice();
+        while let Some(newline) = rest.iter().rposition(|&byte| byte == b'\n') {
+            let line = &rest[newline + 1..];
+            let flow = if pieces.is_empty() {
+                visit(line)
+            } else {
+                visit(&join_pieces(line, &mut pieces))
+            };
+            if flow.is_break() {
+                return;
+            }
+            rest = &rest[..newline];
+        }
+        pieces.push(rest.to_vec());
+        end = start;
+    }
+
+    // The file's first line has no newline before it.
+    let _ = visit(&join_pieces(&[], &mut pieces));
+}
+
+/// Joins a line's beginning to its later pieces, and empties `pieces`.
+fn join_pieces(beginning: &[u8], pieces: &mut Vec<Vec<u8>>) -> Vec<u8> {
+    let mut line = beginning.to_vec();
+    for piece in pieces.drain(..).rev() {
+        line.extend(piece);
+    }
+    line
+}
+
+/// Returns the uuid of the newest transcript entry that has one, or `None` if
+/// the file cannot be opened or holds no such entry.
 // @spec TRANS-006, TRANS-007, TRANS-008
 pub fn read_last_message_uuid(transcript_path: &str) -> Option<String> {
     let file = File::open(transcript_path).ok()?;
-    let reader = std::io::BufReader::new(file);
-    let mut last_uuid: Option<String> = None;
-
-    for line in reader.lines() {
-        let line = match line {
-            Ok(l) => l,
-            Err(_) => continue,
-        };
-        let value: serde_json::Value = match serde_json::from_str(&line) {
-            Ok(v) => v,
-            Err(_) => continue,
-        };
-        if let Some(uuid) = value.get("uuid").and_then(|u| u.as_str()) {
-            last_uuid = Some(uuid.to_string());
-        }
-    }
-
-    last_uuid
+    let len = file.metadata().ok()?.len();
+    newest_uuid(file, len)
 }
 
-/// Read a JSONL file and return the last 5 valid JSON lines.
-/// Returns None if the file doesn't exist or can't be opened.
-/// Returns Some(vec![]) for an empty file.
-/// Invalid JSON lines are skipped.
-// @spec TRANS-001, TRANS-002, TRANS-003, TRANS-004, TRANS-005, TRANS-014
-pub fn read_last_lines(path: &Path) -> Option<Vec<serde_json::Value>> {
-    use std::collections::VecDeque;
-
-    let file = File::open(path).ok()?;
-    let reader = std::io::BufReader::new(file);
-    let mut ring: VecDeque<serde_json::Value> = VecDeque::with_capacity(6);
-
-    for line in reader.lines() {
-        let line = match line {
-            Ok(l) => l,
-            Err(_) => continue,
-        };
-        if let Ok(value) = serde_json::from_str::<serde_json::Value>(&line) {
-            if ring.len() == 5 {
-                ring.pop_front();
-            }
-            ring.push_back(value);
+/// Finds the newest uuid in the first `len` bytes of an open transcript.
+/// Takes any seekable source so that tests can watch its reads and make them fail.
+pub fn newest_uuid<R: Read + Seek>(source: R, len: u64) -> Option<String> {
+    let mut newest = None;
+    visit_lines_from_end(source, len, |line| {
+        // Lines with invalid UTF-8 fail to parse here. The activity window
+        // skips them too, so it could not find an anchor that named one.
+        if let Ok(entry) = serde_json::from_slice::<serde_json::Value>(line)
+            && let Some(uuid) = entry.get("uuid").and_then(|u| u.as_str())
+        {
+            newest = Some(uuid.to_string());
+            return ControlFlow::Break(());
         }
-    }
+        ControlFlow::Continue(())
+    });
+    newest
+}
 
-    Some(ring.into_iter().collect())
+/// Returns the last 5 messages of a transcript, oldest first, for a session's
+/// `last_lines`. Returns `None` if the file cannot be opened, and an empty list
+/// if it holds no messages.
+// @spec TRANS-001, TRANS-002, TRANS-003, TRANS-004, TRANS-005, TRANS-016, TRANS-021
+pub fn read_last_lines(path: &Path) -> Option<Vec<serde_json::Value>> {
+    let file = File::open(path).ok()?;
+    let len = file.metadata().ok()?.len();
+    Some(newest_messages(file, len))
+}
+
+/// Finds the preview's messages in the first `len` bytes of an open transcript.
+/// Takes any seekable source so that tests can watch its reads and make them fail.
+pub fn newest_messages<R: Read + Seek>(source: R, len: u64) -> Vec<serde_json::Value> {
+    let mut messages = Vec::with_capacity(PREVIEW_MESSAGES);
+    visit_lines_from_end(source, len, |line| {
+        // Invalid UTF-8 is repaired, so a damaged message is still shown.
+        if let Ok(entry) = serde_json::from_str(&String::from_utf8_lossy(line))
+            && is_message(&entry)
+        {
+            messages.push(entry);
+            if messages.len() == PREVIEW_MESSAGES {
+                return ControlFlow::Break(());
+            }
+        }
+        ControlFlow::Continue(())
+    });
+    messages.reverse();
+    messages
+}
+
+/// Whether a transcript entry holds something the user or the agent said.
+// @spec TRANS-015
+fn is_message(entry: &serde_json::Value) -> bool {
+    let is_text = |text: &serde_json::Value| text.as_str().is_some_and(|t| !t.trim().is_empty());
+
+    if !matches!(entry["type"].as_str(), Some("user" | "assistant")) || entry["isMeta"] == true {
+        return false;
+    }
+    match &entry["message"]["content"] {
+        serde_json::Value::Array(blocks) => blocks
+            .iter()
+            .any(|block| block["type"] == "text" && is_text(&block["text"])),
+        content => is_text(content),
+    }
 }
 
 /// Read a JSONL transcript file and infer the current session state from its
@@ -661,12 +739,10 @@ pub fn read_last_lines(path: &Path) -> Option<Vec<serde_json::Value>> {
 /// Returns one of: "idle", "active", "waiting_for_permission", "waiting_for_user".
 /// Defaults to "active" for missing, empty, or malformed files.
 ///
-/// Reads only the tail of the file (up to 16KB) to avoid loading large
+/// Reads only the tail of the file (up to 128 KB) to avoid loading large
 /// transcripts entirely into memory.
 // @spec SESS-004, SESS-012, SESS-013, SESS-014, SESS-015, SESS-016, SESS-017, TRANS-012
 pub fn infer_session_state(path: &str) -> String {
-    use std::io::{Read, Seek, SeekFrom};
-
     let mut file = match fs::File::open(path) {
         Ok(f) => f,
         Err(_) => return "active".to_string(),
