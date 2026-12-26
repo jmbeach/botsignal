@@ -90,12 +90,24 @@ async fn status_includes_last_lines_from_transcript_file() {
 // @spec REG-019,TRANS-005
 #[tokio::test]
 async fn status_omits_last_lines_for_missing_transcript() {
-    // Create state with a session whose transcript_path does not exist
+    assert_status_omits_last_lines("/nonexistent/path/transcript.jsonl").await;
+}
+
+// A directory opens, but every read of it fails.
+// @spec REG-019
+#[cfg(unix)]
+#[tokio::test]
+async fn status_omits_last_lines_when_the_transcript_cannot_be_read() {
+    let dir = tempfile::tempdir().unwrap();
+    assert_status_omits_last_lines(dir.path().to_str().unwrap()).await;
+}
+
+async fn assert_status_omits_last_lines(transcript_path: &str) {
     let mut state_inner = State::with_platform(botsignal::platform::NoopPlatform);
     state_inner.sessions.insert(
         "sess-missing-transcript".into(),
         Session {
-            transcript_path: Some("/nonexistent/path/transcript.jsonl".into()),
+            transcript_path: Some(transcript_path.into()),
             cwd: Some("/home/user/project".into()),
             current_state: Some("active".into()),
             ..common::session("sess-missing-transcript")
@@ -117,6 +129,6 @@ async fn status_omits_last_lines_for_missing_transcript() {
 
     assert!(
         claudes[0].get("last_lines").is_none(),
-        "last_lines should be omitted when transcript file does not exist"
+        "last_lines should be omitted for {transcript_path}"
     );
 }

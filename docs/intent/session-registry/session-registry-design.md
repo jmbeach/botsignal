@@ -164,7 +164,7 @@ Mixing wall-clock and file-mtime into one field is intentional and load-bearing:
 - Registration checks whether an earlier session's process is running through the seam on `State` that pane ownership uses, and discards a pane's held pins only for a session that owns the pane (`session-state` § Choosing a session's state source, *One session per pane*, SESS-028). Pinned by `a_nested_session_does_not_replace_the_live_session_on_its_pane` in `tests/session_replacement_tests.rs`.
 - Registering a session again keeps the anchor pair that its state changes left, and seeds the pair only for a session with no record (`session-state` § State-change anchors, SESS-001). Pinned by `a_session_registering_again_keeps_the_anchors_its_state_changes_left` in `tests/session_replacement_tests.rs`, which drives the transitions through `/state-update`.
 - Two session ids that ran in one Claude process report one pid, and so does a Claude started directly by that process, while one started from its shell reports its own (`discovery` § Process identity, DISC-026). Pinned by `a_resumed_session_replaces_the_one_its_process_ran_before` and `a_claude_started_directly_by_another_does_not_replace_it` in `tests/claude_ancestor_tests.rs`.
-- `last_lines` in `GET /status` is the transcript preview read, and is left out when that read reports a missing file (`transcripts` § The transcript readers, TRANS-001, TRANS-005). Pinned by the tests in `tests/status_last_lines_tests.rs`.
+- `last_lines` in `GET /status` is the transcript preview read, and is left out when that read reports a missing file (`transcripts` § The transcript readers, TRANS-001, TRANS-005, TRANS-019). Pinned by the tests in `tests/status_last_lines_tests.rs`.
 
 ## Segment boundaries
 

@@ -154,11 +154,25 @@ async fn ws_snapshot_includes_last_lines() {
 // @spec WS-016
 #[tokio::test]
 async fn ws_snapshot_omits_last_lines_when_the_transcript_is_missing() {
+    assert_snapshot_omits_last_lines("/nonexistent/path/transcript.jsonl").await;
+}
+
+// A directory opens, but every read of it fails. Pins the transcript reader's
+// result for a failed read that found nothing (TRANS-019).
+// @spec WS-016
+#[cfg(unix)]
+#[tokio::test]
+async fn ws_snapshot_omits_last_lines_when_the_transcript_cannot_be_read() {
+    let dir = tempfile::tempdir().unwrap();
+    assert_snapshot_omits_last_lines(dir.path().to_str().unwrap()).await;
+}
+
+async fn assert_snapshot_omits_last_lines(transcript_path: &str) {
     let mut state_inner = State::with_platform(botsignal::platform::NoopPlatform);
     state_inner.sessions.insert(
         "missing-transcript".into(),
         Session {
-            transcript_path: Some("/nonexistent/path/transcript.jsonl".into()),
+            transcript_path: Some(transcript_path.into()),
             ..common::session("missing-transcript")
         },
     );

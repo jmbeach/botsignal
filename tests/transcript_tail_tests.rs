@@ -243,8 +243,56 @@ fn final_line_counts_without_a_trailing_newline() {
 // @spec TRANS-019
 #[cfg(unix)]
 #[test]
-fn reading_a_directory_ends_with_nothing_found() {
+fn reading_a_directory_gives_the_missing_file_result() {
     let dir = tempfile::tempdir().unwrap();
-    assert_eq!(read_last_lines(dir.path()), Some(vec![]));
+    assert_eq!(read_last_lines(dir.path()), None);
     assert_eq!(read_last_message_uuid(dir.path().to_str().unwrap()), None);
+}
+
+/// Set in the copy of this test that does the reads.
+const READS_IN: &str = "BOTSIGNAL_TEST_READS_IN";
+
+// The test runs a copy of itself, because it checks what the reads write to
+// the process's stderr.
+// @spec TRANS-022
+#[cfg(unix)]
+#[test]
+fn a_failed_read_is_reported_once_per_path() {
+    if let Some(root) = std::env::var_os(READS_IN) {
+        let root = Path::new(&root);
+        for name in ["first", "second", "absent"] {
+            let path = root.join(name);
+            for _ in 0..2 {
+                read_last_lines(&path);
+                read_last_message_uuid(path.to_str().unwrap());
+            }
+        }
+        return;
+    }
+
+    let root = tempfile::tempdir().unwrap();
+    for name in ["first", "second"] {
+        std::fs::create_dir(root.path().join(name)).unwrap();
+    }
+    let output = std::process::Command::new(std::env::current_exe().unwrap())
+        .args(["--exact", "a_failed_read_is_reported_once_per_path"])
+        .arg("--nocapture")
+        .env(READS_IN, root.path())
+        .env("RUST_LOG", "off")
+        .output()
+        .unwrap();
+    let stderr = String::from_utf8(output.stderr).unwrap();
+    assert!(output.status.success(), "{stderr}");
+
+    let error = std::fs::read(root.path()).unwrap_err().to_string();
+    for name in ["first", "second"] {
+        let path = root.path().join(name);
+        let lines: Vec<&str> = stderr
+            .lines()
+            .filter(|line| line.contains(path.to_str().unwrap()))
+            .collect();
+        assert_eq!(lines.len(), 1, "{stderr}");
+        assert!(lines[0].contains(&error), "{stderr}");
+    }
+    assert!(!stderr.contains("absent"), "{stderr}");
 }

@@ -1,10 +1,11 @@
 use crate::models::Session;
 use std::collections::{HashMap, HashSet};
 use std::fs::{self, File};
-use std::io::{Read, Seek, SeekFrom};
+use std::io::{self, Read, Seek, SeekFrom};
 use std::ops::ControlFlow;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::{LazyLock, Mutex, PoisonError};
 use std::time::SystemTime;
 use sysinfo::{ProcessRefreshKind, RefreshKind, System, UpdateKind};
 
@@ -611,13 +612,13 @@ const PREVIEW_MESSAGES: usize = 5;
 ///
 /// Reads backward one block at a time. A line cut by a block's edge is kept in
 /// pieces and visited once the block holding its beginning has been read. A
-/// failed or short read ends the scan and drops the incomplete line.
+/// failed or short read ends the scan, drops the incomplete line, and is returned.
 // @spec TRANS-013, TRANS-014, TRANS-017, TRANS-018, TRANS-019, TRANS-020
 fn visit_lines_from_end<R: Read + Seek>(
     mut source: R,
     len: u64,
     mut visit: impl FnMut(&[u8]) -> ControlFlow<()>,
-) {
+) -> io::Result<()> {
     let mut block = Vec::new();
     // The incomplete line, last piece first.
     let mut pieces: Vec<Vec<u8>> = Vec::new();
@@ -626,9 +627,8 @@ fn visit_lines_from_end<R: Read + Seek>(
     while end > 0 {
         let start = end.saturating_sub(TRANSCRIPT_BLOCK);
         block.resize((end - start) as usize, 0);
-        if source.seek(SeekFrom::Start(start)).is_err() || source.read_exact(&mut block).is_err() {
-            return;
-        }
+        source.seek(SeekFrom::Start(start))?;
+        source.read_exact(&mut block)?;
 
         let mut rest = block.as_slice();
         while let Some(newline) = rest.iter().rposition(|&byte| byte == b'\n') {
@@ -639,7 +639,7 @@ fn visit_lines_from_end<R: Read + Seek>(
                 visit(&join_pieces(line, &mut pieces))
             };
             if flow.is_break() {
-                return;
+                return Ok(());
             }
             rest = &rest[..newline];
         }
@@ -649,6 +649,7 @@ fn visit_lines_from_end<R: Read + Seek>(
 
     // The file's first line has no newline before it.
     let _ = visit(&join_pieces(&[], &mut pieces));
+    Ok(())
 }
 
 /// Joins a line's beginning to its later pieces, and empties `pieces`.
@@ -660,18 +661,38 @@ fn join_pieces(beginning: &[u8], pieces: &mut Vec<Vec<u8>>) -> Vec<u8> {
     line
 }
 
+/// Writes a failed transcript read to stderr, once per path: the preview is read
+/// for every session on every `GET /status`.
+// @spec TRANS-022
+fn report_failed_read(path: &Path, error: &io::Error) {
+    static REPORTED: LazyLock<Mutex<HashSet<PathBuf>>> = LazyLock::new(Default::default);
+
+    let mut reported = REPORTED.lock().unwrap_or_else(PoisonError::into_inner);
+    if reported.insert(path.to_path_buf()) {
+        // stderr rather than `tracing`, so RUST_LOG cannot hide it.
+        eprintln!(
+            "Warning: could not read the transcript {}: {error}. The session's message preview or \
+             activity window may be incomplete. Further failures on this file are not reported.",
+            path.display()
+        );
+    }
+}
+
 /// Returns the uuid of the newest transcript entry that has one, or `None` if
-/// the file cannot be opened or holds no such entry.
+/// the file cannot be opened, holds no such entry, or fails while being read.
 // @spec TRANS-006, TRANS-007, TRANS-008
 pub fn read_last_message_uuid(transcript_path: &str) -> Option<String> {
     let file = File::open(transcript_path).ok()?;
     let len = file.metadata().ok()?.len();
-    newest_uuid(file, len)
+    newest_uuid(file, len).unwrap_or_else(|error| {
+        report_failed_read(Path::new(transcript_path), &error);
+        None
+    })
 }
 
 /// Finds the newest uuid in the first `len` bytes of an open transcript.
 /// Takes any seekable source so that tests can watch its reads and make them fail.
-pub fn newest_uuid<R: Read + Seek>(source: R, len: u64) -> Option<String> {
+pub fn newest_uuid<R: Read + Seek>(source: R, len: u64) -> io::Result<Option<String>> {
     let mut newest = None;
     visit_lines_from_end(source, len, |line| {
         // Lines with invalid UTF-8 fail to parse here. The activity window
@@ -683,25 +704,34 @@ pub fn newest_uuid<R: Read + Seek>(source: R, len: u64) -> Option<String> {
             return ControlFlow::Break(());
         }
         ControlFlow::Continue(())
-    });
-    newest
+    })?;
+    Ok(newest)
 }
 
 /// Returns the last 5 messages of a transcript, oldest first, for a session's
-/// `last_lines`. Returns `None` if the file cannot be opened, and an empty list
-/// if it holds no messages.
+/// `last_lines`. Returns an empty list if the file holds no messages, and `None`
+/// if it cannot be opened or a read fails before any message is found.
 // @spec TRANS-001, TRANS-002, TRANS-003, TRANS-004, TRANS-005, TRANS-016, TRANS-021
 pub fn read_last_lines(path: &Path) -> Option<Vec<serde_json::Value>> {
     let file = File::open(path).ok()?;
     let len = file.metadata().ok()?.len();
-    Some(newest_messages(file, len))
+    let (messages, outcome) = newest_messages(file, len);
+    if let Err(error) = outcome {
+        report_failed_read(path, &error);
+    }
+    messages
 }
 
-/// Finds the preview's messages in the first `len` bytes of an open transcript.
+/// Finds the preview's messages in the first `len` bytes of an open transcript,
+/// and says whether a read failed. The messages are `None` if one failed before
+/// any was found.
 /// Takes any seekable source so that tests can watch its reads and make them fail.
-pub fn newest_messages<R: Read + Seek>(source: R, len: u64) -> Vec<serde_json::Value> {
+pub fn newest_messages<R: Read + Seek>(
+    source: R,
+    len: u64,
+) -> (Option<Vec<serde_json::Value>>, io::Result<()>) {
     let mut messages = Vec::with_capacity(PREVIEW_MESSAGES);
-    visit_lines_from_end(source, len, |line| {
+    let outcome = visit_lines_from_end(source, len, |line| {
         // Invalid UTF-8 is repaired, so a damaged message is still shown.
         if let Ok(entry) = serde_json::from_str(&String::from_utf8_lossy(line))
             && is_message(&entry)
@@ -714,7 +744,8 @@ pub fn newest_messages<R: Read + Seek>(source: R, len: u64) -> Vec<serde_json::V
         ControlFlow::Continue(())
     });
     messages.reverse();
-    messages
+    let nothing_known = outcome.is_err() && messages.is_empty();
+    ((!nothing_known).then_some(messages), outcome)
 }
 
 /// Whether a transcript entry holds something the user or the agent said.

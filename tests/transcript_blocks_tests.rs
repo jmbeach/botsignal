@@ -67,12 +67,14 @@ impl Probe {
 
     fn preview(&mut self) -> Vec<Value> {
         let len = self.len();
-        newest_messages(self, len)
+        let (messages, outcome) = newest_messages(self, len);
+        outcome.expect("no read should fail");
+        messages.expect("a read that works should give a list")
     }
 
     fn uuid(&mut self) -> Option<String> {
         let len = self.len();
-        newest_uuid(self, len)
+        newest_uuid(self, len).expect("no read should fail")
     }
 
     /// Checks that the read covered the last `blocks` blocks, each once.
@@ -256,19 +258,26 @@ fn a_failed_read_returns_the_messages_found_so_far() {
     for fault in [Fault::Error, Fault::EndOfFile] {
         let data = line_with_a_misleading_end(&newer);
         let mut probe = Probe::failing_after_first_block(data, fault);
-        assert_eq!(probe.preview(), vec![message(1), message(2)]);
+        let len = probe.len();
+        let (messages, outcome) = newest_messages(&mut probe, len);
+        assert_eq!(messages, Some(vec![message(1), message(2)]));
+        assert!(outcome.is_err(), "the failure should be passed on");
     }
 }
 
-// @spec TRANS-004, TRANS-007, TRANS-019
+// @spec TRANS-007, TRANS-019
 #[test]
-fn a_failed_read_with_nothing_found_gives_the_empty_answer() {
+fn a_failed_read_with_nothing_found_gives_no_answer() {
     for fault in [Fault::Error, Fault::EndOfFile] {
         let data = line_with_a_misleading_end(b"");
         let mut probe = Probe::failing_after_first_block(data.clone(), fault);
-        assert_eq!(probe.preview(), Vec::<Value>::new());
+        let len = probe.len();
+        let (messages, outcome) = newest_messages(&mut probe, len);
+        assert_eq!(messages, None);
+        assert!(outcome.is_err(), "the failure should be passed on");
+
         let mut probe = Probe::failing_after_first_block(data, fault);
-        assert_eq!(probe.uuid(), None);
+        assert!(newest_uuid(&mut probe, len).is_err());
     }
 }
 
@@ -280,11 +289,13 @@ fn entries_appended_after_opening_are_left_for_the_next_read() {
     data.extend(line(&message(1)));
 
     assert_eq!(
-        newest_messages(&mut Probe::new(data.clone()), len_at_open),
-        vec![message(0)]
+        newest_messages(&mut Probe::new(data.clone()), len_at_open).0,
+        Some(vec![message(0)])
     );
     assert_eq!(
-        newest_uuid(&mut Probe::new(data), len_at_open).as_deref(),
+        newest_uuid(&mut Probe::new(data), len_at_open)
+            .unwrap()
+            .as_deref(),
         Some("uuid-0")
     );
 }

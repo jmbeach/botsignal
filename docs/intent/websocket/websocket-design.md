@@ -56,7 +56,7 @@ Every frame is a JSON text message of the form `{"event": "<name>", "data": {...
 
 The snapshot is sent immediately after upgrade, before any live event. It is built by cloning the session map under the lock, subscribing to the broadcast channel *while still holding the lock*, then dropping the lock and reading each session's transcript tail. Subscribing under the lock is what makes the stream gapless: no mutation can slip between the snapshot's contents and the first event the subscriber receives.
 
-`last_lines` is the transcripts segment's preview of the session's recent messages (`transcripts` § The transcript readers), and the key is omitted when the session has no transcript path or its transcript cannot be opened. It always comes from the transcript, including for a session whose state comes from its tmux pane. It is never stored in the session map — it is populated per-frame, immediately before serialization, on the `snapshot`, `session_added`, and `session_updated` paths only. `state_changed` and `session_removed` carry no transcript content at all.
+`last_lines` is the transcripts segment's preview of the session's recent messages (`transcripts` § The transcript readers), and the key is omitted when the session has no transcript path or that read reports a missing file. It always comes from the transcript, including for a session whose state comes from its tmux pane. It is never stored in the session map — it is populated per-frame, immediately before serialization, on the `snapshot`, `session_added`, and `session_updated` paths only. `state_changed` and `session_removed` carry no transcript content at all.
 
 The `session_updated` wire shape is untested end-to-end: no test has observed a poller-driven event over a real socket, and the shape above is read off `ws_handler` rather than off a passing assertion.
 
@@ -83,7 +83,7 @@ Because the handler never awaits a read on the socket, client-sent text and bina
 - The loopback gate judges the bind address the daemon builds the router with (`daemon` § Bind address and port, DAEMON-012). Unpinned: the daemon does not pass its real address yet.
 - `/ws` sits outside the Bearer middleware and checks its token against the same key (`auth` § Bearer middleware, AUTH-012). Pinned by `ws_upgrade_succeeds_with_valid_token_on_loopback` in `tests/ws_auth_tests.rs`.
 - Session-bearing frames carry the registry's session record under its rules for absent values (`session-registry` § The `Session` record, REG-001 to REG-003). The omission of `last_lines` is pinned by `ws_snapshot_omits_last_lines_when_the_transcript_is_missing` in `tests/ws_last_lines_tests.rs`; the rest is unpinned.
-- `last_lines` is the transcript preview read, and is left out when that read reports a missing file (`transcripts` § The transcript readers, TRANS-001, TRANS-005). Pinned by the tests in `tests/ws_last_lines_tests.rs`.
+- `last_lines` is the transcript preview read, and is left out when that read reports a missing file (`transcripts` § The transcript readers, TRANS-001, TRANS-005, TRANS-019). Pinned by the tests in `tests/ws_last_lines_tests.rs`.
 - The ended sessions `SessionRemoved` announces during a registration are the ones the registry replaces (`session-registry` § Replacing the session a pane held before, REG-037, REG-040). Pinned by `clients_hear_of_the_removal_then_the_new_session` in `tests/session_replacement_tests.rs`.
 
 ## Decisions & Alternatives

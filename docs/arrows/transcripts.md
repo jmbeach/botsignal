@@ -15,7 +15,7 @@ The JSONL reading utilities every other segment builds on — the message previe
 - `docs/intent/transcripts/transcripts-design.md`
 
 ### EARS
-- `docs/intent/transcripts/transcripts-specs.md` (18 specs)
+- `docs/intent/transcripts/transcripts-specs.md` (19 specs)
 
 ### Tests
 - `tests/transcript_tail_tests.rs` — what the preview and uuid readers return
@@ -45,15 +45,15 @@ The JSONL reading utilities every other segment builds on — the message previe
 |----------|----------|-------------|----------|------|
 | Message preview (`last_lines`) | TRANS-001 to TRANS-005, TRANS-015, TRANS-016, TRANS-021 | 8 | 0 | 0 |
 | Newest transcript uuid | TRANS-006 to TRANS-008 | 3 | 0 | 0 |
-| Reading from the end | TRANS-012 to TRANS-014, TRANS-017 to TRANS-020 | 7 | 0 | 0 |
+| Reading from the end | TRANS-012 to TRANS-014, TRANS-017 to TRANS-020, TRANS-022 | 8 | 0 | 0 |
 
-**Summary:** 18 of 18 specs implemented; none deferred.
+**Summary:** 19 of 19 specs implemented; none deferred.
 
 ## Key Findings
 
 1. **A transcript that holds no full answer is read back to its start every time** — fewer than 5 messages, or no uuid. There is no cap on bytes read, so a long transcript with few messages costs a full read on every `GET /status` and session-bearing `/ws` frame.
 2. **A truncated final line is skipped with no signal** — correct for a transcript being appended to right now, but indistinguishable from a genuinely corrupt file. A transcript whose every line is garbage reads as "empty" to two readers and as `active` to the third (`SESS-017` in the session-state segment).
-3. **An unreadable transcript looks exactly like an empty one** to `read_last_message_uuid`, which returns `None` for both. Only `read_last_lines` separates the two cases (`TRANS-004` versus `TRANS-005`), and only when the file cannot be opened.
+3. **An unreadable transcript looks exactly like an empty one** to `read_last_message_uuid`, which returns `None` for both. Only `read_last_lines` separates the two cases (`TRANS-004` versus `TRANS-005`). A transcript that opens but fails while being read is reported on stderr (`TRANS-022`).
 4. **A tail seek that splits a multi-byte character aborts the whole inference read** — reading the tail as a `String` fails and inference takes its `active` fallback rather than scanning the lines it could have read. Rare, transient, and invisible.
 5. **The large-file test for inference asserts only the returned verdict, not that the read was bounded**, so a regression to a full-file read would pass it.
 6. **These transcript utilities live in `process_discovery.rs`**, so the module name misdescribes half its contents.
