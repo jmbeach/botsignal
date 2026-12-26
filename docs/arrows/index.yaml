@@ -1,5 +1,5 @@
 schema_version: 1
-last_updated: 2026-12-24
+last_updated: 2026-12-26
 
 # Arrow overlay for botsignal. One arrow per leaf segment of the design tree
 # (docs/intent/<segment>/). Every segment is MAPPED: its code was read
@@ -88,6 +88,7 @@ arrows:
       - websocket
     blockedBy:
       - discovery
+      - notifications
       - pane-reading
       - session-state
       - transcripts
@@ -186,6 +187,7 @@ arrows:
     audited: null
     blocks:
       - cli
+      - session-registry
     blockedBy:
       - platform
       - session-registry

@@ -260,6 +260,9 @@ owns it.
 - **Removal is silent to the session itself.** Reaping deletes the map entry and
   broadcasts; nothing is written to the transcript and no notification is raised, so a
   client that missed the broadcast sees the session simply vanish from `GET /status`.
+  A notification the session had pending is dismissed, since every removal goes through
+  the registry's one removal method (`session-registry` § Replacing the session a pane
+  held before).
 
 ## References
 

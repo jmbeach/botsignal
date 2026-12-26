@@ -4,7 +4,7 @@ The `Session` record and its wire format, plus the add / remove / status / pin /
 
 ## Status
 
-**MAPPED** - 2026-12-23. The LLD and 48 EARS specs were drafted from a line-by-line reading of `models.rs` and the registry handlers. No open gaps and nothing deferred. Spec-to-test verification has not been run.
+**MAPPED** - 2026-12-23. The LLD and 49 EARS specs were drafted from a line-by-line reading of `models.rs` and the registry handlers. No open gaps and nothing deferred. Spec-to-test verification has not been run.
 
 ## References
 
@@ -15,7 +15,7 @@ The `Session` record and its wire format, plus the add / remove / status / pin /
 - `docs/intent/session-registry/session-registry-design.md`
 
 ### EARS
-- `docs/intent/session-registry/session-registry-specs.md` (48 specs)
+- `docs/intent/session-registry/session-registry-specs.md` (49 specs)
 
 ### Tests
 - `tests/session_tests.rs`, `tests/session_model_tests.rs` — the record and its serde contract
@@ -31,6 +31,7 @@ The `Session` record and its wire format, plus the add / remove / status / pin /
 - `tests/cli_tests.rs`, `tests/daemon_tests.rs`, `tests/session_state_tests.rs` — registration, removal, `/status`, and the record from other segments' tests (`REG-002`, `REG-005`, `REG-013`, `REG-017`)
 - `tests/ws_streaming_tests.rs` — `SessionAdded` on registration (`REG-012`)
 - `tests/reaper_integration_tests.rs` — a session leaving through the reaper (`REG-015`)
+- `tests/removal_notification_tests.rs` — every removal reported to notifications, with its time, without waiting on the platform (`REG-049`, `REG-014`)
 - `tests/common/mod.rs` — the shared `Session` and `SessionAddRequest` builders this segment owns
 
 ### Code

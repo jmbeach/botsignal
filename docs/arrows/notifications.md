@@ -4,7 +4,7 @@ The `POST /notify` contract, notifying on pane-detected state changes, subtitle 
 
 ## Status
 
-**MAPPED** - 2026-08-02. The LLD and EARS specs were first drafted from a line-by-line reading of the `/notify` handler and the policy it delegates; the pane-detected path and its dismissals were designed and built tests-first. No open gaps. Spec-to-test verification has not been run.
+**MAPPED** - 2026-08-02. The LLD and EARS specs were first drafted from a line-by-line reading of the `/notify` handler and the policy it delegates; the pane-detected path, its dismissals, and the dismissal when a session is removed were designed and built tests-first. No open gaps. Spec-to-test verification has not been run.
 
 ## References
 
@@ -15,7 +15,7 @@ The `POST /notify` contract, notifying on pane-detected state changes, subtitle 
 - `docs/intent/notifications/notifications-design.md`
 
 ### EARS
-- `docs/intent/notifications/notifications-specs.md` (34 specs)
+- `docs/intent/notifications/notifications-specs.md` (37 specs)
 
 ### Tests
 - `tests/notify_tests.rs` — the `/notify` contract and status codes
@@ -25,9 +25,10 @@ The `POST /notify` contract, notifying on pane-detected state changes, subtitle 
 - `tests/click_focus_tests.rs` — the pane and effective terminal `/notify` hands to the platform (`NOTIF-004`, `NOTIF-009`)
 - `tests/suppress_notification_tests.rs`, `tests/suppress_notify_integration_tests.rs` — suppression, against test doubles
 - `tests/pane_notification_tests.rs` — pane-detected notifications, dismissals on becoming active and when suppressed, and the poller's and `/state-update`'s reports, against a recording platform
+- `tests/removal_notification_tests.rs` — dismissing a removed session's notification, by each removal path, on a thread of its own, and the warning when that thread cannot start
 
 ### Code
-- `src/notify.rs` (`dispatch`, `pane_change`, `became_active`)
+- `src/notify.rs` (`dispatch`, `pane_change`, `became_active`, `session_removed`)
 - `src/routes.rs` (`notify`)
 - `src/models.rs` (`NotifyRequest`)
 - `src/platform/mod.rs` (`Platform::send_notification`, `should_suppress_notification`, `dismiss_notification`, `has_pending_notification`)
