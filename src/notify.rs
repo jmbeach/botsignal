@@ -162,3 +162,37 @@ pub fn became_active(state: &AppState, session_id: &str, written_at: std::time::
     let platform = lock_state(state).platform.clone();
     platform.dismiss_notification_sent_before(session_id, written_at);
 }
+
+/// Handle the registry's report that it removed a session (REG-049): dismiss
+/// the session's notification, sparing any sent since `removed_at`, on a new
+/// thread so that the caller, which holds the state lock, does not wait on the
+/// platform.
+// @spec NOTIF-035, NOTIF-036
+pub fn session_removed(
+    platform: &std::sync::Arc<dyn Platform>,
+    session_id: &str,
+    removed_at: std::time::Instant,
+) {
+    let platform = platform.clone();
+    let id = session_id.to_string();
+    let spawned = std::thread::Builder::new()
+        .name("dismiss-removed".into())
+        .spawn(move || platform.dismiss_notification_sent_before(&id, removed_at));
+    report_dismissal_spawn(session_id, spawned);
+}
+
+/// Warn when a removal's dismissal thread could not be started; the removal
+/// goes through regardless and the notification stays.
+// @spec NOTIF-037
+pub fn report_dismissal_spawn(
+    session_id: &str,
+    spawned: std::io::Result<std::thread::JoinHandle<()>>,
+) {
+    if let Err(e) = spawned {
+        tracing::warn!(
+            session_id = %session_id,
+            error = %e,
+            "could not start a thread to dismiss the removed session's notification"
+        );
+    }
+}

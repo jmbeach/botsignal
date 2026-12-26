@@ -235,16 +235,19 @@ impl State {
     }
 
     /// Delete a session with everything held for it, announcing the removal
-    /// only when it was registered. Returns the deleted record. Every path that
-    /// removes a session goes through here.
+    /// and reporting it to notifications only when it was registered. Returns
+    /// the deleted record. Every path that removes a session goes through here.
+    // @spec REG-049
     pub fn remove_session(&mut self, session_id: &str) -> Option<Session> {
         self.stale_candidates.remove(session_id);
         self.tracking.forget_session(session_id);
         self.arrivals.remove(session_id);
         let removed = self.sessions.remove(session_id)?;
+        let removed_at = std::time::Instant::now();
         self.broadcast(StateEvent::SessionRemoved {
             session_id: session_id.to_string(),
         });
+        crate::notify::session_removed(&self.platform, session_id, removed_at);
         Some(removed)
     }
 

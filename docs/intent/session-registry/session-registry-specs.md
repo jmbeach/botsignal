@@ -49,9 +49,10 @@ prefix: REG
 ## Deregistration — `POST /session-remove`
 
 - [x] **REG-013**: When a `POST /session-remove` request is received for a known session, the system shall delete that session from the registry, broadcast a `SessionRemoved` event, and respond `200 OK`.
-- [x] **REG-014**: When a `POST /session-remove` request is received for a `session_id` that is not in the registry, the system shall respond `200 OK` and broadcast nothing.
+- [x] **REG-014**: When a `POST /session-remove` request is received for a `session_id` that is not in the registry, the system shall respond `200 OK`, broadcast nothing, and report no removal to notifications.
 - [x] **REG-034**: When a `POST /session-remove` request is received, the system shall clear any stale-candidate record held for that `session_id`.
 - [x] **REG-015**: The system shall also allow sessions to leave the registry without a `POST /session-remove` request, via the reaper's liveness sweep (`REAP-*`), which deletes the record and broadcasts `SessionRemoved` through the same path.
+- [x] **REG-049**: When the system deletes any session record, including for `POST /session-remove` (REG-013), a reaper sweep (REG-015), or `POST /session-add` replacing an ended session (REG-037), it shall report the removal to notifications (NOTIF-035) with the time the record was deleted, from within the critical section that deletes it.
 
 ## Reading — `GET /status`
 

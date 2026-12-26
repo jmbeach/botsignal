@@ -11,7 +11,7 @@ This segment owns the policy layer of the desktop-notification path: the `POST /
 
 `/notify` is the busiest hook-driven endpoint. Claude Code's `Notification` and `Stop` hooks, plus the `AskUserQuestion` `PreToolUse` hook, all arrive here through the `botsignal notify` CLI subcommand. Each request does two independent jobs: it produces a desktop notification, and it moves the session's `current_state`. The two are deliberately decoupled — a suppressed notification still changes state, and the state machinery is specified by the session-state segment, not here.
 
-Notifications have two sources. The `/notify` handler in `src/routes.rs` serves hooks. The state poller hands this segment each change it reads from a session's pane, and `src/notify.rs` decides whether that change notifies. Both sources go through one dispatch routine in `src/notify.rs`, which resolves everything policy-level and then calls into the platform layer: `should_suppress_notification()`, then either `dismiss_notification()` (suppressed) or `send_notification()` (not suppressed). A pane-detected change that is not suppressed asks `has_pending_notification()` before sending. Everything below those calls — how a notification is drawn, dismissed, replaced, or clicked, and how the platform knows what is still on screen — belongs to the platform segment.
+Notifications have two sources. The `/notify` handler in `src/routes.rs` serves hooks. The state poller hands this segment each change it reads from a session's pane, and `src/notify.rs` decides whether that change notifies. Both sources go through one dispatch routine in `src/notify.rs`, which resolves everything policy-level and then calls into the platform layer: `should_suppress_notification()`, then either `dismiss_notification()` (suppressed) or `send_notification()` (not suppressed). A pane-detected change that is not suppressed asks `has_pending_notification()` before sending. The registry reports each session it removes, and this segment dismisses that session's notification (*When a session leaves the registry*). Everything below those calls — how a notification is drawn, dismissed, replaced, or clicked, and how the platform knows what is still on screen — belongs to the platform segment.
 
 The notification data model is platform-independent: `session_id`, `message`, `title`, and an optional `notification_type`. The request additionally carries an optional `tmux_pane`, which is presentation and routing context rather than part of the notification itself.
 
@@ -57,6 +57,16 @@ The subtitle is resolved from the session's own `tmux_pane`, as `/notify` does f
 
 **Hooks do not check.** A `/notify` request always dispatches, replacing whatever the session shows, because a hook carries the richer message (the question asked, the last thing Claude said). When a pane reading beats its hook, the hook's notification replaces the pane's.
 
+## When a session leaves the registry
+
+When the registry removes a session, whether `POST /session-remove` deleted it, the reaper found its process gone, or a new session registered on its pane replaced it, the session's pending notification is dismissed. A removed session has nothing left for a click to land on: its pane is closed, empty, or running a different session, so a notification left on screen would focus a pane that no longer belongs to any live session, or to the wrong one. Nothing is sent, and suppression does not apply.
+
+The registry reports a removal only when it deleted a record, with the time it deleted it. A request to remove a session the registry does not hold reports nothing: no notification can be pending for it, since `/notify` rejects unknown sessions and a pane-detected change for one is dropped.
+
+**The dismissal spares newer notifications.** Like a dismissal on becoming active, it leaves alone any notification whose send began at or after the removal. A session registered again under the same id may have sent it since, and that notification announces the new session's state. The cost is that a `/notify` request already under way when its session was removed keeps its notification too (see Behavioral Quirks).
+
+**The removal does not wait for it.** The registry removes sessions with its state lock held, and dismissing asks the platform, which on macOS runs a subprocess. The dismissal therefore runs on a thread of its own: the removal hands it off and returns at once, and no hook request or background loop waits on the platform for the lock. If the thread cannot be started, the dismissal is skipped with a warning in the log and the removal goes through regardless: a notification left on screen costs one stray click, while a removal that failed would keep a dead session listed.
+
 ## Presentation resolution
 
 Three values are resolved before anything reaches the platform. For `/notify` they come from the request and the session; for a pane-detected change, the session's `tmux_pane` stands in for the request's.
@@ -94,16 +104,8 @@ The same suppression question is asked a second time when a notification is clic
 - **platform** owns delivery mechanics: how a notification is drawn, how dedup replacement and dismissal are implemented, how it knows which notifications are still pending, how each OS answers the focus and frontmost questions, click handling, and how a sound string is interpreted (`PLAT-*`).
 - **settings** owns the sound configuration schema and the per-type/env/default resolver (`CFG-*`); this segment owns that dispatch consults it and forwards the result.
 - **cli** owns payload normalization upstream of the request — synthesizing the `stop` type and title from `Stop` hook payloads, formatting `AskUserQuestion` prompts, truncation, and attaching the pane ID (`CLI-*`).
-- **session-registry** owns the `terminal_app` field and the `"tmux"` sentinel written at registration; this segment owns how that value is interpreted at dispatch.
+- **session-registry** owns the `terminal_app` field and the `"tmux"` sentinel written at registration; this segment owns how that value is interpreted at dispatch. It also owns when a session is removed and reports each removal; this segment owns what a removal does to the session's notification.
 - **websocket** owns broadcast events; state changes triggered by `/notify` surface there.
-
-## Relies on
-
-- Delivery, replacement of a session's outstanding notification, and the answer to whether the user is already looking at the session all come from the platform trait and its implementation (`platform` § The Platform trait and compile-time selection, § macOS implementation, PLAT-001, PLAT-MAC-001, PLAT-MAC-017 to PLAT-MAC-023). Unpinned: the route tests substitute a fake platform.
-- The sound for a notification type is the one the settings resolver returns (`settings` § Precedence resolvers, CFG-017 to CFG-021). Pinned by the tests in `tests/notify_sound_tests.rs`.
-- The terminal app defaults to the configured one (`settings` § Precedence resolvers, CFG-014). Unpinned.
-- The `"tmux"` sentinel is recognised in the session's recorded terminal app (`session-registry` § Registration: `POST /session-add`, REG-010). Unpinned: `notify_filters_tmux_terminal_app_to_default` in `tests/click_focus_tests.rs` writes the sentinel itself instead of registering a session.
-- A suppressed notification still applies the state that its type maps to (`session-state` § State transition sources, SESS-005 to SESS-007). Pinned for `stop` by `notify_suppresses_send_but_still_updates_state_when_pane_is_focused` in `tests/suppress_notify_integration_tests.rs`.
 
 ## Decisions & Alternatives
 
@@ -124,6 +126,7 @@ The same suppression question is asked a second time when a notification is clic
 | Pane-detected content | Fixed title, body and sound type per state | Text read from the pane; the session's last transcript lines | The pane reading classifies a screen and extracts no text, and transcript lines are what the fallback misreads. A fixed line per state is always right, if plain. |
 | Becoming active | Dismiss the session's pending notification | Leave it until replaced or answered | A notification left over from an answered event would make the already-showing check skip the next event in the same state. A brief misreading as `active` costs one re-sent notification. |
 | Suppression and pending notifications | A suppressed notification dismisses the session's pending one | Leave it in place | Leaving it breaks the one-pending-per-session rule: an older notification outlives the event that replaced it. |
+| A removed session's notification | Dismissed on removal, on a thread of its own, sparing sends that began at or after the removal | Leave it until clicked or replaced; dismiss with the state lock held; have each caller dismiss after releasing the lock | A notification left for a removed session focuses a dead pane, or another session's, when clicked. Dismissing under the lock would run a platform subprocess inside the session mutex. Leaving it to the callers would put the duty on every removal path, and a path that forgot it would leave the notification behind; handing it off from the one removal method covers every path. |
 | Notification dispatched before state update | Dispatch first, then transition | Transition first, then dispatch | [inferred] The notification is the user-visible, time-sensitive half; the state write involves a transcript read for the anchor and can retry. See Behavioral Quirks for the consequence. |
 
 ## Open Questions & Future Decisions
@@ -143,7 +146,7 @@ The same suppression question is asked a second time when a notification is clic
 
 ## Behavioral Quirks
 
-- **The notification fires before the session is re-checked.** Dispatch happens before the state-transition loop, which re-reads the session. A session removed mid-request still produces a desktop notification, then the state loop finds nothing and exits.
+- **The notification fires before the session is re-checked.** Dispatch happens before the state-transition loop, which re-reads the session. A session removed mid-request still produces a desktop notification, then the state loop finds nothing and exits. When that send begins after the removal, the removal's dismissal spares it, so the notification stays until it is clicked, closed, or replaced. A pane-detected change has the same window: it checks the session, releases the lock to resolve the subtitle, and then dispatches.
 - **Suppressed does not mean unhandled.** A suppressed notification still returns `200`, still resolves and returns a subtitle, and still moves the session's state. Only the delivery is skipped.
 - **`404` and `422` mean different things about ordering.** `422` is a deserialization failure — the handler never ran and the session was never looked up. `404` means the body was well-formed but the session is unknown. A malformed body for an unknown session reports `422`.
 - **Sound `None` and sound `"none"` are not the same.** `None` means "say nothing about sound" and lets the platform's default behaviour apply; `"none"` is an explicit request for silence.
@@ -152,10 +155,16 @@ The same suppression question is asked a second time when a notification is clic
 
 ## Relies on
 
+- Delivery, replacement of a session's outstanding notification, and the answer to whether the user is already looking at the session all come from the platform trait and its implementation (`platform` § The Platform trait and compile-time selection, § macOS implementation, PLAT-001, PLAT-MAC-001, PLAT-MAC-017 to PLAT-MAC-023). Unpinned: the route tests substitute a fake platform.
+- The sound for a notification type is the one the settings resolver returns (`settings` § Precedence resolvers, CFG-017 to CFG-021). Pinned by the tests in `tests/notify_sound_tests.rs`.
+- The terminal app defaults to the configured one (`settings` § Precedence resolvers, CFG-014). Unpinned.
+- The `"tmux"` sentinel is recognised in the session's recorded terminal app (`session-registry` § Registration: `POST /session-add`, REG-010). Unpinned: `notify_filters_tmux_terminal_app_to_default` in `tests/click_focus_tests.rs` writes the sentinel itself instead of registering a session.
+- A suppressed notification still applies the state that its type maps to (`session-state` § State transition sources, SESS-005 to SESS-007). Pinned for `stop` by `notify_suppresses_send_but_still_updates_state_when_pane_is_focused` in `tests/suppress_notify_integration_tests.rs`.
 - A `/notify` notification announces the state its `notification_type` moves the session to (`session-state` § State transition sources, SESS-005, SESS-006, SESS-007). Pinned by `a_notify_announces_the_state_its_type_moves_the_session_to` in `tests/pane_notification_tests.rs`, which compares the announced state with the state the request leaves the session in.
 - Pane-detected changes arrive only from pane readings, never the transcript fallback or a session's first reading (`session-state` § The state poller, SESS-040, SESS-041), and a move into `active` arrives from the pane whatever source came before it, or from the transcript fallback, with the time of the cycle's snapshot (SESS-044). Pinned by `a_change_read_from_the_pane_after_a_pane_cycle_is_reported`, `a_change_into_active_read_from_the_pane_is_reported` and `the_first_pane_reading_after_the_fallback_reports_a_move_into_active` in `tests/pane_notification_tests.rs`, which drive the poller.
 - A hook that moves a session into `active` is reported, with the time it wrote the state (`session-state` § State transition sources, SESS-042). Pinned by `a_state_update_into_active_reports_the_session_became_active` in `tests/pane_notification_tests.rs`.
-- Pending notifications can be dismissed and asked about by session and announced state (`platform` § The Platform trait and compile-time selection, PLAT-001, PLAT-MAC-028, PLAT-MAC-029). Pinned by the recording platform in `tests/pane_notification_tests.rs`, which keeps a pending notification per session as the trait contract states it (a send replaces, a dismiss clears).
+- Pending notifications can be dismissed and asked about by session and announced state, and a late dismissal spares a notification whose send began at or after the time it is given (`platform` § The Platform trait and compile-time selection, PLAT-001, PLAT-MAC-028, PLAT-MAC-029, PLAT-MAC-033). Pinned by the recording platform in `tests/pane_notification_tests.rs`, which keeps a pending notification per session as the trait contract states it (a send replaces, a dismiss clears).
+- Every removal of a registered session, by `/session-remove`, the reaper, or a replacement on its pane, is reported with the time the record was deleted, from the one removal method all three use (`session-registry` § Replacing the session a pane held before, § Deregistration: `POST /session-remove`, REG-049). Pinned by the tests in `tests/removal_notification_tests.rs`, which remove sessions by each of the three paths.
 
 ## References
 
@@ -164,4 +173,4 @@ The same suppression question is asked a second time when a notification is clic
 - `docs/intent/settings/` — sound configuration schema and resolution chain (`CFG-*`).
 - `docs/intent/session-state/` — the `notification_type` → state mapping (`SESS-005`–`SESS-007`).
 - `docs/high-level-design.md` — tenets; the notification half of the "hooks are the fast path" mechanism.
-- `src/routes.rs` (`notify`), `src/notify.rs` (dispatch and pane-detected changes), `src/platform/mod.rs` (`Platform::send_notification`, `should_suppress_notification`), `src/tmux.rs` (`resolve_tmux_context`, `is_pane_focused`), `src/settings.rs` (`get_sound_for_type`).
+- `src/routes.rs` (`notify`), `src/notify.rs` (dispatch, pane-detected changes, and removals), `src/platform/mod.rs` (`Platform::send_notification`, `should_suppress_notification`), `src/tmux.rs` (`resolve_tmux_context`, `is_pane_focused`), `src/settings.rs` (`get_sound_for_type`).
