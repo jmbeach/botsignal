@@ -28,7 +28,7 @@ Registration is an upsert with enrichment: the request carries only `session_id`
 | `last_updated` | `Option<String>` | RFC3339; see below | emit null |
 | `last_state_change_message_uuid` | `Option<String>` | transcript anchor (`SESS-001`) | emit null |
 | `prev_state_change_message_uuid` | `Option<String>` | transcript anchor (`SESS-001`) | emit null |
-| `pinned` | `bool` | `POST /pin`; at registration, carried from the session it follows, else `false` | always present |
+| `pinned` | `bool` | `POST /pin`; at registration, kept from the session's own record or carried from the session it follows, else `false` | always present |
 | `last_lines` | `Option<Vec<Value>>` | populated per-response in `/status` | omit when none |
 | `branch` | `Option<String>` | `resolve_git_branch(cwd)` | omit when none |
 | `tmux_session_name` | `Option<String>` | tmux pane resolution | omit when none |
@@ -63,15 +63,26 @@ Registration first records the session as its pane's owner in `State` (SESS-028)
 - **`branch`** — `resolve_git_branch(cwd)`, which shells out to git; `None` outside a repo or when `cwd` is absent.
 - **`tmux_session_name` / `tmux_window_name`** — resolved from `tmux_pane`; both `None` together when the pane is absent or unresolvable.
 - **`current_state`** — from the pane reading when it is readable, else from transcript inference, else `active` (`SESS-003`).
-- **`last_state_change_message_uuid`** — seeded from the transcript (`SESS-001`); `prev_state_change_message_uuid` starts `null`.
+- **`last_state_change_message_uuid`** — seeded from the transcript, with `prev_state_change_message_uuid` `null`, when the session has no record yet; otherwise both anchors keep the record's values (`SESS-001`).
 - **`terminal_app`** — stored verbatim from the body. The CLI sets it to the literal `"tmux"` when the session has a pane, marking "focus this through tmux, not through a terminal window"; consumers that need a real application name (`/notify`, `/navigate`) filter that sentinel out and fall back to the daemon's configured default terminal.
 - **`pid`** — stored verbatim from the body; `null` when the body omits it, including when an earlier registration of the same session had one.
 - **`last_updated`** — current UTC, RFC3339.
-- **`pinned`** — `true` when the session follows a pinned one in the same pane and process (*Keeping a pin through `/resume` and `/clear`*), else `false`.
+- **`pinned`** — `true` when the session's own record is pinned (*Registering a session again*), or when it follows a pinned one in the same pane and process (*Keeping a pin through `/resume` and `/clear`*), else `false`.
 
-Insertion is a whole-record overwrite: a re-fired `SessionStart` for a known `session_id` replaces the entry rather than merging into it, and the handler broadcasts `SessionAdded` either way. That upsert is what makes the hook path idempotent under restarts, but it also drops fields the registry accumulated after the first registration — see Technical Debt.
+The handler broadcasts `SessionAdded` whether or not the `session_id` was already registered.
 
 In the same critical section the handler clears any stale-candidate record held for the `session_id`. That record is evidence about the process behind the previous registration, and says nothing about the one now registering.
+
+### Registering a session again
+
+Claude Code fires `SessionStart` again for a session id the registry already holds: after every compaction, and when a session is resumed under its own id. The new registration rebuilds the record from the request, as for a new session, except for three fields that the request cannot supply because they record what happened since the first registration:
+
+- **`pinned`** stays `true` if it was. A record that was not pinned can still take over a pin from the session it follows (*Keeping a pin through `/resume` and `/clear`*).
+- **`last_state_change_message_uuid`** and **`prev_state_change_message_uuid`** keep their values, `null` included.
+
+This holds whatever the request's `source`, pane, pid or transcript path, because the session id alone says that it is the same conversation. The kept values are read from the record in the critical section that saves the new one, so a `/pin` or a state change handled while the registration was gathering its enrichment is not lost. If the record was removed in that time, there is nothing to keep and the session is saved as new.
+
+Every other field is replaced, and one the request omits is cleared rather than kept: the hook's payload is the current truth about where the session runs.
 
 ### Replacing the session a pane held before
 
@@ -96,7 +107,7 @@ A registration can also find itself overtaken. It gathers what it needs from the
 
 ### Keeping a pin through `/resume` and `/clear`
 
-To the user, a pin marks the Claude running in a pane, and `/resume` and `/clear` keep that Claude running under a new session id. So the new session starts pinned when the session it follows was pinned. It follows a session when both have the same `tmux_pane` and the same known `pid`, and its own `source` is `resume` or `clear`. The pin is the only thing that carries over; the state-change anchors start fresh, because they point into the old session's transcript.
+To the user, a pin marks the Claude running in a pane, and `/resume` and `/clear` keep that Claude running under a new session id. So the new session starts pinned when the session it follows was pinned. It follows a session when both have the same `tmux_pane` and the same known `pid`, and its own `source` is `resume` or `clear`. The pin is the only thing that carries over; the new session does not take the old one's state-change anchors, because they point into the old session's transcript.
 
 The old session can leave by either route, and the pin survives both:
 
@@ -151,6 +162,7 @@ Mixing wall-clock and file-mtime into one field is intentional and load-bearing:
 - Registration's permission-mode fallback is the pane reading's status-bar mode (`pane-reading` § Permission mode from the status bar, PANE-020, PANE-021). Pinned by `registration_takes_permission_mode_from_the_body_then_the_pane` in `tests/pane_state_source_tests.rs`, which classifies a fixture capture.
 - Deregistration leaves a pane the removed session owned without an owner (`session-state` § Choosing a session's state source, *One session per pane*, SESS-030). Pinned by `removing_the_owner_leaves_the_pane_without_one` in `tests/pane_state_source_tests.rs`.
 - Registration checks whether an earlier session's process is running through the seam on `State` that pane ownership uses, and discards a pane's held pins only for a session that owns the pane (`session-state` § Choosing a session's state source, *One session per pane*, SESS-028). Pinned by `a_nested_session_does_not_replace_the_live_session_on_its_pane` in `tests/session_replacement_tests.rs`.
+- Registering a session again keeps the anchor pair that its state changes left, and seeds the pair only for a session with no record (`session-state` § State-change anchors, SESS-001). Pinned by `a_session_registering_again_keeps_the_anchors_its_state_changes_left` in `tests/session_replacement_tests.rs`, which drives the transitions through `/state-update`.
 - Two session ids that ran in one Claude process report one pid, and so does a Claude started directly by that process, while one started from its shell reports its own (`discovery` § Process identity, DISC-026). Pinned by `a_resumed_session_replaces_the_one_its_process_ran_before` and `a_claude_started_directly_by_another_does_not_replace_it` in `tests/claude_ancestor_tests.rs`.
 
 ## Segment boundaries
@@ -171,7 +183,8 @@ Mixing wall-clock and file-mtime into one field is intentional and load-bearing:
 |----------|--------|------------------------|-----------|
 | Client disconnect during registration | Registration runs as a spawned task the handler awaits | Claim the pane only when saving the session | Claiming first keeps SESS-028's order, so the poller never reads the pane for its previous owner while the new session is being enriched; a spawned task finishes whether or not the handler is dropped, and costs one task per registration. |
 | Registry storage | In-memory `HashMap` behind one mutex, rebuilt by discovery | SQLite; file-backed map | Per the HLD tenet, sessions are OS processes and persisted rows outlive them. Restart-and-rediscover is self-healing; nothing needs migration. |
-| `session-add` on an existing id | Whole-record overwrite | Merge non-null fields into the existing record | [inferred] The hook can re-fire (resume, `/clear`) with the authoritative current payload; overwrite guarantees stale enrichment never survives. The cost — losing `pinned` and the anchors — was not weighed at the time and is now tracked as debt. |
+| `session-add` on an existing id | Rebuild the record from the request, keeping only `pinned` and the anchor pair | Overwrite the whole record; merge every non-null field into the existing record | The payload is authoritative for what it describes, so rebuilding guarantees that stale enrichment never survives. It says nothing about the pin or the anchors, and compaction re-fires the hook routinely, so overwriting them would discard the user's pin and the activity window mid-session. A full merge would need a rule per field for "omitted" versus "cleared", which the request shape cannot express. |
+| Anchors when a session registers again with a different transcript path | Kept | Seed them again from the new transcript | The same session id is the same conversation, and a moved or copied transcript carries the same entry uuids. If the new file lacks the anchor, the activity window is empty with `anchor_found: false` until transitions replace it. |
 | Two serde policies on one struct | Omit context/enrichment fields; emit identity/lifecycle fields as null | One policy for all fields | Absence of `branch`/`tmux_*` is itself the information ("no repo", "no tmux"), while consumers of the anchors and `current_state` need those keys unconditionally to distinguish "not set" from "not supported". |
 | `last_lines` populated per-response | Read transcripts after cloning and dropping the lock | Store `last_lines` on the record and refresh it on write | Keeps file I/O out of the critical section on the hottest endpoint, and keeps the stored record small — the tail would otherwise be duplicated in memory per session and go stale between reads. |
 | `session-remove` for unknown ids | `200 OK` | `404` like `/pin` and `/state-update` | The `SessionEnd` hook legitimately fires for sessions the daemon never registered, and the CLI reports any non-2xx status as a hook error (`CLI-028`); a `404` would be noise no one can act on. |
@@ -188,19 +201,13 @@ Mixing wall-clock and file-mtime into one field is intentional and load-bearing:
 
 ## Open Questions & Future Decisions
 
-1. **Should `session-add` merge rather than overwrite?** The known-bad cases are `pinned` and the anchor pair (below). A merge would need a rule per field for "body omitted it" versus "body cleared it", which the current `#[serde(default)]`-everything request shape cannot express.
-2. **Should `session-remove` align with `/pin` and `/state-update` on `404`?** Aligning would make the status codes predictable at the cost of the hook-fires-for-unknown-session case, where the CLI would report the `404` as a hook error (`CLI-028`).
-3. **Should pinning have its own event type?** Related to the `StateChanged` reuse above; the answer depends on whether any client actually wants to react differently to the two.
-4. **Should a leftover session outside tmux be removed too?** After `/resume` or `/clear` with a cancelled `SessionEnd` hook, a session with no pane stays listed until its Claude process exits. Matching on `source` and pid would cover it once a session's own process can be told apart from a Claude process that launched it.
-5. **Should `last_lines` be a query-parameter opt-in on `/status`?** Every caller pays for N transcript tail reads whether or not it renders them.
-
-### Deferred
-
-1. **Anchor and pin preservation across re-registration.** The intended behavior — a duplicate `session-add` refreshes payload-derived fields while preserving `pinned` and both state-change anchors — is specified as `REG-028` and is deliberately not implemented yet; it is queued as a backlog item.
+1. **Should `session-remove` align with `/pin` and `/state-update` on `404`?** Aligning would make the status codes predictable at the cost of the hook-fires-for-unknown-session case, where the CLI would report the `404` as a hook error (`CLI-028`).
+2. **Should pinning have its own event type?** Related to the `StateChanged` reuse above; the answer depends on whether any client actually wants to react differently to the two.
+3. **Should a leftover session outside tmux be removed too?** After `/resume` or `/clear` with a cancelled `SessionEnd` hook, a session with no pane stays listed until its Claude process exits. Matching on `source` and pid would cover it once a session's own process can be told apart from a Claude process that launched it.
+4. **Should `last_lines` be a query-parameter opt-in on `/status`?** Every caller pays for N transcript tail reads whether or not it renders them.
 
 ## Technical Debt & Inconsistencies
 
-- A duplicate `POST /session-add` resets `pinned` to `false` and both state-change anchors to their registration values, silently discarding a user's pin and the activity-window baseline.
 - Two tmux resolvers exist across the registry's paths: `session_add` calls the concrete `tmux::resolve_tmux_context` directly while `/notify` goes through the injectable `state.tmux_resolver` on `State`. Only the latter is fakeable, so the enrichment on the registration path cannot be tested without a live tmux server — and `tmux_session_name`/`tmux_window_name` are consequently never exercised as populated values on that path.
 - Status codes for unknown sessions are inconsistent across the registry: `session-remove` returns `200`, `pin` returns `404`.
 - Pinning is invisible to the reaper: a pinned session whose process has exited is removed like any other, and nothing tests the interaction.

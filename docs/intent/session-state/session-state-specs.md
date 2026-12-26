@@ -46,7 +46,7 @@ prefix: SESS
 - [x] **SESS-023**: When the state poller evaluates a session that owns its tmux pane (SESS-028) and the pane reading reports a state, the system shall take the session's state from the pane reading, provided the session still owns the pane when the state is applied.
 - [x] **SESS-024**: When the state poller evaluates a session that has no tmux pane, names a pane it does not own, or whose pane readings have been unreadable on 3 consecutive evaluations, the system shall take the session's state from transcript inference.
 - [x] **SESS-034**: When the state poller would take a session's state from transcript inference and the session has no transcript path, the system shall leave the session's `current_state` unchanged.
-- [x] **SESS-038**: If a `POST /session-add`, `/notify` or `/state-update` request for a session is accepted after the state poller took its snapshot of that session in a cycle, then the state poller shall not apply that cycle's state or permission-mode update to that session.
+- [x] **SESS-038**: If a `POST /session-add`, `/notify` or `/state-update` request writes a session's record after the state poller took its snapshot of that session in a cycle, however early the request arrived, then the state poller shall not apply that cycle's state or permission-mode update to that session.
 - [x] **SESS-036**: While a session that owns its tmux pane has had fewer than 3 consecutive unreadable pane readings, the state poller shall leave that session's `current_state` unchanged and keep the pane as its state source.
 - [x] **SESS-037**: When the state poller takes a pane reading that reports the screen as unrecognised (PANE-018) for a session that owns the pane, the system shall leave that session's `current_state` unchanged, keep the pane as its state source, and emit an `info`-level log once, naming the session, until a pane reading for that session next reports a state.
 - [x] **SESS-025**: While fewer than 3 seconds have passed since the system last successfully handled a `/notify` or `/state-update` request for a session, including one that left its `current_state` unchanged, the state poller shall leave that session's `current_state` unchanged, taking it neither from a pane reading nor from transcript inference, including when the request is handled while a poller cycle is already under way.
@@ -63,7 +63,7 @@ prefix: SESS
 ## Permission mode from the pane
 
 - [x] **SESS-031**: When the state poller takes a readable pane reading of a pane the session owns and the reading reports a permission mode different from the session's `permission_mode`, the system shall set the session's `permission_mode` to the reported mode, whether or not its state also changed and including while SESS-025 holds its state, and shall not change its `last_updated` for a permission-mode change alone.
-- [x] **SESS-035**: When a pane reading reports no permission mode, the system shall leave the session's `permission_mode` unchanged.
+- [x] **SESS-035**: When a pane reading taken by the state poller reports no permission mode, the system shall leave the session's `permission_mode` unchanged.
 
 ## Bookkeeping
 
@@ -71,4 +71,4 @@ prefix: SESS
 
 ## State-change anchors
 
-- [x] **SESS-001**: Each session shall carry the anchor pair `prev_state_change_message_uuid` and `last_state_change_message_uuid`; on every real `current_state` transition — via `/notify`, `/state-update`, or the state poller — the system shall shift `prev ← last` and set `last` to the uuid of the newest uuid-bearing transcript entry at that moment (null when none exists), initialize `last` from the transcript and `prev` to null at registration or discovery, and always include both fields in `GET /status`.
+- [x] **SESS-001**: Each session shall carry the anchor pair `prev_state_change_message_uuid` and `last_state_change_message_uuid`; on every real `current_state` transition — via `/notify`, `/state-update`, or the state poller — the system shall shift `prev ← last` and set `last` to the uuid of the newest uuid-bearing transcript entry at that moment (null when none exists), initialize `last` from the transcript and `prev` to null when a session is discovered or is registered via `POST /session-add` without already having a record, leave both unchanged when a session that has a record is registered again, even if that registration sets a different `current_state`, and always include both fields in `GET /status`.

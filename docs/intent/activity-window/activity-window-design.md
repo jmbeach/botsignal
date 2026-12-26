@@ -120,7 +120,7 @@ Only the anchor line itself is excluded, and only lines that are empty or not va
 ## Behavioral Quirks
 
 - **The anchor field name reads backwards.** The endpoint that serves "messages since the last state change" reads `prev_state_change_message_uuid`. Reading `last_…` instead would produce a nearly empty response, and the mistake is silent.
-- **`anchor_found: false` with a full transcript is the normal case for new sessions.** Registration and discovery leave `prev` as `null`, so the first call for any session returns everything it has — not an error, and not empty.
+- **`anchor_found: false` with a full transcript is the normal case for new sessions.** A session's first registration, or its discovery, leaves `prev` as `null`, so calls return everything it has until its anchors have shifted — not an error, and not empty.
 - **The response grows between identical calls.** Because there is no upper cutoff, calling twice while the session keeps writing returns more entries the second time, even with no intervening state change.
 - **`anchor_uuid` is echoed even when the transcript could not be read.** A response can carry a non-null `anchor_uuid` with `anchor_found: false` and no messages; the anchor field describes what the daemon recorded, not what it located.
 - **A rotated transcript looks like a completed empty window.** When the anchor predates a rotation, the caller gets `200` with no messages, which is indistinguishable from "nothing happened" unless `anchor_found` is checked.
