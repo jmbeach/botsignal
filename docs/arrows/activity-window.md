@@ -45,7 +45,7 @@ The `GET /sessions/:session_id/messages-since-state-change` endpoint — the tra
 
 ## Key Findings
 
-1. **The one read that holds a whole transcript in memory** — the whole transcript is read and parsed into memory on every request, with no size cap and no pagination. The other transcript readers either read a bounded tail or stream the file and keep only a bounded number of entries.
+1. **The one read that holds a whole transcript in memory** — the whole transcript is read and parsed into memory on every request, with no size cap and no pagination. The other transcript readers read from the end and hold at most one block, one incomplete line, and the entries they return.
 2. **`MSGS-001` is five specs wearing one number** — it covers the happy path, the absent/unreadable transcript, the null anchor, the recorded-but-unlocatable anchor, and the unknown session in a single clause. That makes the coverage table above read as complete when only some of those branches are tested.
 3. **`anchor_found: false` conflates three distinct conditions** whose payloads differ (empty, empty, and the *full* transcript), so the flag alone does not tell a client what it received.
 4. **Two distinct fallbacks share one code path** — a session with `transcript_path: None` and a session whose file cannot be opened fold into the same branch, and only the unreadable-file case is tested.

@@ -18,18 +18,28 @@ async fn start_server(state: AppState) -> String {
 
 // ---------------------------------------------------------------------------
 // Test GET /status includes last_lines in response
-// WHEN a session has a transcript file with several JSON lines
-// THEN GET /status SHALL include last_lines with up to 5 parsed JSON values
+// WHEN a session has a transcript file with several messages among other entries
+// THEN GET /status SHALL include last_lines with the last 5 messages
 // ---------------------------------------------------------------------------
 // @spec REG-018,TRANS-001
 #[tokio::test]
 async fn status_includes_last_lines_from_transcript_file() {
-    // Create a temp transcript file with 7 JSON lines
+    // Create a temp transcript file with 7 messages, each followed by a bookkeeping entry
     let mut file = NamedTempFile::new().unwrap();
     let mut expected_last_5 = Vec::new();
     for i in 0..7 {
-        let line = serde_json::json!({"index": i, "message": format!("line {}", i)});
+        let line = serde_json::json!({
+            "type": "user",
+            "index": i,
+            "message": {"content": format!("message {i}")},
+        });
         writeln!(file, "{}", serde_json::to_string(&line).unwrap()).unwrap();
+        writeln!(
+            file,
+            "{}",
+            serde_json::json!({"type": "system", "index": i})
+        )
+        .unwrap();
         if i >= 2 {
             expected_last_5.push(line);
         }
@@ -65,10 +75,10 @@ async fn status_includes_last_lines_from_transcript_file() {
     let last_lines = claudes[0]["last_lines"]
         .as_array()
         .expect("last_lines should be an array of JSON values");
-    assert_eq!(last_lines.len(), 5, "should return the last 5 lines");
+    assert_eq!(last_lines.len(), 5, "should return the last 5 messages");
     assert_eq!(
         *last_lines, expected_last_5,
-        "should contain the last 5 JSON lines in order"
+        "should contain the last 5 messages in order"
     );
 }
 

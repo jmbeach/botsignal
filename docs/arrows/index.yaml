@@ -90,6 +90,7 @@ arrows:
       - discovery
       - pane-reading
       - session-state
+      - transcripts
     detail: session-registry.md
     next: "Revisit REG-028 (currently deferred): a duplicate POST /session-add resets pinned and both state-change anchors, which the LLD records as a real defect rather than an accepted behaviour."
     drift: null
@@ -142,11 +143,12 @@ arrows:
     sampled: 2026-12-23
     audited: null
     blocks:
+      - session-registry
       - websocket
     blockedBy: []
     detail: transcripts.md
-    next: "Implement TRANS-013 (bts-wcp): read_last_message_uuid and read_last_lines should read a bounded tail instead of the whole file. First decide what a window that falls short returns. Give read_last_message_uuid direct tests, which it has none of today."
-    drift: "The doc comment on infer_session_state states a 16 KB tail; the code reads 128 KB."
+    next: "No open gap specs. Make inference's large-file test assert how much was read before auditing."
+    drift: null
 
   discovery:
     status: MAPPED

@@ -42,13 +42,24 @@ fn parse_ws_message(msg: tokio_tungstenite::tungstenite::Message) -> serde_json:
     }
 }
 
-/// Helper: create a temp transcript file with the given number of JSON lines.
+/// Helper: create a temp transcript file with the given number of messages, each
+/// followed by a bookkeeping entry.
 /// Returns the NamedTempFile (keeps it alive) and the path as a String.
-fn create_transcript_file(num_lines: usize) -> (NamedTempFile, String) {
+fn create_transcript_file(num_messages: usize) -> (NamedTempFile, String) {
     let mut file = NamedTempFile::new().unwrap();
-    for i in 0..num_lines {
-        let line = serde_json::json!({"index": i, "message": format!("line {}", i)});
+    for i in 0..num_messages {
+        let line = serde_json::json!({
+            "type": "user",
+            "index": i,
+            "message": {"content": format!("message {i}")},
+        });
         writeln!(file, "{}", serde_json::to_string(&line).unwrap()).unwrap();
+        writeln!(
+            file,
+            "{}",
+            serde_json::json!({"type": "system", "index": i})
+        )
+        .unwrap();
     }
     let path = file.path().to_str().unwrap().to_string();
     (file, path)
@@ -62,7 +73,7 @@ fn create_transcript_file(num_lines: usize) -> (NamedTempFile, String) {
 // @spec WS-015,WS-016,TRANS-002
 #[tokio::test]
 async fn ws_snapshot_includes_last_lines() {
-    // Create a transcript file with 4 lines (fewer than 5)
+    // Create a transcript file with 4 messages (fewer than 5)
     let (_file, transcript_path) = create_transcript_file(4);
 
     // Pre-populate state with a session that has a transcript file
@@ -121,14 +132,14 @@ async fn ws_snapshot_includes_last_lines() {
     assert_eq!(
         last_lines.len(),
         4,
-        "last_lines should contain all 4 lines (fewer than the max of 5)"
+        "last_lines should contain all 4 messages (fewer than the max of 5)"
     );
 
     // Verify the content of the lines
     for (i, line) in last_lines.iter().enumerate() {
         assert_eq!(
             line["index"], i as u64,
-            "last_lines should contain the transcript lines in order"
+            "last_lines should contain the messages in order"
         );
     }
 }
@@ -172,7 +183,7 @@ async fn ws_snapshot_omits_last_lines_when_the_transcript_is_missing() {
 // @spec WS-018,WS-022,TRANS-001
 #[tokio::test]
 async fn ws_session_added_event_includes_last_lines() {
-    // Create a transcript file with 6 lines (more than 5, so only last 5 returned)
+    // Create a transcript file with 6 messages (more than 5, so only last 5 returned)
     let (_file, transcript_path) = create_transcript_file(6);
 
     let state: AppState = Arc::new(Mutex::new(State::with_platform(
@@ -233,15 +244,15 @@ async fn ws_session_added_event_includes_last_lines() {
     assert_eq!(
         last_lines.len(),
         5,
-        "last_lines should contain the last 5 lines from the 6-line transcript"
+        "last_lines should contain the last 5 of the transcript's 6 messages"
     );
 
-    // The last 5 lines should have indices 1..=5
+    // The last 5 messages should have indices 1..=5
     for (i, line) in last_lines.iter().enumerate() {
         assert_eq!(
             line["index"],
             (i + 1) as u64,
-            "last_lines should contain the last 5 transcript lines in order"
+            "last_lines should contain the last 5 messages in order"
         );
     }
 }

@@ -115,7 +115,7 @@ Removal is not exclusive to this endpoint: registration removes ended sessions t
 
 Response is `200 OK` with `{"claudes": [ <session>, … ]}` — an empty array when nothing is tracked, never `404`. Field-by-field, each element is the `Session` record above under its wire policy.
 
-The handler clones every session, **drops the lock**, and only then reads transcripts to populate `last_lines` with up to the last five parsed JSON entries (the tail read itself belongs to the transcripts segment). `last_lines` always comes from the transcript, even for a session whose state is read from its tmux pane; pane text never appears in it. This ordering is the point: transcript reads scale with session count and can block on cold cache or a slow filesystem, and `/status` is the most frequently polled endpoint in the system. Holding the session mutex across those reads would stall every hook request and both background loops.
+The handler clones every session, **drops the lock**, and only then reads transcripts to populate `last_lines` with the preview of recent messages (`transcripts` § The transcript readers). `last_lines` always comes from the transcript, even for a session whose state is read from its tmux pane; pane text never appears in it. This ordering is the point: transcript reads scale with session count and can block on cold cache or a slow filesystem, and `/status` is the most frequently polled endpoint in the system. Holding the session mutex across those reads would stall every hook request and both background loops.
 
 Because `last_lines` is populated onto a clone, it is never stored in the map — its resting value is always `None` — and it is not part of any WebSocket payload derived from stored state except where that path populates it itself.
 
@@ -152,13 +152,14 @@ Mixing wall-clock and file-mtime into one field is intentional and load-bearing:
 - Deregistration leaves a pane the removed session owned without an owner (`session-state` § Choosing a session's state source, *One session per pane*, SESS-030). Pinned by `removing_the_owner_leaves_the_pane_without_one` in `tests/pane_state_source_tests.rs`.
 - Registration checks whether an earlier session's process is running through the seam on `State` that pane ownership uses, and discards a pane's held pins only for a session that owns the pane (`session-state` § Choosing a session's state source, *One session per pane*, SESS-028). Pinned by `a_nested_session_does_not_replace_the_live_session_on_its_pane` in `tests/session_replacement_tests.rs`.
 - Two session ids that ran in one Claude process report one pid, and so does a Claude started directly by that process, while one started from its shell reports its own (`discovery` § Process identity, DISC-026). Pinned by `a_resumed_session_replaces_the_one_its_process_ran_before` and `a_claude_started_directly_by_another_does_not_replace_it` in `tests/claude_ancestor_tests.rs`.
+- `last_lines` in `GET /status` is the transcript preview read, and is left out when that read reports a missing file (`transcripts` § The transcript readers, TRANS-001, TRANS-005). Pinned by the tests in `tests/status_last_lines_tests.rs`.
 
 ## Segment boundaries
 
 - **session-state** owns `current_state` and both anchors: the value set, the inference rules, the transition sources, and what registration seeds them to (`SESS-001`, `SESS-003`). This segment owns only their presence on the record and their wire policy.
 - **discovery** owns how sessions found at startup are constructed and matched (`DISC-*`); they land in this registry through the same map, with `last_updated` on the mtime clock.
 - **reaper** owns removal of sessions whose process has exited, and its grace period (`REAP-*`), including when a stale-candidate record is added; this segment holds the records on `State` and clears a session's on registration and removal.
-- **transcripts** owns the JSONL reading utilities — the tail read behind `last_lines` and the last-uuid scan (`TRANS-*`). This segment owns where their results land.
+- **transcripts** owns the JSONL reading utilities — the preview read behind `last_lines` and the last-uuid scan (`TRANS-*`). This segment owns where their results land.
 - **websocket** owns event types, payload encoding, and delivery guarantees (`WS-*`); `SessionAdded`, `SessionRemoved`, and the `StateChanged` that pinning reuses are emitted from here.
 - **cli** owns hook payload parsing, the client-side `terminal_app` resolution that produces the `"tmux"` sentinel, and sending the session's pid (`CLI-*`); this segment stores what it sends.
 - **auth** owns the Bearer requirement in front of all five endpoints (`AUTH-*`).
@@ -192,7 +193,7 @@ Mixing wall-clock and file-mtime into one field is intentional and load-bearing:
 2. **Should `session-remove` align with `/pin` and `/state-update` on `404`?** Aligning would make the status codes predictable at the cost of the hook-fires-for-unknown-session case, where the CLI would report the `404` as a hook error (`CLI-028`).
 3. **Should pinning have its own event type?** Related to the `StateChanged` reuse above; the answer depends on whether any client actually wants to react differently to the two.
 4. **Should a leftover session outside tmux be removed too?** After `/resume` or `/clear` with a cancelled `SessionEnd` hook, a session with no pane stays listed until its Claude process exits. Matching on `source` and pid would cover it once a session's own process can be told apart from a Claude process that launched it.
-5. **Should `last_lines` be a query-parameter opt-in on `/status`?** Every caller pays for N transcript tail reads whether or not it renders them.
+5. **Should `last_lines` be a query-parameter opt-in on `/status`?** Every caller pays for N transcript preview reads whether or not it renders them.
 
 ### Deferred
 
