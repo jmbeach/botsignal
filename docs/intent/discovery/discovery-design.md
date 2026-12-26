@@ -123,7 +123,7 @@ The same function enriches sessions registered through `/session-add`, so branch
 
 - **daemon** owns *when* discovery runs (once, before the reaper and poller are spawned) and how its results are merged into the session map; this segment owns what a discovery pass returns.
 - **session-state** owns transcript state inference and its rules; discovery only applies them to each session it builds. Anchor semantics, including the `prev = None` baseline that discovery leaves behind, are specified there (`SESS-*`).
-- **transcripts** owns the mechanical JSONL readers this segment calls (`read_last_message_uuid`, tail reads).
+- **transcripts** owns the mechanical JSONL readers this segment calls (`read_last_message_uuid`, inference's tail read).
 - **pane-reading** owns the pane reading this segment takes for each discovered session with a pane (`PANE-*`).
 - **reaper** reuses this segment's process enumeration for its liveness sweeps; the sweep cadence, liveness test, and grace period are its own (`REAP-*`).
 - **cli** calls `find_claude_ancestor` to learn which process a hook ran under; what it sends is its own (`CLI-*`).
@@ -175,7 +175,6 @@ The same function enriches sessions registered through `/session-add`, so branch
 - `deduplicate_sessions` returns results in newest-first order, not input order, so callers must join on pid — the current caller does, but the ordering is undocumented in the signature.
 - The post-dedup transcript lookup searches every process's candidate list flattened together rather than the claiming process's own list. It is harmless only because session ids are unique across the tree.
 - `enumerate_session_files` falls back from `sessions-index.json` to the encoded directory name silently: a malformed index is indistinguishable from an absent one, and the resulting "project path" is not a path at all, which quietly forces the lossy match branch.
-- Per discovered session, `read_last_message_uuid` scans the whole transcript file, while state inference reads a 128 KB tail — two passes over files that can be many megabytes, on the startup path.
 - Test coverage is thin outside the pure functions. `is_claude_process` and the child-process pruning are exercised only end to end, with a stand-in Claude binary (`tests/claude_ancestor_tests.rs`); `build_pane_pid_map` and the pane/parent-pid join have no tests anywhere; `detect_terminal_from_env` is covered for the trigger variables `GHOSTTY_RESOURCES_DIR`, `ALACRITTY_LOG`, `KITTY_PID`, `WEZTERM_EXECUTABLE` and three `TERM_PROGRAM` values, leaving the alternate variables (`ALACRITTY_SOCKET`, `KITTY_WINDOW_ID`, `WEZTERM_PANE`), the unrecognized-`TERM_PROGRAM` case, the specific-over-`TERM_PROGRAM` precedence, and the entire process-tree walk unexercised.
 - The `sessions-index.json` project-path test asserts only that the resulting path is non-empty, which the encoded-name fallback also satisfies — the behavior it is named for is not actually pinned.
 - The tie-break when two processes report identical start times is unspecified and untested; it falls out of the sort's stability.

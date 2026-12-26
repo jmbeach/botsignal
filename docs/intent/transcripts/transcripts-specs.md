@@ -5,22 +5,29 @@ prefix: TRANS
 
 # Transcripts — EARS Specs
 
-## Transcript tail read (`last_lines`)
+## Message preview (`last_lines`)
 
-- [x] **TRANS-001**: When reading the transcript tail for a session's `last_lines`, the system shall return the last 5 valid JSON entries of the transcript JSONL file in file order.
-- [x] **TRANS-002**: When the transcript tail read encounters a file holding fewer than 5 valid JSON entries, the system shall return all of them.
-- [x] **TRANS-003**: When the transcript tail read encounters lines that are not valid JSON, the system shall skip them and count only valid entries toward the 5-entry limit.
-- [x] **TRANS-004**: When the transcript tail read is given an existing but empty file, the system shall return an empty entry list rather than a missing-file result.
-- [x] **TRANS-005**: If the transcript tail read cannot open the file (missing path, unreadable), then the system shall return a missing-file result, distinct from the empty-file result.
+- [x] **TRANS-001**: When reading a transcript for a session's `last_lines`, the system shall return the last 5 messages (`TRANS-015`) of the transcript JSONL file in file order.
+- [x] **TRANS-002**: When a transcript read for a session's `last_lines` reaches the start of the file having found fewer than 5 messages (`TRANS-015`), the system shall return all the messages it found.
+- [x] **TRANS-003**: When a transcript read for a session's `last_lines` encounters a line that is not valid JSON once any invalid UTF-8 in it is repaired (`TRANS-021`), the system shall skip that line without counting it toward the 5-message limit.
+- [x] **TRANS-004**: When a transcript read for a session's `last_lines` opens a file that holds no messages (`TRANS-015`), including an empty file, and reads it without failure, the system shall return an empty list rather than a missing-file result.
+- [x] **TRANS-005**: If a transcript read for a session's `last_lines` cannot open the file (missing path, permission denied) or cannot read its length, then the system shall return a missing-file result, distinct from the empty list.
+- [x] **TRANS-015**: When selecting entries for a session's `last_lines`, the system shall count a transcript entry as a message only if its `type` is `user` or `assistant`, its `isMeta` is not `true`, and its `message.content` is either a string that is not blank or an array holding at least one `text` block whose text is not blank, where text that is empty or only whitespace is blank.
+- [x] **TRANS-016**: When returning a message in a session's `last_lines`, the system shall return the whole transcript entry as parsed, with no field removed, trimmed, or rewritten other than by the repair in `TRANS-021`.
+- [x] **TRANS-021**: When a line of a transcript read for a session's `last_lines` holds bytes that are not valid UTF-8, the system shall replace them with the replacement character (U+FFFD) before parsing the line.
 
 ## Newest transcript uuid (state-change anchors)
 
-- [x] **TRANS-006**: When reading the newest transcript uuid for a session's state-change anchor, the system shall return the `uuid` of the last entry in the transcript that carries a `uuid` field.
-- [x] **TRANS-007**: If the transcript uuid read cannot open the file or the file contains no entry carrying a `uuid` field, then the system shall return no uuid without erroring.
-- [x] **TRANS-008**: When the transcript uuid read encounters lines that are not valid JSON, the system shall skip them and continue scanning the remaining lines.
+- [x] **TRANS-006**: When reading the newest transcript uuid for a session's state-change anchor, the system shall return the top-level `uuid` of the last entry in the transcript whose `uuid` is a string, whatever the entry's `type`.
+- [x] **TRANS-007**: If a transcript read for a session's state-change anchor cannot open the file, cannot read its length, or finds no entry whose top-level `uuid` is a string, then the system shall return no uuid without erroring.
+- [x] **TRANS-008**: When a transcript read for a session's state-change anchor encounters a line that is not valid UTF-8 or not valid JSON, the system shall skip that line and continue scanning.
 
-## Read efficiency
+## Reading from the end
 
 - [x] **TRANS-012**: When inferring session state from a transcript, the system shall read at most the last 128 KB of the file regardless of file size, and shall scan that window's lines in reverse so that a line truncated by the seek is skipped as malformed.
-- [ ] **TRANS-013**: When reading the newest transcript uuid for a state-change anchor, or the transcript tail for a session's `last_lines`, the system shall read a bounded tail of the transcript rather than scanning the entire file.
-- [x] **TRANS-014**: While reading any transcript, the system shall stream the file line by line and retain at most a bounded number of parsed entries, never buffering the whole file as parsed JSON.
+- [x] **TRANS-013**: When reading a transcript for a session's `last_lines` or state-change anchor, the system shall read backward in 128 KB blocks measured from the end of the file, each at most once, and shall read no further block once it has the 5 messages or the uuid it needs, except that it may read one more block to confirm that a line beginning exactly at a block's edge is whole.
+- [x] **TRANS-014**: While reading a transcript for a session's `last_lines` or state-change anchor, the system shall hold at most one 128 KB block, the pieces of one incomplete line, and the entries it will return, never the whole transcript as parsed JSON.
+- [x] **TRANS-017**: When a line of a transcript read for a session's `last_lines` or state-change anchor spans two or more 128 KB blocks, the system shall parse it only once its beginning has been read, as one complete line.
+- [x] **TRANS-018**: When the final line of a transcript read for a session's `last_lines` or state-change anchor is valid JSON with no trailing newline, the system shall treat it as an entry like any other.
+- [x] **TRANS-019**: If reading a block fails, or returns fewer bytes than the file's length (`TRANS-020`) promised, after a transcript was opened for a session's `last_lines` or state-change anchor, then the system shall stop, discard any incomplete line, and return what it has found so far: an empty list when it has found no message, or no uuid when it has found none.
+- [x] **TRANS-020**: When reading a transcript for a session's `last_lines` or state-change anchor, the system shall take the file's length once, on opening it, and leave anything appended after that for the next read.

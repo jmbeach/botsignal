@@ -78,7 +78,7 @@ Only the anchor line itself is excluded, and only lines that are empty or not va
 ## Segment boundaries
 
 - **session-state** owns the anchor pair — both fields, their shift rule (`prev ← last` on every real transition), their initialization at registration, and their appearance in `GET /status` (`SESS-001`). This segment only *reads* `prev_state_change_message_uuid` and specifies what the endpoint does with it.
-- **transcripts** owns the general-purpose JSONL utilities (tail windows, last-uuid scan, permission-mode parsing). The full-file `read_jsonl_entries` helper used here is private to the endpoint and does not belong to that shared toolkit.
+- **transcripts** owns the general-purpose JSONL utilities (message preview, last-uuid scan, inference's tail window). The full-file `read_jsonl_entries` helper used here is private to the endpoint and does not belong to that shared toolkit.
 - **session-registry** owns the `Session` model and `transcript_path`; this segment treats a missing path as an unreadable transcript.
 - **websocket** owns the real-time state feed this endpoint is designed to pair with: a client subscribes to `/ws` for transition events and calls this endpoint to fetch the window each event closed.
 - **auth** owns the Bearer requirement that gates this route along with every other.
@@ -110,7 +110,7 @@ Only the anchor line itself is excluded, and only lines that are empty or not va
 
 ## Technical Debt & Inconsistencies
 
-- The whole transcript is read and parsed into memory on every request, with no size cap and no pagination. The other transcript readers either read a bounded tail or stream the file and keep only a bounded number of entries.
+- The whole transcript is read and parsed into memory on every request, with no size cap and no pagination. The other transcript readers read backward from the end and keep only a bounded number of entries.
 - `anchor_found: false` conflates three distinct conditions whose payloads differ (empty, empty, and the full transcript), so the flag alone does not tell a client what it received.
 - Malformed-line behavior is unspecified: `read_jsonl_entries` silently skips lines that fail to parse, and no test covers a transcript with malformed lines mixed into the window.
 - Authentication is never exercised for this route — the tests build the router without the auth layer, so the Bearer requirement is asserted only indirectly through the auth segment's own tests.

@@ -1,116 +1,246 @@
-use botsignal::process_discovery::read_last_lines;
+use botsignal::process_discovery::{read_last_lines, read_last_message_uuid};
+use serde_json::{Value, json};
 use std::io::Write;
+use std::path::Path;
 use tempfile::NamedTempFile;
 
+fn message(i: usize) -> Value {
+    json!({
+        "type": if i.is_multiple_of(2) { "user" } else { "assistant" },
+        "uuid": format!("uuid-{i}"),
+        "message": {"content": format!("message {i}")},
+    })
+}
+
+fn bookkeeping() -> Value {
+    json!({"type": "system", "subtype": "turn_duration", "durationMs": 12})
+}
+
+/// Writes each line with a trailing newline.
+fn transcript<L: AsRef<[u8]>>(lines: &[L]) -> NamedTempFile {
+    let mut file = NamedTempFile::new().unwrap();
+    for line in lines {
+        file.write_all(line.as_ref()).unwrap();
+        file.write_all(b"\n").unwrap();
+    }
+    file
+}
+
+fn json_transcript(entries: &[Value]) -> NamedTempFile {
+    let lines: Vec<String> = entries.iter().map(Value::to_string).collect();
+    transcript(&lines)
+}
+
+fn preview(file: &NamedTempFile) -> Vec<Value> {
+    read_last_lines(file.path()).expect("an existing file should give Some")
+}
+
+fn uuid(file: &NamedTempFile) -> Option<String> {
+    read_last_message_uuid(file.path().to_str().unwrap())
+}
+
 // ---------------------------------------------------------------------------
-// read_last_lines returns last 5 lines from file with >5 lines
+// The preview: which entries, how many, in what order
 // ---------------------------------------------------------------------------
 
 // @spec TRANS-001
 #[test]
-fn read_last_lines_returns_last_5_from_10_line_file() {
-    let mut file = NamedTempFile::new().unwrap();
-    let mut expected = Vec::new();
-
+fn preview_is_the_last_5_messages_in_file_order() {
+    let mut entries = Vec::new();
     for i in 0..10 {
-        let line = serde_json::json!({"index": i, "type": "entry"});
-        writeln!(file, "{}", serde_json::to_string(&line).unwrap()).unwrap();
-        if i >= 5 {
-            expected.push(line);
-        }
+        entries.push(message(i));
+        entries.push(bookkeeping());
     }
 
-    let result = read_last_lines(file.path());
-
-    let lines = result.expect("should return Some for existing file");
-    assert_eq!(lines.len(), 5, "should return exactly 5 lines");
-    assert_eq!(lines, expected, "should return the last 5 lines in order");
+    let expected: Vec<Value> = (5..10).map(message).collect();
+    assert_eq!(preview(&json_transcript(&entries)), expected);
 }
-
-// ---------------------------------------------------------------------------
-// read_last_lines returns all lines from file with <5 lines
-// ---------------------------------------------------------------------------
 
 // @spec TRANS-002
 #[test]
-fn read_last_lines_returns_all_from_3_line_file() {
-    let mut file = NamedTempFile::new().unwrap();
-    let mut expected = Vec::new();
+fn preview_is_every_message_when_there_are_fewer_than_5() {
+    let entries = [
+        message(0),
+        bookkeeping(),
+        message(1),
+        message(2),
+        bookkeeping(),
+    ];
 
-    for i in 0..3 {
-        let line = serde_json::json!({"index": i, "type": "entry"});
-        writeln!(file, "{}", serde_json::to_string(&line).unwrap()).unwrap();
-        expected.push(line);
-    }
-
-    let result = read_last_lines(file.path());
-
-    let lines = result.expect("should return Some for existing file");
-    assert_eq!(lines.len(), 3, "should return all 3 lines");
-    assert_eq!(lines, expected, "should return all lines in order");
+    let expected: Vec<Value> = (0..3).map(message).collect();
+    assert_eq!(preview(&json_transcript(&entries)), expected);
 }
-
-// ---------------------------------------------------------------------------
-// read_last_lines returns None for missing file
-// ---------------------------------------------------------------------------
-
-// @spec TRANS-005
-#[test]
-fn read_last_lines_returns_none_for_missing_file() {
-    let path = std::path::Path::new("/nonexistent/path/transcript.jsonl");
-
-    let result = read_last_lines(path);
-
-    assert!(
-        result.is_none(),
-        "should return None when the file does not exist"
-    );
-}
-
-// ---------------------------------------------------------------------------
-// read_last_lines skips invalid JSON lines
-// ---------------------------------------------------------------------------
 
 // @spec TRANS-003
 #[test]
-fn read_last_lines_skips_invalid_json_lines() {
-    let mut file = NamedTempFile::new().unwrap();
+fn preview_skips_invalid_json_without_counting_it() {
+    let mut lines = Vec::new();
+    for i in 0..6 {
+        lines.push(message(i).to_string());
+        lines.push("not valid json".to_string());
+        lines.push(String::new());
+    }
+    lines.push(r#"{"type":"user","message":{"content":"half wri"#.to_string());
 
-    // Write a mix of valid and invalid lines
-    let valid1 = serde_json::json!({"index": 0, "type": "entry"});
-    writeln!(file, "{}", serde_json::to_string(&valid1).unwrap()).unwrap();
-    writeln!(file, "not valid json").unwrap();
-    let valid2 = serde_json::json!({"index": 1, "type": "entry"});
-    writeln!(file, "{}", serde_json::to_string(&valid2).unwrap()).unwrap();
-    writeln!(file, "{{{{broken json").unwrap();
-    let valid3 = serde_json::json!({"index": 2, "type": "entry"});
-    writeln!(file, "{}", serde_json::to_string(&valid3).unwrap()).unwrap();
-
-    let result = read_last_lines(file.path());
-
-    let lines = result.expect("should return Some for existing file");
-    assert_eq!(lines.len(), 3, "should return only valid JSON lines");
-    assert_eq!(
-        lines,
-        vec![valid1, valid2, valid3],
-        "should contain only the valid JSON values"
-    );
+    let expected: Vec<Value> = (1..6).map(message).collect();
+    assert_eq!(preview(&transcript(&lines)), expected);
 }
-
-// ---------------------------------------------------------------------------
-// read_last_lines returns empty vec for empty file
-// ---------------------------------------------------------------------------
 
 // @spec TRANS-004
 #[test]
-fn read_last_lines_returns_empty_vec_for_empty_file() {
+fn preview_of_an_empty_file_is_an_empty_list() {
     let file = NamedTempFile::new().unwrap();
+    assert_eq!(read_last_lines(file.path()), Some(vec![]));
+}
 
-    let result = read_last_lines(file.path());
+// @spec TRANS-004
+#[test]
+fn preview_of_a_file_without_messages_is_an_empty_list() {
+    let file = json_transcript(&[bookkeeping(), bookkeeping()]);
+    assert_eq!(read_last_lines(file.path()), Some(vec![]));
+}
 
-    let lines = result.expect("should return Some for existing (empty) file");
-    assert!(
-        lines.is_empty(),
-        "should return an empty vec for an empty file"
+// @spec TRANS-005
+#[test]
+fn preview_of_a_missing_file_is_none() {
+    let path = Path::new("/nonexistent/path/transcript.jsonl");
+    assert_eq!(read_last_lines(path), None);
+}
+
+// @spec TRANS-015
+#[test]
+fn entries_with_nothing_said_are_not_messages() {
+    let not_messages = [
+        bookkeeping(),
+        json!({"type": "summary", "message": {"content": "text of another type"}}),
+        json!({"type": "user", "isMeta": true, "message": {"content": "injected note"}}),
+        json!({"type": "user"}),
+        json!({"type": "user", "message": {"content": null}}),
+        json!({"type": "user", "message": {"content": []}}),
+        json!({"type": "user", "message": {"content": ""}}),
+        json!({"type": "user", "message": {"content": " \n\t "}}),
+        json!({"type": "assistant", "message": {"content": [{"type": "text", "text": ""}]}}),
+        json!({"type": "assistant", "message": {"content": [{"type": "text", "text": "\n\n"}]}}),
+        json!({"type": "assistant", "message": {"content": [{"type": "thinking", "thinking": "hm"}]}}),
+        json!({"type": "assistant", "message": {"content": [{"type": "tool_use", "name": "Bash"}]}}),
+        json!({"type": "user", "message": {"content": [{"type": "tool_result", "content": "ok"}]}}),
+        json!({"type": "user", "message": {"content": [{"type": "image", "source": {}}]}}),
+    ];
+
+    for entry in not_messages {
+        let file = json_transcript(std::slice::from_ref(&entry));
+        assert_eq!(
+            preview(&file),
+            Vec::<Value>::new(),
+            "not a message: {entry}"
+        );
+    }
+}
+
+// @spec TRANS-015, TRANS-016
+#[test]
+fn entries_with_text_are_messages_and_are_returned_whole() {
+    let messages = [
+        json!({"type": "user", "message": {"content": "hello"}}),
+        json!({"type": "user", "isMeta": false, "message": {"content": "hello"}}),
+        json!({"type": "user", "message": {"content": "<command-name>/clear</command-name>"}}),
+        json!({"type": "user", "isCompactSummary": true, "message": {"content": "Summary"}}),
+        json!({"type": "assistant", "message": {"content": [
+            {"type": "text", "text": " "},
+            {"type": "text", "text": "  Running it.\n"},
+            {"type": "tool_use", "name": "Bash", "input": {"command": "ls"}},
+        ], "usage": {"output_tokens": 3}}, "uuid": "u", "extra": [1, null]}),
+    ];
+
+    for entry in messages {
+        let file = json_transcript(std::slice::from_ref(&entry));
+        assert_eq!(preview(&file), vec![entry]);
+    }
+}
+
+// @spec TRANS-021
+#[test]
+fn preview_repairs_invalid_utf8_and_shows_the_entry() {
+    let file = transcript(&[
+        b"{\"type\":\"user\",\"message\":{\"content\":\"bad \xff byte\"}}".to_vec(),
+        message(1).to_string().into_bytes(),
+    ]);
+
+    let repaired = json!({"type": "user", "message": {"content": "bad \u{fffd} byte"}});
+    assert_eq!(preview(&file), vec![repaired, message(1)]);
+}
+
+// @spec TRANS-003, TRANS-021
+#[test]
+fn preview_skips_a_line_that_is_still_not_json_after_the_repair() {
+    let file = transcript(&[
+        message(0).to_string().into_bytes(),
+        b"\xff{\"type\":\"user\",\"message\":{\"content\":\"x\"}}".to_vec(),
+    ]);
+    assert_eq!(preview(&file), vec![message(0)]);
+}
+
+// ---------------------------------------------------------------------------
+// The newest uuid
+// ---------------------------------------------------------------------------
+
+// @spec TRANS-006
+#[test]
+fn uuid_comes_from_the_last_entry_that_has_one_whatever_its_type() {
+    let file = json_transcript(&[
+        message(0),
+        json!({"type": "system", "uuid": "from-bookkeeping"}),
+        json!({"type": "system", "uuid": 7}),
+        json!({"type": "system", "nested": {"uuid": "not-top-level"}}),
+    ]);
+    assert_eq!(uuid(&file).as_deref(), Some("from-bookkeeping"));
+}
+
+// @spec TRANS-007
+#[test]
+fn uuid_is_none_when_there_is_nothing_to_find() {
+    assert_eq!(
+        read_last_message_uuid("/nonexistent/transcript.jsonl"),
+        None
     );
+    assert_eq!(uuid(&NamedTempFile::new().unwrap()), None);
+    assert_eq!(uuid(&json_transcript(&[bookkeeping()])), None);
+}
+
+// The activity window skips a line with invalid UTF-8, so an anchor that named
+// one could never be found.
+// @spec TRANS-008
+#[test]
+fn uuid_skips_lines_that_are_not_valid_utf8_or_json() {
+    let file = transcript(&[
+        message(3).to_string().into_bytes(),
+        b"{\"uuid\":\"bad-bytes\",\"text\":\"\xff\"}".to_vec(),
+        b"not valid json".to_vec(),
+        b"{\"uuid\":\"half-writ".to_vec(),
+    ]);
+    assert_eq!(uuid(&file).as_deref(), Some("uuid-3"));
+}
+
+// ---------------------------------------------------------------------------
+// Both readers
+// ---------------------------------------------------------------------------
+
+// @spec TRANS-018
+#[test]
+fn final_line_counts_without_a_trailing_newline() {
+    let mut file = json_transcript(&[message(0)]);
+    write!(file, "{}", message(1)).unwrap();
+
+    assert_eq!(preview(&file), vec![message(0), message(1)]);
+    assert_eq!(uuid(&file).as_deref(), Some("uuid-1"));
+}
+
+// A directory opens and has a length, but every read of it fails.
+// @spec TRANS-019
+#[cfg(unix)]
+#[test]
+fn reading_a_directory_ends_with_nothing_found() {
+    let dir = tempfile::tempdir().unwrap();
+    assert_eq!(read_last_lines(dir.path()), Some(vec![]));
+    assert_eq!(read_last_message_uuid(dir.path().to_str().unwrap()), None);
 }

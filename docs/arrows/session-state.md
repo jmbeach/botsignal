@@ -66,12 +66,10 @@ The `current_state` values, the hook and poller transitions that write them, cho
 2. **The anchor names read backwards.** Consumers wanting "messages since the last state change" must read `prev_state_change_message_uuid`; `last_…` is the newest anchor and becomes `prev` on the next shift. Reading the wrong one returns a nearly empty response, silently. The activity-window docs and specs are written accordingly.
 3. **`session_add` overwrites a session wholesale**, resetting both anchors and the registry's `pinned` flag, so a re-fired `SessionStart` hook silently discards the activity window (see `REG-028` in `session-registry.md`).
 4. **The compare-and-retry anchor blocks are duplicated and ABA-blind** — roughly 50 near-identical lines in `notify` and `state_update` (`routes.rs`), and a value that changed away and back between snapshot and re-check is invisible to the race re-check.
-5. **`read_last_message_uuid` scans the entire transcript on every real transition** — one of two full-file reads on a hot path (the other is `read_last_lines` on every `GET /status`), against inference's 128 KB tail next to it. Tracked in the transcripts segment as `TRANS-013`.
-6. **Poller failures are silent** — `stat()`/mtime errors and sessions vanishing between phases are swallowed with no logging, so a permanently unreadable transcript is invisible.
-7. **A dropped apply also drops its mtime**, so `last_updated` stays behind and the next tick redoes the inference.
-8. **`last_updated` means "last hook or poll touched me", not "last state change"** — idempotent same-state calls refresh it and still broadcast a `StateChanged` (`SESS-010`), and the poller writes the transcript mtime for a change it took from the transcript but the current time for one it took from the pane (`REG-025`).
-9. **Two producers, two event types** — hook transitions broadcast `StateChanged`, poller transitions broadcast `SessionUpdated` with the full session. A client must handle both shapes.
-10. **The doc comment on `infer_session_state` claims a 16 KB tail; the code reads 128 KB** — and `TRANS-012` documents the 128 KB figure.
+5. **Poller failures are silent** — `stat()`/mtime errors and sessions vanishing between phases are swallowed with no logging, so a permanently unreadable transcript is invisible.
+6. **A dropped apply also drops its mtime**, so `last_updated` stays behind and the next tick redoes the inference.
+7. **`last_updated` means "last hook or poll touched me", not "last state change"** — idempotent same-state calls refresh it and still broadcast a `StateChanged` (`SESS-010`), and the poller writes the transcript mtime for a change it took from the transcript but the current time for one it took from the pane (`REG-025`).
+8. **Two producers, two event types** — hook transitions broadcast `StateChanged`, poller transitions broadcast `SessionUpdated` with the full session. A client must handle both shapes.
 
 ## Work Required
 
@@ -79,7 +77,6 @@ The `current_state` values, the hook and poller transitions that write them, cho
 1. Factor the duplicated compare-and-retry anchor block in `notify` and `state_update` into one helper, and decide whether the ABA blindness matters.
 2. Log poller failures — mtime errors and vanished sessions are currently indistinguishable from a healthy quiet tick.
 3. Carry the computed mtime through a dropped apply so the next tick does not redo the inference.
-4. Correct the `infer_session_state` doc comment to 128 KB.
 
 ### Nice to Have
-5. Consider renaming the anchor pair, or documenting the naming prominently at every consumer, since reading the wrong field fails silently.
+4. Consider renaming the anchor pair, or documenting the naming prominently at every consumer, since reading the wrong field fails silently.
