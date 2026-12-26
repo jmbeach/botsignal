@@ -123,12 +123,13 @@ async fn register_session(state: AppState, req: SessionAddRequest) -> StatusCode
 }
 
 /// Store a newly registered session, replacing the sessions on its pane that
-/// are known to have ended and taking over the pin of the one it follows.
+/// are known to have ended and taking over the pin of the one it follows. One
+/// that was already registered keeps its own pin and state-change anchors.
 /// A shared pid alone doesn't show that one session follows another: a Claude
 /// started directly by another reports the outer one's pid, so the new session
 /// must also say that it continues one. The caller holds the lock throughout,
 /// so no reader sees both sessions.
-// @spec REG-037, REG-038, REG-039, REG-040, REG-041, REG-042, REG-043, REG-044, REG-046, WS-029
+// @spec REG-028, REG-037, REG-038, REG-039, REG-040, REG-041, REG-042, REG-043, REG-044, REG-046, SESS-001, WS-029
 fn store_registered(s: &mut crate::models::State, mut session: Session, arrival: Arrival) {
     if let Some(pane) = session.tmux_pane.clone() {
         let newer = s.sessions.values().find(|other| {
@@ -186,6 +187,18 @@ fn store_registered(s: &mut crate::models::State, mut session: Session, arrival:
             );
             s.remove_session(&old_id);
         }
+    }
+
+    // A session registering again keeps what the request cannot say: its pin and
+    // its state-change anchors.
+    if let Some(record) = s.sessions.get(&session.session_id) {
+        session.pinned |= record.pinned;
+        session
+            .prev_state_change_message_uuid
+            .clone_from(&record.prev_state_change_message_uuid);
+        session
+            .last_state_change_message_uuid
+            .clone_from(&record.last_state_change_message_uuid);
     }
 
     s.stale_candidates.remove(&session.session_id);

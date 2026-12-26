@@ -1,5 +1,6 @@
 //! `/session-add` replacing a session that `/resume` or `/clear` left behind on
-//! the same tmux pane, and the pin that follows the Claude running there.
+//! the same tmux pane, the pin that follows the Claude running there, and what
+//! a session keeps when it registers again under its own id.
 
 mod common;
 
@@ -7,7 +8,7 @@ use std::io::Write;
 use std::sync::{Arc, Condvar, Mutex};
 
 use botsignal::models::{AppState, State, StateEvent};
-use botsignal::pane::{PaneReading, UnreadableReason};
+use botsignal::pane::{Classification, PaneReading, UnreadableReason};
 use serde_json::{Value, json};
 use tokio::sync::broadcast::Receiver;
 
@@ -381,6 +382,8 @@ struct Gate(Arc<(Mutex<GateState>, Condvar)>);
 struct GateState {
     started: usize,
     released: Vec<usize>,
+    /// The state each reading reports; one past the end is unreadable.
+    shows: Vec<&'static str>,
 }
 
 impl Gate {
@@ -391,10 +394,16 @@ impl Gate {
             let mut state = state.lock().unwrap();
             let reading = state.started;
             state.started += 1;
-            let _released = changed
+            let state = changed
                 .wait_while(state, |s| !s.released.contains(&reading))
                 .unwrap();
-            PaneReading::Unreadable(UnreadableReason::CaptureFailed)
+            match state.shows.get(reading) {
+                Some(shown) => PaneReading::Readable(Classification {
+                    state: Some(*shown),
+                    permission_mode: None,
+                }),
+                None => PaneReading::Unreadable(UnreadableReason::CaptureFailed),
+            }
         });
     }
 
@@ -717,4 +726,339 @@ async fn a_held_pin_appears_in_no_response_or_event() {
     d.remove("old").await;
     assert_eq!(d.status().await, json!({"claudes": []}));
     assert_eq!(drain(&mut events), ["-old"]);
+}
+
+// ---------------------------------------------------------------------------
+// Registering a session again
+// ---------------------------------------------------------------------------
+
+/// A transcript of user messages, from which registration infers `active`.
+struct Transcript(tempfile::TempDir);
+
+impl Transcript {
+    /// A path at which no file exists yet.
+    fn unwritten() -> Self {
+        Self(tempfile::tempdir().unwrap())
+    }
+
+    fn with_entry(uuid: &str) -> Self {
+        let transcript = Self::unwritten();
+        transcript.append(uuid);
+        transcript
+    }
+
+    fn path(&self) -> String {
+        let path = self.0.path().join("transcript.jsonl");
+        path.to_string_lossy().into_owned()
+    }
+
+    fn append(&self, uuid: &str) {
+        let entry = json!({"type": "user", "uuid": uuid, "message": {"content": "hi"}});
+        let mut file = std::fs::File::options()
+            .create(true)
+            .append(true)
+            .open(self.path())
+            .unwrap();
+        writeln!(file, "{entry}").unwrap();
+    }
+}
+
+impl Daemon {
+    async fn add_with_transcript(&self, id: &str, source: &str, transcript: &Transcript) {
+        let body = json!({
+            "session_id": id,
+            "tmux_pane": PANE,
+            "pid": 100,
+            "source": source,
+            "transcript_path": transcript.path(),
+        });
+        self.post("/session-add", body).await;
+    }
+
+    async fn set_state(&self, id: &str, state: &str) {
+        self.post("/state-update", json!({"session_id": id, "state": state}))
+            .await;
+    }
+
+    /// Register `s`, then move it to `idle`, which leaves it the anchors
+    /// `u1` and `u2`.
+    async fn with_shifted_anchors(&self) -> Transcript {
+        let transcript = Transcript::with_entry("u1");
+        self.add_with_transcript("s", "startup", &transcript).await;
+        transcript.append("u2");
+        self.set_state("s", "idle").await;
+        assert_eq!(self.anchors("s"), anchors("u1", "u2"));
+        transcript
+    }
+
+    /// The session's (previous, last) state-change anchors.
+    fn anchors(&self, id: &str) -> (Option<String>, Option<String>) {
+        let state = self.state.lock().unwrap();
+        let session = &state.sessions[id];
+        (
+            session.prev_state_change_message_uuid.clone(),
+            session.last_state_change_message_uuid.clone(),
+        )
+    }
+
+    fn current_state(&self, id: &str) -> Option<String> {
+        self.state.lock().unwrap().sessions[id]
+            .current_state
+            .clone()
+    }
+}
+
+fn anchors(prev: &str, last: &str) -> (Option<String>, Option<String>) {
+    (Some(prev.into()), Some(last.into()))
+}
+
+// @spec REG-028, REG-011, REG-012
+#[tokio::test]
+async fn a_session_registering_again_stays_pinned() {
+    for source in ["startup", "resume", "clear", "compact"] {
+        for (pane, pid) in [(PANE, Some(100)), ("%8", Some(200)), (PANE, None)] {
+            let case = format!("{source} on {pane} with pid {pid:?}");
+            let d = Daemon::with_running(&[100, 200]).await;
+            d.add("s", PANE, Some(100)).await;
+            d.pin("s").await;
+            let mut events = d.events();
+            d.add_from(json!(source), "s", pane, pid).await;
+            assert!(d.is_pinned("s").await, "{case}");
+            let StateEvent::SessionAdded { session } = events.recv().await.unwrap() else {
+                panic!("expected the registration's event: {case}");
+            };
+            assert!(session.pinned, "event: {case}");
+        }
+    }
+}
+
+// @spec REG-028
+#[tokio::test]
+async fn a_session_without_a_pane_registering_again_stays_pinned() {
+    let d = Daemon::with_running(&[]).await;
+    d.post("/session-add", json!({"session_id": "s"})).await;
+    d.pin("s").await;
+    d.post("/session-add", json!({"session_id": "s"})).await;
+    assert!(d.is_pinned("s").await);
+}
+
+// @spec REG-011
+#[tokio::test]
+async fn an_unpinned_session_registering_again_stays_unpinned() {
+    let d = Daemon::with_running(&[100]).await;
+    d.add("s", PANE, Some(100)).await;
+    d.add_from(json!("compact"), "s", PANE, Some(100)).await;
+    assert!(!d.is_pinned("s").await);
+}
+
+/// `/resume` from a pinned session to one that is still listed: the Claude in
+/// the pane is the pinned one, whatever the resumed session's own record says.
+// @spec REG-043, REG-028
+#[tokio::test]
+async fn an_unpinned_session_registering_again_can_take_over_a_pin() {
+    let d = Daemon::with_running(&[100]).await;
+    d.add("listed", "%8", Some(100)).await;
+    d.add("pinned", PANE, Some(100)).await;
+    d.pin("pinned").await;
+    d.resume("listed", PANE, Some(100)).await;
+    assert!(d.is_pinned("listed").await);
+    assert_eq!(d.listed().await, ["listed"]);
+}
+
+/// Pins session-state's anchor rule (SESS-001): real transitions set the
+/// anchors, and registering again leaves them alone though the state differs.
+// @spec REG-028, SESS-001
+#[tokio::test]
+async fn a_session_registering_again_keeps_the_anchors_its_state_changes_left() {
+    for source in ["startup", "resume", "clear", "compact"] {
+        let d = Daemon::with_running(&[100]).await;
+        let transcript = d.with_shifted_anchors().await;
+        transcript.append("u3");
+        d.add_with_transcript("s", source, &transcript).await;
+        assert_eq!(d.current_state("s").as_deref(), Some("active"), "{source}");
+        assert_eq!(d.anchors("s"), anchors("u1", "u2"), "{source}");
+
+        // The next transition shifts from the kept anchor.
+        d.set_state("s", "idle").await;
+        assert_eq!(d.anchors("s"), anchors("u2", "u3"), "{source}");
+    }
+}
+
+// @spec REG-028, SESS-001
+#[tokio::test]
+async fn a_different_transcript_path_does_not_change_the_anchors() {
+    let d = Daemon::with_running(&[100]).await;
+    let _first = d.with_shifted_anchors().await;
+    let moved = Transcript::with_entry("other");
+    d.add_with_transcript("s", "resume", &moved).await;
+    assert_eq!(d.anchors("s"), anchors("u1", "u2"));
+
+    let without_transcript = json!({"session_id": "s"});
+    d.post("/session-add", without_transcript).await;
+    assert_eq!(d.anchors("s"), anchors("u1", "u2"));
+}
+
+// @spec REG-028, SESS-001
+#[tokio::test]
+async fn null_anchors_stay_null_when_a_session_registers_again() {
+    let d = Daemon::with_running(&[100]).await;
+    let transcript = Transcript::unwritten();
+    d.add_with_transcript("s", "startup", &transcript).await;
+    assert_eq!(d.anchors("s"), (None, None));
+    transcript.append("u1");
+    d.add_with_transcript("s", "compact", &transcript).await;
+    assert_eq!(d.anchors("s"), (None, None));
+}
+
+// @spec SESS-001
+#[tokio::test]
+async fn a_new_session_id_does_not_take_the_old_ones_anchors() {
+    let d = Daemon::with_running(&[100]).await;
+    let _old = d.with_shifted_anchors().await;
+    let transcript = Transcript::with_entry("new-entry");
+    d.add_with_transcript("new", "clear", &transcript).await;
+    assert_eq!(d.listed().await, ["new"]);
+    assert_eq!(d.anchors("new"), (None, Some("new-entry".into())));
+}
+
+// @spec REG-006
+#[tokio::test]
+async fn registering_again_clears_what_the_request_omits() {
+    let d = Daemon::with_running(&[100]).await;
+    let first = json!({
+        "session_id": "s",
+        "transcript_path": "/nowhere/t.jsonl",
+        "cwd": "/nowhere",
+        "permission_mode": "plan",
+        "tmux_pane": PANE,
+        "terminal_app": "tmux",
+        "pid": 100,
+    });
+    d.post("/session-add", first).await;
+    d.post("/session-add", json!({"session_id": "s"})).await;
+    let status = d.status().await;
+    for field in [
+        "transcript_path",
+        "cwd",
+        "permission_mode",
+        "tmux_pane",
+        "terminal_app",
+        "pid",
+    ] {
+        assert_eq!(status["claudes"][0][field], Value::Null, "{field}");
+    }
+}
+
+/// Registers `s` again and runs `meanwhile` while that registration waits on
+/// its pane reading.
+async fn during_registration(
+    d: &Daemon,
+    transcript: &Transcript,
+    meanwhile: impl Future<Output = ()>,
+) {
+    let gate = Gate::default();
+    gate.install(d);
+    let register = d.add_with_transcript("s", "compact", transcript);
+    let interrupt = async {
+        gate.wait_for_readings(1).await;
+        meanwhile.await;
+        gate.release(0);
+    };
+    tokio::join!(register, interrupt);
+}
+
+// @spec REG-028
+#[tokio::test(flavor = "multi_thread")]
+async fn a_pin_changed_while_the_session_registers_again_is_kept() {
+    for pinned in [true, false] {
+        let d = Daemon::with_running(&[100]).await;
+        let transcript = d.with_shifted_anchors().await;
+        let set_pin = |pinned: bool| d.post("/pin", json!({"session_id": "s", "pinned": pinned}));
+        set_pin(!pinned).await;
+        during_registration(&d, &transcript, set_pin(pinned)).await;
+        assert_eq!(d.is_pinned("s").await, pinned);
+    }
+}
+
+// @spec REG-028
+#[tokio::test(flavor = "multi_thread")]
+async fn anchors_shifted_while_the_session_registers_again_are_kept() {
+    let d = Daemon::with_running(&[100]).await;
+    let transcript = d.with_shifted_anchors().await;
+    transcript.append("u3");
+    during_registration(&d, &transcript, d.set_state("s", "waiting_for_user")).await;
+    assert_eq!(d.anchors("s"), anchors("u2", "u3"));
+}
+
+// @spec REG-028, REG-011, SESS-001
+#[tokio::test(flavor = "multi_thread")]
+async fn a_session_removed_while_it_registers_again_is_stored_as_new() {
+    let d = Daemon::with_running(&[100]).await;
+    let transcript = d.with_shifted_anchors().await;
+    d.pin("s").await;
+    during_registration(&d, &transcript, d.remove("s")).await;
+    assert!(!d.is_pinned("s").await);
+    assert_eq!(d.anchors("s"), (None, Some("u2".into())));
+}
+
+// @spec REG-042
+#[tokio::test(flavor = "multi_thread")]
+async fn an_overtaken_registration_leaves_its_records_pin_and_anchors_alone() {
+    let d = Daemon::with_running(&[100]).await;
+    let mut record = common::session("s");
+    record.tmux_pane = Some("%9".into());
+    record.pinned = true;
+    record.prev_state_change_message_uuid = Some("u1".into());
+    record.last_state_change_message_uuid = Some("u2".into());
+    d.state.lock().unwrap().sessions.insert("s".into(), record);
+
+    let transcript = Transcript::with_entry("u3");
+    let gate = Gate::default();
+    gate.install(&d);
+    gate.release(1);
+    let overtaken = d.add_with_transcript("s", "compact", &transcript);
+    let newer = async {
+        gate.wait_for_readings(1).await;
+        d.resume("newer", PANE, Some(100)).await;
+        gate.release(0);
+    };
+    tokio::join!(overtaken, newer);
+
+    assert_eq!(d.listed().await, ["newer", "s"]);
+    assert!(d.is_pinned("s").await);
+    assert!(!d.is_pinned("newer").await);
+    assert_eq!(d.anchors("s"), anchors("u1", "u2"));
+}
+
+/// The registration arrives before the poller's snapshot but writes the record
+/// after it, so the poller's reading must not shift the anchors it kept.
+// @spec SESS-038, REG-028
+#[tokio::test(flavor = "multi_thread")]
+async fn a_poll_begun_during_registration_does_not_shift_the_kept_anchors() {
+    let d = Daemon::with_running(&[100]).await;
+    let transcript = d.with_shifted_anchors().await;
+    // Not a hook's doing, so that no grace window holds the poller back.
+    d.state.lock().unwrap().tracking.last_hook_at.clear();
+    transcript.append("u3");
+
+    let gate = Gate::default();
+    gate.0.0.lock().unwrap().shows = vec!["active", "waiting_for_user"];
+    gate.install(&d);
+    let polled = d.state.clone();
+    let mut poll = None;
+    let start_poll = async {
+        gate.wait_for_readings(1).await;
+        poll = Some(tokio::task::spawn_blocking(move || {
+            botsignal::state_poller::poll_state_shared(&polled);
+        }));
+        gate.wait_for_readings(2).await;
+        gate.release(0);
+    };
+    let register = d.add_with_transcript("s", "compact", &transcript);
+    tokio::join!(start_poll, register);
+    gate.release(1);
+    poll.unwrap().await.unwrap();
+
+    assert_eq!(d.current_state("s").as_deref(), Some("active"));
+    assert_eq!(d.anchors("s"), anchors("u1", "u2"));
 }

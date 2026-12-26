@@ -91,7 +91,7 @@ arrows:
       - pane-reading
       - session-state
     detail: session-registry.md
-    next: "Revisit REG-028 (currently deferred): a duplicate POST /session-add resets pinned and both state-change anchors, which the LLD records as a real defect rather than an accepted behaviour."
+    next: "Route session_add's tmux enrichment through the injectable state.tmux_resolver, so REG-009 is testable without a live tmux server."
     drift: null
 
   session-state:

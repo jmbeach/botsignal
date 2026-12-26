@@ -15,7 +15,7 @@ The `current_state` values, the hook and poller transitions that write them, cho
 - `docs/intent/session-state/session-state-design.md`
 
 ### EARS
-- `docs/intent/session-state/session-state-specs.md` (36 specs)
+- `docs/intent/session-state/session-state-specs.md` (41 specs)
 
 ### Tests
 - `tests/infer_session_state_tests.rs` — the inference rules, the largest test file in the segment
@@ -24,10 +24,11 @@ The `current_state` values, the hook and poller transitions that write them, cho
 - `tests/pane_state_source_tests.rs` — the pane-or-transcript choice, the hook grace window, pane ownership, permission mode from the pane, registration and discovery readings, source logging, and the poller's timing
 - `tests/anchor_notify_tests.rs`, `tests/anchor_state_update_tests.rs`, `tests/anchor_state_poller_tests.rs`, `tests/anchor_discovery_tests.rs` — the anchor shift on each of the four producers
 - `tests/suppress_notify_integration_tests.rs` — a suppressed notification still moves the state (`SESS-005`)
+- `tests/session_replacement_tests.rs` — the anchors a session keeps when it registers again
 - `tests/status_anchor_tests.rs` — both anchor fields always present in `GET /status`
 
 ### Code
-- `src/routes.rs` (`notify`, `state_update`, the compare-and-retry anchor blocks)
+- `src/routes.rs` (`notify`, `state_update`, the compare-and-retry anchor blocks; `store_registered`, which keeps the anchors of a session registering again)
 - `src/state_poller.rs` (`poll_state_shared`, `register_discovered`)
 - `src/models.rs` (`SessionTracking`, `State::pane_reader`)
 - `src/process_discovery.rs` (`infer_session_state`)
@@ -49,29 +50,28 @@ The `current_state` values, the hook and poller transitions that write them, cho
 | Category | Spec IDs | Implemented | Deferred | Gaps |
 |----------|----------|-------------|----------|------|
 | State model & registration | SESS-002, SESS-003, SESS-011 | 3 | 0 | 0 |
-| Hook-driven transitions | SESS-005 to SESS-010 | 6 | 0 | 0 |
+| Hook-driven transitions | SESS-005 to SESS-010, SESS-042 | 7 | 0 | 0 |
 | Transcript inference (fallback) | SESS-004, SESS-012 to SESS-017 | 7 | 0 | 0 |
-| State poller | SESS-018, SESS-019, SESS-033 | 3 | 0 | 0 |
+| State poller | SESS-018, SESS-019, SESS-033, SESS-040, SESS-041, SESS-043, SESS-044 | 7 | 0 | 0 |
 | State source selection | SESS-023 to SESS-027, SESS-034, SESS-036 to SESS-038 | 9 | 0 | 0 |
 | Pane ownership | SESS-028 to SESS-030, SESS-039 | 4 | 0 | 0 |
 | Permission mode from the pane | SESS-031, SESS-035 | 2 | 0 | 0 |
 | Bookkeeping | SESS-032 | 1 | 0 | 0 |
 | State-change anchors | SESS-001 | 1 | 0 | 0 |
 
-**Summary:** 36 of 36 specs implemented; no open gaps.
+**Summary:** 41 of 41 specs implemented; no open gaps.
 
 ## Key Findings
 
 1. **A fallback session can stay `active` forever.** On the transcript fallback, a session whose last meaningful entry is a user message reads `active` until the transcript changes. Sessions with a readable pane are not affected; the fallback's known misreadings are accepted (`docs/decisions/pane-output-drives-session-state.md`).
 2. **The anchor names read backwards.** Consumers wanting "messages since the last state change" must read `prev_state_change_message_uuid`; `last_…` is the newest anchor and becomes `prev` on the next shift. Reading the wrong one returns a nearly empty response, silently. The activity-window docs and specs are written accordingly.
-3. **`session_add` overwrites a session wholesale**, resetting both anchors and the registry's `pinned` flag, so a re-fired `SessionStart` hook silently discards the activity window (see `REG-028` in `session-registry.md`).
-4. **The compare-and-retry anchor blocks are duplicated and ABA-blind** — roughly 50 near-identical lines in `notify` and `state_update` (`routes.rs`), and a value that changed away and back between snapshot and re-check is invisible to the race re-check.
-5. **`read_last_message_uuid` scans the entire transcript on every real transition** — one of two full-file reads on a hot path (the other is `read_last_lines` on every `GET /status`), against inference's 128 KB tail next to it. Tracked in the transcripts segment as `TRANS-013`.
-6. **Poller failures are silent** — `stat()`/mtime errors and sessions vanishing between phases are swallowed with no logging, so a permanently unreadable transcript is invisible.
-7. **A dropped apply also drops its mtime**, so `last_updated` stays behind and the next tick redoes the inference.
-8. **`last_updated` means "last hook or poll touched me", not "last state change"** — idempotent same-state calls refresh it and still broadcast a `StateChanged` (`SESS-010`), and the poller writes the transcript mtime for a change it took from the transcript but the current time for one it took from the pane (`REG-025`).
-9. **Two producers, two event types** — hook transitions broadcast `StateChanged`, poller transitions broadcast `SessionUpdated` with the full session. A client must handle both shapes.
-10. **The doc comment on `infer_session_state` claims a 16 KB tail; the code reads 128 KB** — and `TRANS-012` documents the 128 KB figure.
+3. **The compare-and-retry anchor blocks are duplicated and ABA-blind** — roughly 50 near-identical lines in `notify` and `state_update` (`routes.rs`), and a value that changed away and back between snapshot and re-check is invisible to the race re-check.
+4. **`read_last_message_uuid` scans the entire transcript on every real transition** — one of two full-file reads on a hot path (the other is `read_last_lines` on every `GET /status`), against inference's 128 KB tail next to it. Tracked in the transcripts segment as `TRANS-013`.
+5. **Poller failures are silent** — `stat()`/mtime errors and sessions vanishing between phases are swallowed with no logging, so a permanently unreadable transcript is invisible.
+6. **A dropped apply also drops its mtime**, so `last_updated` stays behind and the next tick redoes the inference.
+7. **`last_updated` means "last hook or poll touched me", not "last state change"** — idempotent same-state calls refresh it and still broadcast a `StateChanged` (`SESS-010`), and the poller writes the transcript mtime for a change it took from the transcript but the current time for one it took from the pane (`REG-025`).
+8. **Two producers, two event types** — hook transitions broadcast `StateChanged`, poller transitions broadcast `SessionUpdated` with the full session. A client must handle both shapes.
+9. **The doc comment on `infer_session_state` claims a 16 KB tail; the code reads 128 KB** — and `TRANS-012` documents the 128 KB figure.
 
 ## Work Required
 
