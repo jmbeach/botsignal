@@ -76,7 +76,7 @@ pub struct SessionTracking {
     /// Pane ID → the session that owns it (SESS-028).
     pub pane_owners: HashMap<String, String>,
     /// Session ID → when a `/notify` or `/state-update` for it was last
-    /// handled successfully (SESS-025).
+    /// handled successfully (SESS-025, SESS-049).
     pub last_hook_at: HashMap<String, std::time::Instant>,
     /// Session ID → the source its latest poll used (SESS-026).
     pub last_source: HashMap<String, StateSource>,

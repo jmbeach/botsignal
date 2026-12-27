@@ -210,6 +210,14 @@ fn store_registered(s: &mut crate::models::State, mut session: Session, arrival:
         if s.tracking
             .hook_handled_since(&session.session_id, arrival.at)
         {
+            if session.current_state != record.current_state {
+                debug!(
+                    session_id = %session.session_id,
+                    discarded_state = ?session.current_state,
+                    kept_state = ?record.current_state,
+                    "registration kept the state of a hook handled while it was under way"
+                );
+            }
             session.current_state.clone_from(&record.current_state);
         }
         if record.tmux_pane != session.tmux_pane {
