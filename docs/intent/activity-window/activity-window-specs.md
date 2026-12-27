@@ -12,7 +12,7 @@ prefix: MSGS
 ## Unreadable transcripts and lines
 
 - [x] **MSGS-004**: If any read of the session's transcript fails after the file was opened for `GET /sessions/:session_id/messages-since-state-change`, then the system shall attempt no further read for that request and shall respond `200 OK` with `anchor_uuid` set to the session's `prev_state_change_message_uuid`, `anchor_found: false`, and an empty `messages`, whether or not that anchor is null or was among the entries read before the failure.
-- [x] **MSGS-005**: If a transcript read for `GET /sessions/:session_id/messages-since-state-change` fails as described in `MSGS-004`, then the system shall report the failure as `TRANS-022` requires.
+- [x] **MSGS-005**: If the session's transcript cannot be opened for `GET /sessions/:session_id/messages-since-state-change` for any reason other than that it does not exist, or a read of it fails as described in `MSGS-004`, then the system shall report the failure as `TRANS-022` requires.
 - [x] **MSGS-006**: When a transcript line read for `GET /sessions/:session_id/messages-since-state-change` is not valid UTF-8 or not valid JSON, the system shall leave that line out and continue with the next one.
 - [x] **MSGS-007**: If the session's transcript is cut shorter while it is being read for `GET /sessions/:session_id/messages-since-state-change`, then the system shall treat the point where the file now ends as the end of the transcript, not as a failed read (`MSGS-004`).
 

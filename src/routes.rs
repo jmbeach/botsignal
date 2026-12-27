@@ -1,5 +1,4 @@
 use std::collections::HashMap;
-use std::fs::File;
 use std::io::{self, BufRead, BufReader};
 use std::net::IpAddr;
 use std::sync::Arc;
@@ -14,7 +13,8 @@ use tracing::{debug, info};
 
 use crate::models::*;
 use crate::process_discovery::{
-    read_last_lines, read_last_message_uuid, report_failed_read, resolve_git_branch,
+    open_transcript, read_last_lines, read_last_message_uuid, report_failed_read,
+    resolve_git_branch,
 };
 
 fn populate_last_lines(session: &mut Session) {
@@ -644,12 +644,13 @@ pub async fn messages_since_state_change(
 }
 
 /// Returns every entry of a transcript, or `None` if the file cannot be opened
-/// or any read of it fails. A failed read is reported.
+/// or any read of it fails. Either is reported, unless the file does not exist.
 // @spec MSGS-004, MSGS-005
 fn read_jsonl_entries(path: &str) -> Option<Vec<serde_json::Value>> {
-    let file = File::open(path).ok()?;
+    let path = std::path::Path::new(path);
+    let file = open_transcript(path)?;
     parse_entries(BufReader::new(file))
-        .inspect_err(|error| report_failed_read(std::path::Path::new(path), error))
+        .inspect_err(|error| report_failed_read(path, error))
         .ok()
 }
 

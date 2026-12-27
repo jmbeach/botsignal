@@ -30,7 +30,7 @@ The `GET /sessions/:session_id/messages-since-state-change` endpoint — the tra
 
 **Key Components:**
 1. Anchor resolution — the session's `prev_state_change_message_uuid`, located by scanning the transcript for a matching `uuid`.
-2. `read_jsonl_entries` — parses the transcript, skipping lines that fail to parse. A failed read ends it, is reported on stderr (`TRANS-022`), and makes the whole transcript unreadable.
+2. `read_jsonl_entries` — parses the transcript, skipping lines that fail to parse. A failed read ends it and makes the whole transcript unreadable. That, or a failed open of a file that exists, is reported on stderr (`TRANS-022`).
 3. The response — `{session_id, anchor_uuid, anchor_found, messages}`, with `messages` returned raw and unfiltered from the anchor to the end of file.
 
 ## EARS Coverage

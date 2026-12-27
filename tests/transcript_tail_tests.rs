@@ -286,6 +286,8 @@ fn a_failed_read_is_reported_once_per_path() {
                 read_last_message_uuid(path.to_str().unwrap());
             }
         }
+        read_last_lines(&root.join("plain/preview"));
+        read_last_message_uuid(root.join("plain/anchor").to_str().unwrap());
         return;
     }
 
@@ -294,6 +296,8 @@ fn a_failed_read_is_reported_once_per_path() {
         std::fs::create_dir(root.path().join(name)).unwrap();
     }
     std::fs::write(root.path().join("damaged"), b"\xff\nnot json\n").unwrap();
+    // A path below a plain file cannot be opened, even by root.
+    std::fs::write(root.path().join("plain"), "").unwrap();
     let output = std::process::Command::new(std::env::current_exe().unwrap())
         .args(["--exact", "a_failed_read_is_reported_once_per_path"])
         .arg("--nocapture")
@@ -304,9 +308,9 @@ fn a_failed_read_is_reported_once_per_path() {
     let stderr = String::from_utf8(output.stderr).unwrap();
     assert!(output.status.success(), "{stderr}");
 
-    let error = std::fs::read(root.path()).unwrap_err().to_string();
-    for name in ["first", "second"] {
+    for name in ["first", "second", "plain/preview", "plain/anchor"] {
         let path = root.path().join(name);
+        let error = std::fs::read(&path).unwrap_err().to_string();
         let lines: Vec<&str> = stderr
             .lines()
             .filter(|line| line.contains(path.to_str().unwrap()))
@@ -316,7 +320,8 @@ fn a_failed_read_is_reported_once_per_path() {
         for part in [
             error.as_str(),
             "message preview and activity window may be incomplete or empty",
-            "probably a gap in botsignal's transcript reading",
+            "Check that this path is a readable transcript file; if it is, \
+             this is probably a gap in botsignal's transcript reading",
         ] {
             assert!(lines[0].contains(part), "{part}: {stderr}");
         }

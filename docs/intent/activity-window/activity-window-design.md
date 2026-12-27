@@ -35,7 +35,7 @@ A transcript can open and then fail while being read. A path that names a direct
 
 A failure at any point makes the whole transcript unreadable: entries already read are discarded, even when the anchor is among them. The file is read forward, so the entries lost to a failure are the newest ones, and a response holding the rest with `anchor_found: true` would look like a complete window.
 
-A failed read is not routine, and probably means the transcript code has a gap. It is therefore reported on stderr through the report the transcript readers share, which prints one line per transcript path. If another reader has already reported the path, this endpoint prints nothing more. A file that cannot be opened is not reported, and neither is a dropped line: the last line of a live transcript is routinely half-written.
+A failed read is not routine, and neither is a file that exists but cannot be opened, for example because permission is denied. The response looks the same as for a missing file, so either failure is reported on stderr through the report the transcript readers share, which prints one line per transcript path. If another reader has already reported the path, this endpoint prints nothing more. A file that does not exist is not reported, because a new session's transcript may not have been written yet. Neither is a dropped line: the last line of a live transcript is routinely half-written.
 
 Nothing is remembered between requests except that the path has been reported. The next request reads the file again and returns the full window if the read succeeds. A file that is cut shorter during a read has not failed; the window ends where the file now ends.
 
@@ -97,7 +97,7 @@ Only the anchor line itself is excluded, and only lines that are empty or not va
 
 - The window starts at the older of the two state-change anchors (`session-state` § State-change anchors, SESS-001). Unpinned: the endpoint's tests set the anchors themselves instead of driving transitions.
 - The transcript to read is the one named by the session record (`session-registry` § The `Session` record, REG-001). Pinned by `messages_since_reads_prev_anchor_not_last` in `tests/messages_since_state_change_tests.rs`.
-- A failed read of the transcript is reported through the report all transcript readers share (`transcripts` § Reporting a failed read, TRANS-022, TRANS-023). Pinned by `a_failed_read_shares_the_once_per_path_report` in `tests/messages_since_state_change_tests.rs`.
+- A transcript that exists but cannot be opened or read is reported through the report all transcript readers share (`transcripts` § Reporting a failed read, TRANS-022, TRANS-023). Pinned by `a_failed_read_shares_the_once_per_path_report` in `tests/messages_since_state_change_tests.rs`.
 
 ## Decisions & Alternatives
 

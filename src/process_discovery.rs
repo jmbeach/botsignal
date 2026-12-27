@@ -664,7 +664,7 @@ fn join_pieces(beginning: &[u8], pieces: &mut Vec<Vec<u8>>) -> Vec<u8> {
 /// Writes a failed transcript read to stderr, once per path: the preview is read
 /// for every session on every `GET /status`. Names both effects whichever read
 /// failed, because no second line follows for the other.
-// @spec TRANS-022, TRANS-023, TRANS-024
+// @spec TRANS-022, TRANS-023
 pub(crate) fn report_failed_read(path: &Path, error: &io::Error) {
     static REPORTED: LazyLock<Mutex<HashSet<PathBuf>>> = LazyLock::new(Default::default);
 
@@ -673,21 +673,45 @@ pub(crate) fn report_failed_read(path: &Path, error: &io::Error) {
         // stderr rather than `tracing`, so RUST_LOG cannot hide it.
         eprintln!(
             "Error: could not read the transcript {}: {error}. The session's message preview and \
-             activity window may be incomplete or empty. This is probably a gap in botsignal's \
-             transcript reading. Further failures on this file are not reported.",
+             activity window may be incomplete or empty. Check that this path is a readable \
+             transcript file; if it is, this is probably a gap in botsignal's transcript \
+             reading. Further failures on this file are not reported.",
             path.display()
         );
     }
+}
+
+/// Opens a transcript, reporting a failure unless the file does not exist: a new
+/// session's transcript may not have been written yet.
+// @spec TRANS-022, TRANS-024
+pub(crate) fn open_transcript(path: &Path) -> Option<File> {
+    File::open(path)
+        .inspect_err(|error| {
+            if error.kind() != io::ErrorKind::NotFound {
+                report_failed_read(path, error);
+            }
+        })
+        .ok()
+}
+
+/// Opens a transcript to be read from its end, and takes its length.
+fn open_with_length(path: &Path) -> Option<(File, u64)> {
+    let file = open_transcript(path)?;
+    let metadata = file
+        .metadata()
+        .inspect_err(|error| report_failed_read(path, error))
+        .ok()?;
+    Some((file, metadata.len()))
 }
 
 /// Returns the uuid of the newest transcript entry that has one, or `None` if
 /// the file cannot be opened, holds no such entry, or fails while being read.
 // @spec TRANS-006, TRANS-007, TRANS-008
 pub fn read_last_message_uuid(transcript_path: &str) -> Option<String> {
-    let file = File::open(transcript_path).ok()?;
-    let len = file.metadata().ok()?.len();
+    let path = Path::new(transcript_path);
+    let (file, len) = open_with_length(path)?;
     newest_uuid(file, len).unwrap_or_else(|error| {
-        report_failed_read(Path::new(transcript_path), &error);
+        report_failed_read(path, &error);
         None
     })
 }
@@ -715,8 +739,7 @@ pub fn newest_uuid<R: Read + Seek>(source: R, len: u64) -> io::Result<Option<Str
 /// if it cannot be opened or a read fails before any message is found.
 // @spec TRANS-001, TRANS-002, TRANS-003, TRANS-004, TRANS-005, TRANS-016, TRANS-021
 pub fn read_last_lines(path: &Path) -> Option<Vec<serde_json::Value>> {
-    let file = File::open(path).ok()?;
-    let len = file.metadata().ok()?.len();
+    let (file, len) = open_with_length(path)?;
     let (messages, outcome) = newest_messages(file, len);
     if let Err(error) = outcome {
         report_failed_read(path, &error);

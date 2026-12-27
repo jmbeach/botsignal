@@ -619,6 +619,8 @@ fn a_failed_read_shares_the_once_per_path_report() {
         preview("preview-first");
         window("preview-first");
         preview("preview-only");
+        window("plain/window");
+        window("plain/window");
         window("absent");
         window("damaged");
         return;
@@ -629,6 +631,8 @@ fn a_failed_read_shares_the_once_per_path_report() {
         std::fs::create_dir(root.path().join(name)).unwrap();
     }
     std::fs::write(root.path().join("damaged"), b"\xff\nnot json\n").unwrap();
+    // A path below a plain file cannot be opened, even by root.
+    std::fs::write(root.path().join("plain"), "").unwrap();
     let output = std::process::Command::new(std::env::current_exe().unwrap())
         .args(["--exact", "a_failed_read_shares_the_once_per_path_report"])
         .arg("--nocapture")
@@ -649,6 +653,7 @@ fn a_failed_read_shares_the_once_per_path_report() {
     let expected = line_for("preview-only");
     assert_eq!(line_for("window-first"), expected);
     assert_eq!(line_for("preview-first"), expected);
+    line_for("plain/window");
     assert!(!stderr.contains("absent"), "{stderr}");
     assert!(!stderr.contains("damaged"), "{stderr}");
 }

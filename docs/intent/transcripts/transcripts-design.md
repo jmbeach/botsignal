@@ -61,13 +61,13 @@ A reader never holds the whole transcript as parsed JSON: it keeps one block, th
 
 ## Reporting a failed read
 
-A transcript that opens but then fails to read is not routine, and probably means the transcript code has a gap. The person running the daemon should see it in the terminal. The preview read, the anchor read and the activity window's full-file read share one report:
+A transcript that exists but cannot be read is not routine. The path may name something other than a transcript, the daemon may lack permission or have run out of file descriptors, the disk may have failed, or the transcript code may have a gap. The person running the daemon should see it in the terminal, whether the failure comes when opening the file, when reading its length, or later. The preview read, the anchor read and the activity window's full-file read share one report:
 
 - **One line per path.** Whichever read first fails on a path writes the line; later failures on that path, by any of the three, stay quiet for as long as the daemon runs.
 - **It stands out from the log.** The line goes to stderr, where `RUST_LOG` cannot hide it, and starts with `Error:`, which request logging never does. It carries no colour, because under `cargo make watch` the daemon's output is piped.
-- **It says what is affected.** The line names the path and the error, says that the session's message preview and activity window may be incomplete or empty, and says that this is probably a gap in botsignal's transcript reading. It names both effects whichever read failed, because no second line follows for the other.
+- **It says what is affected.** The line names the path and the error, says that the session's message preview and activity window may be incomplete or empty, and tells the reader to check that the path is a readable transcript file. If it is, the line says, this is probably a gap in botsignal's transcript reading. It names both effects whichever read failed, because no second line follows for the other.
 
-Skipped lines and files that cannot be opened are not reported: a half-written last line is routine, and a preview without its file is already left out.
+Skipped lines and files that do not exist are not reported. Both are routine: the last line of a live transcript is often half-written, and a new session's transcript may not have been written yet.
 
 ## Consumers
 
@@ -97,6 +97,7 @@ Every one of these is called with the mutex released; no transcript read happens
 | Malformed-line policy | Skip silently, keep scanning | Fail the read; log each bad line | [inferred] The last line of a live transcript is routinely half-written; treating that as an error would make every reader fail intermittently on exactly the sessions that are most active. Logging would be per-line noise at poll cadence. |
 | Failure signalling | Return the empty answer (`None` / `vec![]` / `"active"`), never `Result` | Propagate `io::Error` to callers | [inferred] Every caller's recovery from a bad transcript is identical — carry on without the value — so the error type would be ceremony at every call site. |
 | Reporting a failed read | One stderr line per transcript path, with the error, shared by the preview, anchor and activity-window reads | A `tracing` warning on every failure; staying silent; a separate record for each reader | HLD tenet *degrade loudly, never silently*: a failed read is not routine, unlike a half-written line. `RUST_LOG` can hide a log line. The preview is read for every session on every `GET /status`, so reporting each failure would flood the output. Separate records would print several lines about one bad file. |
+| Which failed opens to report | All except a file that does not exist | None; permission failures only | HLD tenet *degrade loudly, never silently* names absent permission. The activity window answers a failed open as it does a missing file, so without the line nothing tells them apart. A missing file is routine for a new session. |
 | A read that fails before any message is found | Same result as a missing file | An empty list | An empty list says the session has not said anything yet, which a failed read cannot know. |
 | Empty vs unopenable in `read_last_lines` | Distinguish: `Some(vec![])` vs `None` | Collapse both to `None` | An empty transcript is an expected state for a just-started session; a missing one is a wrong path. `/status` consumers can render those differently. |
 | Tail size for inference | 128 KB fixed | 16 KB; whole file; adaptive growth | [inferred] Large enough that a verdict-bearing entry is essentially always inside it even with long tool outputs, small enough to be one cheap read at 2-second cadence. |
