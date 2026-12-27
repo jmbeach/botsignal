@@ -21,8 +21,10 @@ pub trait Platform: Send + Sync + 'static {
     fn should_suppress_notification(&self, tmux_pane: Option<&str>, terminal_app: &str) -> bool;
     fn dismiss_notification(&self, session_id: &str);
     /// Dismiss as `dismiss_notification` does, unless a send for the session
-    /// began at or after `before`. The default keeps no send times and
-    /// dismisses unconditionally.
+    /// began at or after `before`. A send that began earlier and is still
+    /// under way is taken down once it has handed its notification to the OS.
+    /// The default keeps no send times, dismisses unconditionally, and cannot
+    /// cover a send under way.
     fn dismiss_notification_sent_before(&self, session_id: &str, before: std::time::Instant) {
         let _ = before;
         self.dismiss_notification(session_id);

@@ -50,15 +50,37 @@ fn record_sent(
     list.push_back(entry);
 }
 
-/// Dismiss a session's notification: ask Notification Center to remove its
-/// group (whether or not the queue knows of one) and forget its queue entries.
+/// Dismiss a session's notification: drop its queue entries, which kills
+/// their `alerter` children so none can post afterwards, then ask
+/// Notification Center to remove its group (whether or not the queue knew of
+/// one), taking down whatever had already posted. `remove` is handed the queue
+/// as it stands when it runs.
 fn dismiss_in(
     list: &mut VecDeque<InternalPendingNotification>,
     session_id: &str,
-    remove: impl FnOnce(&str),
+    remove: impl FnOnce(&str, &VecDeque<InternalPendingNotification>),
 ) {
-    remove(session_id);
     remove_pending_for_session(list, session_id);
+    remove(session_id, list);
+}
+
+/// Record a late dismissal's time for the session, keeping the latest.
+fn record_late_dismissal(late: &mut HashMap<String, Instant>, session_id: &str, before: Instant) {
+    late.entry(session_id.to_string())
+        .and_modify(|t| *t = (*t).max(before))
+        .or_insert(before);
+}
+
+/// Whether a send that began at `this_send_began`, now queued, must take its
+/// own notification down: it is still the session's latest send, and a late
+/// dismissal later than its start ran while it was under way.
+fn should_retract(
+    latest_send_began: Option<Instant>,
+    this_send_began: Instant,
+    latest_late_dismissal: Option<Instant>,
+) -> bool {
+    latest_send_began == Some(this_send_began)
+        && latest_late_dismissal.is_some_and(|dismissed| dismissed > this_send_began)
 }
 
 /// Whether a late dismissal observed at `before` may remove the session's
@@ -161,11 +183,19 @@ fn evaluate_poll(
     }
 }
 
+/// Per-session times that late dismissals and sends compare under one lock.
+#[derive(Default)]
+struct SendTimes {
+    /// When the latest send for each session began.
+    began: HashMap<String, Instant>,
+    /// The latest `before` of a `dismiss_notification_sent_before` that dismissed.
+    late_dismissed: HashMap<String, Instant>,
+}
+
 pub struct MacPlatform {
     pending: Arc<Mutex<VecDeque<InternalPendingNotification>>>,
-    /// When the latest send for each session began. Taken before `pending`
-    /// whenever both are held.
-    send_began: Mutex<HashMap<String, Instant>>,
+    /// Taken before `pending` whenever both are held.
+    send_times: Mutex<SendTimes>,
     command_runner: Arc<dyn CommandRunner>,
 }
 
@@ -173,8 +203,27 @@ impl MacPlatform {
     pub fn new(command_runner: impl CommandRunner + 'static) -> Self {
         Self {
             pending: Arc::new(Mutex::new(VecDeque::new())),
-            send_began: Mutex::new(HashMap::new()),
+            send_times: Mutex::new(SendTimes::default()),
             command_runner: Arc::new(command_runner),
+        }
+    }
+
+    /// A send that was under way when a late dismissal covering it ran takes
+    /// its own notification down once it is queued.
+    // @spec PLAT-MAC-035
+    fn retract_if_dismissed_while_under_way(&self, session_id: &str, began: Instant) {
+        // Held through the dismissal, so no newer send can begin between the
+        // check and the removal.
+        let times = self.send_times.lock().unwrap_or_else(|e| e.into_inner());
+        if should_retract(
+            times.began.get(session_id).copied(),
+            began,
+            times.late_dismissed.get(session_id).copied(),
+        ) {
+            eprintln!(
+                "[botsignal] Session {session_id} was dismissed while its notification was being sent; removing it"
+            );
+            self.dismiss_notification(session_id);
         }
     }
 }
@@ -199,10 +248,12 @@ impl Platform for MacPlatform {
     ) {
         // Record when this send began, so a late dismissal observed before it
         // spares it (PLAT-MAC-033); then dismiss the session's current one.
-        self.send_began
+        let began = Instant::now();
+        self.send_times
             .lock()
             .unwrap_or_else(|e| e.into_inner())
-            .insert(session_id.to_string(), Instant::now());
+            .began
+            .insert(session_id.to_string(), began);
         self.dismiss_notification(session_id);
 
         let alerter = build_alerter(title, subtitle, message, session_id, sound);
@@ -233,6 +284,8 @@ impl Platform for MacPlatform {
                     },
                 );
                 eprintln!("[botsignal] Pending notifications: {}", list.len());
+                drop(list);
+                self.retract_if_dismissed_while_under_way(session_id, began);
             }
             Err(e) => {
                 eprintln!("[botsignal] Failed to send notification: {:?}", e);
@@ -240,23 +293,25 @@ impl Platform for MacPlatform {
         }
     }
 
-    // @spec PLAT-MAC-028
-    // @spec PLAT-MAC-033
+    // @spec PLAT-MAC-033, PLAT-MAC-034
     fn dismiss_notification_sent_before(&self, session_id: &str, before: Instant) {
         // Held through the dismissal, so no send for the session can begin
-        // between the check and the removal.
-        let began = self.send_began.lock().unwrap_or_else(|e| e.into_inner());
-        if may_dismiss(began.get(session_id).copied(), before) {
+        // between the check and the removal, and no queued send can run its
+        // own check (PLAT-MAC-035) in between either.
+        let mut times = self.send_times.lock().unwrap_or_else(|e| e.into_inner());
+        if may_dismiss(times.began.get(session_id).copied(), before) {
             self.dismiss_notification(session_id);
+            record_late_dismissal(&mut times.late_dismissed, session_id, before);
         }
     }
 
+    // @spec PLAT-MAC-028
     fn dismiss_notification(&self, session_id: &str) {
         let mut list = self.pending.lock().unwrap_or_else(|e| {
             eprintln!("[botsignal] Recovered poisoned mutex in dismiss_notification");
             e.into_inner()
         });
-        dismiss_in(&mut list, session_id, |id| {
+        dismiss_in(&mut list, session_id, |id, _| {
             if let Err(e) = alerter_rs::Alerter::remove(id) {
                 eprintln!(
                     "[botsignal] Failed to remove notification for session {}: {:?}",
@@ -1088,10 +1143,12 @@ fn click_window_titlebar(window_ref: accessibility_sys::AXUIElementRef) {
 
 #[cfg(test)]
 mod tests {
+    use std::collections::HashMap;
+
     use super::{
         InternalPendingNotification, MAX_PENDING, MAX_POLL_ERRORS, PollOutcome, dismiss_in,
-        evaluate_poll, has_pending_in, may_dismiss, record_sent,
-        should_suppress_notification_internal,
+        evaluate_poll, has_pending_in, may_dismiss, record_late_dismissal, record_sent,
+        should_retract, should_suppress_notification_internal,
     };
     use crate::tmux::CommandRunner;
     use alerter_rs::{AlerterError, AlerterResponse};
@@ -1363,9 +1420,67 @@ mod tests {
     fn dismissing_removes_the_session_from_notification_center_and_the_queue() {
         let mut list = queue(&[("a", "idle"), ("b", "idle")]);
         let mut removed = Vec::new();
-        dismiss_in(&mut list, "a", |id| removed.push(id.to_string()));
+        dismiss_in(&mut list, "a", |id, _| removed.push(id.to_string()));
         assert_eq!(removed, vec!["a".to_string()]);
         assert_eq!(sessions(&list), vec![("b".into(), "idle".into())]);
+    }
+
+    // @spec PLAT-MAC-028
+    #[test]
+    fn dismissing_ends_the_sessions_queued_entries_before_asking_notification_center() {
+        let mut list = queue(&[("a", "idle"), ("b", "idle")]);
+        let mut seen_at_removal = Vec::new();
+        dismiss_in(&mut list, "a", |_, queued| {
+            seen_at_removal = sessions(queued)
+        });
+        assert_eq!(seen_at_removal, vec![("b".into(), "idle".into())]);
+    }
+
+    // @spec PLAT-MAC-034
+    #[test]
+    fn a_late_dismissal_is_recorded_unless_a_later_one_already_is() {
+        let t = std::time::Instant::now();
+        let later = t + std::time::Duration::from_millis(5);
+        let mut late = HashMap::new();
+        record_late_dismissal(&mut late, "a", t);
+        assert_eq!(late.get("a"), Some(&t), "first dismissal recorded");
+        record_late_dismissal(&mut late, "a", later);
+        assert_eq!(late.get("a"), Some(&later), "a later dismissal replaces it");
+        record_late_dismissal(&mut late, "a", t);
+        assert_eq!(late.get("a"), Some(&later), "an earlier one does not");
+        assert_eq!(late.get("b"), None, "other sessions untouched");
+    }
+
+    // @spec PLAT-MAC-035
+    #[test]
+    fn a_queued_send_retracts_itself_only_after_a_later_late_dismissal_while_still_latest() {
+        let start = std::time::Instant::now();
+        let before = start - std::time::Duration::from_millis(5);
+        let after = start + std::time::Duration::from_millis(5);
+        assert!(
+            should_retract(Some(start), start, Some(after)),
+            "dismissed while under way"
+        );
+        assert!(
+            !should_retract(Some(start), start, None),
+            "no late dismissal recorded"
+        );
+        assert!(
+            !should_retract(Some(start), start, Some(start)),
+            "dismissal at the send's start spares it"
+        );
+        assert!(
+            !should_retract(Some(start), start, Some(before)),
+            "dismissal before the send began"
+        );
+        assert!(
+            !should_retract(
+                Some(after),
+                start,
+                Some(after + std::time::Duration::from_millis(1))
+            ),
+            "a later send has started; it does the check"
+        );
     }
 
     // @spec PLAT-MAC-028
@@ -1373,7 +1488,7 @@ mod tests {
     fn dismissing_a_session_with_nothing_queued_still_asks_notification_center() {
         let mut list = queue(&[("b", "idle")]);
         let mut removed = Vec::new();
-        dismiss_in(&mut list, "a", |id| removed.push(id.to_string()));
+        dismiss_in(&mut list, "a", |id, _| removed.push(id.to_string()));
         assert_eq!(removed, vec!["a".to_string()]);
         assert_eq!(list.len(), 1);
     }
