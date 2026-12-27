@@ -115,6 +115,14 @@ impl SessionTracking {
         self.record_write(session_id);
     }
 
+    /// Whether a hook-driven request has written the session's state since
+    /// `at`.
+    pub fn hook_handled_since(&self, session_id: &str, at: std::time::Instant) -> bool {
+        self.last_hook_at
+            .get(session_id)
+            .is_some_and(|handled| *handled > at)
+    }
+
     /// Record that a request wrote a session's record, so a poller update
     /// decided from an earlier snapshot is dropped (SESS-038).
     pub fn record_write(&mut self, session_id: &str) {
@@ -156,6 +164,8 @@ impl SessionTracking {
 pub struct Arrival {
     /// The request's position among all registrations.
     pub number: u64,
+    /// When the request arrived.
+    pub at: std::time::Instant,
     /// Whether its `source` says that the session continues in the process of
     /// an earlier one, as after `/resume` or `/clear`.
     pub continues_session: bool,

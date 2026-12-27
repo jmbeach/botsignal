@@ -8,7 +8,8 @@ prefix: SESS
 ## State model & registration
 
 - [x] **SESS-002**: The system shall track a `current_state` for each session, taking one of the four session states the HLD names (`docs/high-level-design.md` § Approach, *Session states*): `active`, `idle`, `waiting_for_user` or `waiting_for_permission`; the field MAY be null for sessions inserted without inference.
-- [x] **SESS-003**: When a session is registered via `POST /session-add`, the system shall set `current_state` from a pane reading of its tmux pane when it owns that pane (SESS-028) and the reading reports a state, otherwise by transcript inference when a transcript path is supplied, and otherwise to `active`.
+- [x] **SESS-003**: When a session is registered via `POST /session-add`, unless SESS-049 keeps its recorded state, the system shall set `current_state` from a pane reading of its tmux pane when it owns that pane (SESS-028) and the reading reports a state, otherwise by transcript inference when a transcript path is supplied, and otherwise to `active`.
+- [x] **SESS-049**: If, between the arrival of a `POST /session-add` request and the moment it stores the session, the system wrote that session's `current_state` for a `/notify` or `/state-update` request, whether or not the write changed the state, and the session has had a record ever since that write, then the system shall store the session with the `current_state` that its record holds at that moment, whatever wrote that value.
 - [x] **SESS-011**: When a session is discovered at daemon startup, the system shall set `current_state` from a pane reading of its tmux pane when it owns that pane (SESS-028) and the reading reports a state, otherwise by transcript inference when it has a transcript path, and otherwise to `active`, taking one pane reading per session for both its state and its permission mode (DISC-017), with the readings for different sessions taken concurrently.
 
 ## Hook-driven transitions

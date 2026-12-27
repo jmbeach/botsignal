@@ -868,7 +868,8 @@ async fn an_unpinned_session_registering_again_can_take_over_a_pin() {
 
 /// Pins session-state's anchor rule (SESS-001): real transitions set the
 /// anchors, and registering again leaves them alone though the state differs.
-// @spec REG-028, SESS-001
+/// The hook just before the registration does not hold the state (SESS-049).
+// @spec REG-028, SESS-001, SESS-003, SESS-049
 #[tokio::test]
 async fn a_session_registering_again_keeps_the_anchors_its_state_changes_left() {
     for source in ["startup", "resume", "clear", "compact"] {
@@ -989,6 +990,161 @@ async fn anchors_shifted_while_the_session_registers_again_are_kept() {
     transcript.append("u3");
     during_registration(&d, &transcript, d.set_state("s", "waiting_for_user")).await;
     assert_eq!(d.anchors("s"), anchors("u2", "u3"));
+}
+
+impl Daemon {
+    async fn notify(&self, id: &str, notification_type: &str) {
+        let body = json!({
+            "session_id": id,
+            "title": "t",
+            "message": "m",
+            "notification_type": notification_type,
+            "tmux_pane": PANE,
+        });
+        self.post("/notify", body).await;
+    }
+}
+
+/// Pins session-state's rule (SESS-049) for the record this segment rebuilds.
+/// The registration itself reads `active` from the transcript.
+// @spec SESS-049, REG-006
+#[tokio::test(flavor = "multi_thread")]
+async fn a_hook_handled_while_the_session_registers_again_keeps_its_state() {
+    // `idle` repeats the state the session already has.
+    for (path, value, kept) in [
+        ("/state-update", "waiting_for_user", "waiting_for_user"),
+        ("/state-update", "idle", "idle"),
+        ("/notify", "permission_prompt", "waiting_for_permission"),
+        ("/notify", "stop", "idle"),
+    ] {
+        let case = format!("{path} {value}");
+        let d = Daemon::with_running(&[100]).await;
+        let transcript = d.with_shifted_anchors().await;
+        let mut events = d.events();
+        let hook = async {
+            if path == "/notify" {
+                d.notify("s", value).await;
+            } else {
+                d.set_state("s", value).await;
+            }
+        };
+        during_registration(&d, &transcript, hook).await;
+        assert_eq!(d.current_state("s").as_deref(), Some(kept), "{case}");
+
+        let announced = std::iter::from_fn(|| events.try_recv().ok()).find_map(|e| match e {
+            StateEvent::SessionAdded { session } => session.current_state,
+            _ => None,
+        });
+        assert_eq!(announced.as_deref(), Some(kept), "event: {case}");
+    }
+}
+
+/// The poller agrees with the kept state, so it has nothing to correct.
+// @spec SESS-049, SESS-001
+#[tokio::test(flavor = "multi_thread")]
+async fn a_hook_handled_during_registration_shifts_the_anchors_once() {
+    let d = Daemon::with_running(&[100]).await;
+    let transcript = d.with_shifted_anchors().await;
+    transcript.append("u3");
+    during_registration(&d, &transcript, d.set_state("s", "waiting_for_user")).await;
+    transcript.append("u4");
+
+    {
+        let mut state = d.state.lock().unwrap();
+        // As if the hook's grace window had passed.
+        state.tracking.last_hook_at.clear();
+        state.pane_reader = Arc::new(|_| {
+            PaneReading::Readable(Classification {
+                state: Some("waiting_for_user"),
+                permission_mode: None,
+            })
+        });
+    }
+    let polled = d.state.clone();
+    tokio::task::spawn_blocking(move || botsignal::state_poller::poll_state_shared(&polled))
+        .await
+        .unwrap();
+    assert_eq!(d.current_state("s").as_deref(), Some("waiting_for_user"));
+    assert_eq!(d.anchors("s"), anchors("u2", "u3"));
+}
+
+/// `/notify` arrives first but is held in its tmux lookup, so it writes the
+/// state only after the registration has arrived.
+// @spec SESS-049
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_hook_that_arrived_first_counts_by_when_its_state_was_written() {
+    let d = Daemon::with_running(&[100]).await;
+    let transcript = d.with_shifted_anchors().await;
+    let (started, mut lookup_started) = tokio::sync::mpsc::unbounded_channel();
+    let (release, released) = std::sync::mpsc::channel::<()>();
+    let released = Mutex::new(released);
+    d.state.lock().unwrap().tmux_resolver = Arc::new(move |_| {
+        started.send(()).unwrap();
+        // The handler calls this on an async worker: let another worker take
+        // over the requests queued there, or the registration may never run.
+        tokio::task::block_in_place(|| released.lock().unwrap().recv().unwrap());
+        None
+    });
+
+    let (written, notify_done) = tokio::sync::oneshot::channel();
+    let notify = async {
+        d.notify("s", "permission_prompt").await;
+        written.send(()).unwrap();
+    };
+    let register = async {
+        lookup_started.recv().await.unwrap();
+        during_registration(&d, &transcript, async {
+            release.send(()).unwrap();
+            notify_done.await.unwrap();
+        })
+        .await;
+    };
+    tokio::join!(notify, register);
+    assert_eq!(
+        d.current_state("s").as_deref(),
+        Some("waiting_for_permission")
+    );
+}
+
+/// Both registrations arrive before the hook, and each keeps its state.
+// @spec SESS-049
+#[tokio::test(flavor = "multi_thread")]
+async fn a_hook_counts_for_every_registration_it_was_handled_during() {
+    let d = Daemon::with_running(&[100]).await;
+    let transcript = d.with_shifted_anchors().await;
+    let gate = Gate::default();
+    gate.install(&d);
+    let (first_saved, saved) = tokio::sync::oneshot::channel();
+    let first = async {
+        d.add_with_transcript("s", "compact", &transcript).await;
+        first_saved.send(()).unwrap();
+    };
+    let second = async {
+        gate.wait_for_readings(1).await;
+        d.add_with_transcript("s", "compact", &transcript).await;
+    };
+    let hook = async {
+        gate.wait_for_readings(2).await;
+        d.set_state("s", "waiting_for_user").await;
+        gate.release(0);
+        saved.await.unwrap();
+        gate.release(1);
+    };
+    tokio::join!(first, second, hook);
+    assert_eq!(d.current_state("s").as_deref(), Some("waiting_for_user"));
+}
+
+// @spec SESS-049, SESS-003
+#[tokio::test(flavor = "multi_thread")]
+async fn a_hook_does_not_outlast_the_removal_of_its_session() {
+    let d = Daemon::with_running(&[100]).await;
+    let transcript = d.with_shifted_anchors().await;
+    during_registration(&d, &transcript, async {
+        d.set_state("s", "waiting_for_user").await;
+        d.remove("s").await;
+    })
+    .await;
+    assert_eq!(d.current_state("s").as_deref(), Some("active"));
 }
 
 // @spec REG-028, REG-011, SESS-001
