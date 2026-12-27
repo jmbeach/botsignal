@@ -1,3 +1,5 @@
+mod common;
+
 use botsignal::process_discovery::{read_last_lines, read_last_message_uuid};
 use serde_json::{Value, json};
 use std::io::Write;
@@ -225,6 +227,23 @@ fn uuid_skips_lines_that_are_not_valid_utf8_or_json() {
     assert_eq!(uuid(&file).as_deref(), Some("uuid-3"));
 }
 
+// Pins which lines the activity window drops (`activity-window` § Window
+// resolution): the anchor read must skip the same ones.
+// @spec TRANS-008
+#[test]
+fn an_anchor_taken_past_a_damaged_line_is_found_by_the_activity_window() {
+    let damaged = b"{\"uuid\":\"bad-bytes\",\"text\":\"\xff\"}".to_vec();
+    let file = transcript(&[
+        damaged.clone(),
+        message(3).to_string().into_bytes(),
+        damaged,
+    ]);
+
+    let window = common::activity_window(file.path(), uuid(&file).as_deref());
+    assert!(window.anchor_found);
+    assert!(window.messages.is_empty(), "{:?}", window.messages);
+}
+
 // ---------------------------------------------------------------------------
 // Both readers
 // ---------------------------------------------------------------------------
@@ -254,19 +273,21 @@ const READS_IN: &str = "BOTSIGNAL_TEST_READS_IN";
 
 // The test runs a copy of itself, because it checks what the reads write to
 // the process's stderr.
-// @spec TRANS-022
+// @spec TRANS-022, TRANS-023, TRANS-024
 #[cfg(unix)]
 #[test]
 fn a_failed_read_is_reported_once_per_path() {
     if let Some(root) = std::env::var_os(READS_IN) {
         let root = Path::new(&root);
-        for name in ["first", "second", "absent"] {
+        for name in ["first", "second", "absent", "damaged"] {
             let path = root.join(name);
             for _ in 0..2 {
                 read_last_lines(&path);
                 read_last_message_uuid(path.to_str().unwrap());
             }
         }
+        read_last_lines(&root.join("plain/preview"));
+        read_last_message_uuid(root.join("plain/anchor").to_str().unwrap());
         return;
     }
 
@@ -274,6 +295,9 @@ fn a_failed_read_is_reported_once_per_path() {
     for name in ["first", "second"] {
         std::fs::create_dir(root.path().join(name)).unwrap();
     }
+    std::fs::write(root.path().join("damaged"), b"\xff\nnot json\n").unwrap();
+    // A path below a plain file cannot be opened, even by root.
+    std::fs::write(root.path().join("plain"), "").unwrap();
     let output = std::process::Command::new(std::env::current_exe().unwrap())
         .args(["--exact", "a_failed_read_is_reported_once_per_path"])
         .arg("--nocapture")
@@ -284,15 +308,24 @@ fn a_failed_read_is_reported_once_per_path() {
     let stderr = String::from_utf8(output.stderr).unwrap();
     assert!(output.status.success(), "{stderr}");
 
-    let error = std::fs::read(root.path()).unwrap_err().to_string();
-    for name in ["first", "second"] {
+    for name in ["first", "second", "plain/preview", "plain/anchor"] {
         let path = root.path().join(name);
+        let error = std::fs::read(&path).unwrap_err().to_string();
         let lines: Vec<&str> = stderr
             .lines()
             .filter(|line| line.contains(path.to_str().unwrap()))
             .collect();
         assert_eq!(lines.len(), 1, "{stderr}");
-        assert!(lines[0].contains(&error), "{stderr}");
+        assert!(lines[0].starts_with("Error:"), "{stderr}");
+        for part in [
+            error.as_str(),
+            "message preview and activity window may be incomplete or empty",
+            "Check that this path is a readable transcript file; if it is, \
+             this is probably a gap in botsignal's transcript reading",
+        ] {
+            assert!(lines[0].contains(part), "{part}: {stderr}");
+        }
     }
     assert!(!stderr.contains("absent"), "{stderr}");
+    assert!(!stderr.contains("damaged"), "{stderr}");
 }

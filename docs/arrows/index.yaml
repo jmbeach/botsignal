@@ -131,12 +131,14 @@ arrows:
     status: MAPPED
     sampled: 2026-08-02
     audited: null
-    blocks: []
+    blocks:
+      - transcripts
     blockedBy:
       - session-registry
       - session-state
+      - transcripts
     detail: activity-window.md
-    next: "No open gap specs. Bound the transcript read — this endpoint parses the entire transcript into memory per request, the only read that holds a whole transcript in memory — and cover the malformed-line and absent-transcript_path branches before auditing."
+    next: "No open gap specs. Bound the transcript read — this endpoint parses the entire transcript into memory per request, the only read that holds a whole transcript in memory — and cover the absent-transcript_path branch before auditing."
     drift: null
 
   transcripts:
@@ -144,9 +146,11 @@ arrows:
     sampled: 2026-12-23
     audited: null
     blocks:
+      - activity-window
       - session-registry
       - websocket
-    blockedBy: []
+    blockedBy:
+      - activity-window
     detail: transcripts.md
     next: "No open gap specs. Make inference's large-file test assert how much was read before auditing."
     drift: null

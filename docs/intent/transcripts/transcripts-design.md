@@ -56,9 +56,18 @@ The backward read follows these rules:
 - **Lines are split on newline bytes and parsed only when whole.** A line cut by a block boundary is held until the block that has its beginning is read, so neither an entry nor a multi-byte character is lost at a boundary. When a line begins exactly at a block's edge, the reader may read one more block to confirm that the line is whole; if that read fails, the line counts as incomplete. The cost of assembling a line grows in proportion to its length, however many blocks it spans.
 - **The last line needs no trailing newline.** It is parsed like any other; if it is half-written it fails to parse and is skipped.
 - **A failed read ends the scan.** If the file cannot be opened or its length cannot be read, the reader answers as for a file that cannot be opened. If a later read fails, or the file has been cut shorter, the reader drops any incomplete line and answers from what it has found so far. A preview that has found no message is reported as a missing file rather than an empty list, and an anchor read has no uuid. This is the one case where an answer can fall short of what the file holds; the next preview read corrects itself, but an anchor stays as it was read until later transitions replace it (see Behavioral Quirks).
-- **A failed read is reported once per transcript.** The preview or anchor read that meets the first failure on a path writes one line to stderr with the path and the error; later failures on that path stay quiet for as long as the daemon runs. Skipped lines and files that cannot be opened are not reported: a half-written last line is routine, and a preview without its file is already left out.
 
 A reader never holds the whole transcript as parsed JSON: it keeps one block, the pieces of at most one incomplete line, and the entries it will return. There is no cap on bytes read, so a long file that holds no full answer costs a full read each time.
+
+## Reporting a failed read
+
+A transcript that exists but cannot be read is not routine. The path may name something other than a transcript, the daemon may lack permission or have run out of file descriptors, the disk may have failed, or the transcript code may have a gap. The person running the daemon should see it in the terminal, whether the failure comes when opening the file, when reading its length, or later. The preview read, the anchor read and the activity window's full-file read share one report:
+
+- **One line per path.** Whichever read first fails on a path writes the line; later failures on that path, by any of the three, stay quiet for as long as the daemon runs.
+- **It stands out from the log.** The line goes to stderr, where `RUST_LOG` cannot hide it, and starts with `Error:`, which request logging never does. It carries no colour, because under `cargo make watch` the daemon's output is piped.
+- **It says what is affected.** The line names the path and the error, says that the session's message preview and activity window may be incomplete or empty, and tells the reader to check that the path is a readable transcript file. If it is, the line says, this is probably a gap in botsignal's transcript reading. It names both effects whichever read failed, because no second line follows for the other.
+
+Skipped lines and files that do not exist are not reported. Both are routine: the last line of a live transcript is often half-written, and a new session's transcript may not have been written yet.
 
 ## Consumers
 
@@ -73,9 +82,13 @@ Every one of these is called with the mutex released; no transcript read happens
 ## Segment boundaries
 
 - **session-state** owns what transcript content means for state — the inference rules over entry types, `stop_reason`, `isMeta`, interrupt markers, and the `active` fallback (`SESS-012`–`SESS-017`) — and the anchor semantics that consume `read_last_message_uuid`. This segment owns only how much of the file that inference reads and how it survives partial lines.
-- **activity-window** reads the full transcript itself for `/sessions/:id/messages-since-state-change`; that read is its own and is not one of these utilities.
+- **activity-window** reads the full transcript itself for `/sessions/:id/messages-since-state-change`; that read, and what the endpoint returns when it fails, are its own. This segment owns the report such a failure makes.
 - **session-registry** owns the `last_lines` field on `Session` and its presence in `GET /status`; this segment owns what the preview read returns and how it behaves on an empty or absent file.
 - **discovery** owns process/session-file matching and the enrichment pass; it is a caller here, and the fact that these readers physically live in `src/process_discovery.rs` is a module-layout accident, not an ownership claim.
+
+## Relies on
+
+- The anchor read skips a line with invalid UTF-8 because the activity window drops such lines (`activity-window` § Window resolution, MSGS-006). Pinned by `an_anchor_taken_past_a_damaged_line_is_found_by_the_activity_window` in `tests/transcript_tail_tests.rs`.
 
 ## Decisions & Alternatives
 
@@ -83,7 +96,8 @@ Every one of these is called with the mutex released; no transcript read happens
 |----------|--------|------------------------|-----------|
 | Malformed-line policy | Skip silently, keep scanning | Fail the read; log each bad line | [inferred] The last line of a live transcript is routinely half-written; treating that as an error would make every reader fail intermittently on exactly the sessions that are most active. Logging would be per-line noise at poll cadence. |
 | Failure signalling | Return the empty answer (`None` / `vec![]` / `"active"`), never `Result` | Propagate `io::Error` to callers | [inferred] Every caller's recovery from a bad transcript is identical — carry on without the value — so the error type would be ceremony at every call site. |
-| Reporting a failed read | One stderr line per transcript path, with the error | A `tracing` warning on every failure; staying silent | HLD tenet *degrade loudly, never silently*: a failed read is not routine, unlike a half-written line. `RUST_LOG` can hide a log line. The preview is read for every session on every `GET /status`, so reporting each failure would flood the output. |
+| Reporting a failed read | One stderr line per transcript path, with the error, shared by the preview, anchor and activity-window reads | A `tracing` warning on every failure; staying silent; a separate record for each reader | HLD tenet *degrade loudly, never silently*: a failed read is not routine, unlike a half-written line. `RUST_LOG` can hide a log line. The preview is read for every session on every `GET /status`, so reporting each failure would flood the output. Separate records would print several lines about one bad file. |
+| Which failed opens to report | All except a file that does not exist | None; permission failures only | HLD tenet *degrade loudly, never silently* names absent permission. The activity window answers a failed open as it does a missing file, so without the line nothing tells them apart. A missing file is routine for a new session. |
 | A read that fails before any message is found | Same result as a missing file | An empty list | An empty list says the session has not said anything yet, which a failed read cannot know. |
 | Empty vs unopenable in `read_last_lines` | Distinguish: `Some(vec![])` vs `None` | Collapse both to `None` | An empty transcript is an expected state for a just-started session; a missing one is a wrong path. `/status` consumers can render those differently. |
 | Tail size for inference | 128 KB fixed | 16 KB; whole file; adaptive growth | [inferred] Large enough that a verdict-bearing entry is essentially always inside it even with long tool outputs, small enough to be one cheap read at 2-second cadence. |
