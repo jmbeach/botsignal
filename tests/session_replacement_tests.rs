@@ -486,7 +486,7 @@ async fn an_overtaken_nested_registration_is_not_stored() {
     assert_eq!(d.listed().await, ["nested-new", "outer"]);
 }
 
-// @spec REG-042, REG-006
+// @spec REG-042, REG-006, SESS-048
 #[tokio::test(flavor = "multi_thread")]
 async fn an_overtaken_registration_leaves_its_earlier_record_alone() {
     let d = Daemon::with_running(&[100]).await;
@@ -509,6 +509,7 @@ async fn an_overtaken_registration_leaves_its_earlier_record_alone() {
     assert_eq!(d.listed().await, ["new", "old"]);
     let state = d.state.lock().unwrap();
     assert_eq!(state.sessions["old"].tmux_pane.as_deref(), Some("%9"));
+    assert_eq!(state.tracking.owner_of("%9"), Some("old"));
 }
 
 /// The outer session is slow to register and a Claude it started directly, with

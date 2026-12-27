@@ -82,7 +82,7 @@ Claude Code fires `SessionStart` again for a session id the registry already hol
 
 This holds whatever the request's `source`, pane, pid or transcript path, because the session id alone says that it is the same conversation. The kept values are read from the record in the critical section that saves the new one, so a `/pin` or a state change handled while the registration was gathering its enrichment is not lost. If the record was removed in that time, there is nothing to keep and the session is saved as new.
 
-Every other field is replaced, and one the request omits is cleared rather than kept: the hook's payload is the current truth about where the session runs.
+Every other field is replaced, and one the request omits is cleared rather than kept: the hook's payload is the current truth about where the session runs. When that changes the session's pane, the same critical section updates which pane the session owns (`session-state` § Choosing a session's state source, *Changing panes*).
 
 ### Replacing the session a pane held before
 
@@ -161,6 +161,7 @@ Mixing wall-clock and file-mtime into one field is intentional and load-bearing:
 
 - Registration's permission-mode fallback is the pane reading's status-bar mode (`pane-reading` § Permission mode from the status bar, PANE-020, PANE-021). Pinned by `registration_takes_permission_mode_from_the_body_then_the_pane` in `tests/pane_state_source_tests.rs`, which classifies a fixture capture.
 - Deregistration leaves a pane the removed session owned without an owner (`session-state` § Choosing a session's state source, *One session per pane*, SESS-030). Pinned by `removing_the_owner_leaves_the_pane_without_one` in `tests/pane_state_source_tests.rs`.
+- Registering a session from a different pane leaves the pane it was in without an owner (`session-state` § Choosing a session's state source, *Changing panes*, SESS-045). Pinned by `a_session_that_moves_leaves_its_old_pane_to_the_next_claude` in `tests/pane_state_source_tests.rs`.
 - Registration checks whether an earlier session's process is running through the seam on `State` that pane ownership uses, and discards a pane's held pins only for a session that owns the pane (`session-state` § Choosing a session's state source, *One session per pane*, SESS-028). Pinned by `a_nested_session_does_not_replace_the_live_session_on_its_pane` in `tests/session_replacement_tests.rs`.
 - Registering a session again keeps the anchor pair that its state changes left, and seeds the pair only for a session with no record (`session-state` § State-change anchors, SESS-001). Pinned by `a_session_registering_again_keeps_the_anchors_its_state_changes_left` in `tests/session_replacement_tests.rs`, which drives the transitions through `/state-update`.
 - A removal reports itself to notifications from inside the critical section that deletes the record, without waiting on the platform (`notifications` § When a session leaves the registry, NOTIF-035 to NOTIF-037). Pinned by the tests in `tests/removal_notification_tests.rs`, which remove sessions through `/session-remove`, a reaper sweep, and a replacement on the pane against a recording platform.

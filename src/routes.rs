@@ -127,9 +127,10 @@ async fn register_session(state: AppState, req: SessionAddRequest) -> StatusCode
 /// that was already registered keeps its own pin and state-change anchors.
 /// A shared pid alone doesn't show that one session follows another: a Claude
 /// started directly by another reports the outer one's pid, so the new session
-/// must also say that it continues one. The caller holds the lock throughout,
-/// so no reader sees both sessions.
-// @spec REG-028, REG-037, REG-038, REG-039, REG-040, REG-041, REG-042, REG-043, REG-044, REG-046, SESS-001, WS-029
+/// must also say that it continues one. A session that has changed panes gives
+/// up the one it left. The caller holds the lock throughout, so no reader sees
+/// both sessions.
+// @spec REG-028, REG-037, REG-038, REG-039, REG-040, REG-041, REG-042, REG-043, REG-044, REG-046, SESS-001, SESS-037, SESS-045, SESS-046, SESS-047, SESS-048, WS-029
 fn store_registered(s: &mut crate::models::State, mut session: Session, arrival: Arrival) {
     if let Some(pane) = session.tmux_pane.clone() {
         let newer = s.sessions.values().find(|other| {
@@ -199,7 +200,12 @@ fn store_registered(s: &mut crate::models::State, mut session: Session, arrival:
         session
             .last_state_change_message_uuid
             .clone_from(&record.last_state_change_message_uuid);
+        if record.tmux_pane != session.tmux_pane {
+            s.tracking.forget_pane_readings(&session.session_id);
+        }
     }
+    s.tracking
+        .release_other_panes(&session.session_id, session.tmux_pane.as_deref());
 
     s.stale_candidates.remove(&session.session_id);
     s.tracking.record_write(&session.session_id);

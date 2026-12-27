@@ -87,7 +87,7 @@ pub struct SessionTracking {
     /// Session ID → consecutive unreadable pane readings (SESS-024, SESS-036).
     pub unreadable_streak: HashMap<String, u32>,
     /// Sessions logged as showing an unrecognised screen since a reading last
-    /// reported a state (SESS-037).
+    /// reported a state or the session last changed panes (SESS-037).
     pub logged_unrecognised: HashSet<String>,
     /// Session ID → when a `/session-add`, `/notify` or `/state-update` for it
     /// was last accepted (SESS-038).
@@ -122,6 +122,21 @@ impl SessionTracking {
             .insert(session_id.to_string(), std::time::Instant::now());
     }
 
+    /// Give up every pane the session owns other than `pane`, the one its
+    /// record now names. A pane given up has no owner until a session is
+    /// registered with it.
+    pub fn release_other_panes(&mut self, session_id: &str, pane: Option<&str>) {
+        self.pane_owners
+            .retain(|owned, owner| owner != session_id || Some(owned.as_str()) == pane);
+    }
+
+    /// Forget what the poller remembers of the pane a session has left: its
+    /// run of unreadable readings, and that its unrecognised screen was logged.
+    pub fn forget_pane_readings(&mut self, session_id: &str) {
+        self.unreadable_streak.remove(session_id);
+        self.logged_unrecognised.remove(session_id);
+    }
+
     /// Drop everything kept for a removed session, including the panes it
     /// owned, which are left without an owner (SESS-030).
     pub fn forget_session(&mut self, session_id: &str) {
@@ -130,8 +145,7 @@ impl SessionTracking {
         self.last_source.remove(session_id);
         self.logged_no_pane.remove(session_id);
         self.logged_conflicts.retain(|(s, _)| s != session_id);
-        self.unreadable_streak.remove(session_id);
-        self.logged_unrecognised.remove(session_id);
+        self.forget_pane_readings(session_id);
         self.last_write.remove(session_id);
         self.logged_unowned.retain(|(s, _)| s != session_id);
     }

@@ -347,7 +347,12 @@ fn apply_decisions(
             .tracking
             .last_source
             .insert(d.session_id.clone(), d.source);
-        let reason = d.fallback.map_or("pane readable", Fallback::reason);
+        let reason = match d.fallback {
+            Some(fallback) => fallback.reason(),
+            // Unreadable, but not for long enough to fall back (SESS-036).
+            None if d.unreadable_streak > 0 => "pane owned, waiting for a readable reading",
+            None => "pane readable",
+        };
         match previous {
             Some(prev) if prev != d.source => tracing::info!(
                 session_id = %d.session_id,
