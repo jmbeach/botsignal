@@ -15,7 +15,7 @@ The JSONL reading utilities every other segment builds on — the message previe
 - `docs/intent/transcripts/transcripts-design.md`
 
 ### EARS
-- `docs/intent/transcripts/transcripts-specs.md` (19 specs)
+- `docs/intent/transcripts/transcripts-specs.md` (21 specs)
 
 ### Tests
 - `tests/transcript_tail_tests.rs` — what the preview and uuid readers return
@@ -26,7 +26,7 @@ The JSONL reading utilities every other segment builds on — the message previe
 - `tests/anchor_discovery_tests.rs` — the newest uuid, and none, read through discovery (`TRANS-006`, `TRANS-007`)
 
 ### Code
-- `src/process_discovery.rs` (`read_last_lines`, `read_last_message_uuid`, `visit_lines_from_end`, `infer_session_state`)
+- `src/process_discovery.rs` (`read_last_lines`, `read_last_message_uuid`, `visit_lines_from_end`, `report_failed_read`, `infer_session_state`)
 - Consumers in `src/routes.rs` and `src/state_poller.rs`
 
 ## Architecture
@@ -37,7 +37,8 @@ The JSONL reading utilities every other segment builds on — the message previe
 1. `read_last_lines` — the last 5 messages, in file order, distinguishing an empty file from a missing one.
 2. `read_last_message_uuid` — the `uuid` of the last uuid-bearing entry, backing the state-change anchors.
 3. `visit_lines_from_end` — the backward read both share: 128 KB blocks from the end of the file until the answer is complete.
-4. The 128 KB tail seek used by `infer_session_state`, scanning the window's lines in reverse so a seek-truncated line is skipped as malformed.
+4. `report_failed_read` — one stderr line per transcript path when a read fails, shared with the activity window's own read.
+5. The 128 KB tail seek used by `infer_session_state`, scanning the window's lines in reverse so a seek-truncated line is skipped as malformed.
 
 ## EARS Coverage
 
@@ -45,9 +46,10 @@ The JSONL reading utilities every other segment builds on — the message previe
 |----------|----------|-------------|----------|------|
 | Message preview (`last_lines`) | TRANS-001 to TRANS-005, TRANS-015, TRANS-016, TRANS-021 | 8 | 0 | 0 |
 | Newest transcript uuid | TRANS-006 to TRANS-008 | 3 | 0 | 0 |
-| Reading from the end | TRANS-012 to TRANS-014, TRANS-017 to TRANS-020, TRANS-022 | 8 | 0 | 0 |
+| Reading from the end | TRANS-012 to TRANS-014, TRANS-017 to TRANS-020 | 7 | 0 | 0 |
+| Reporting a failed read | TRANS-022 to TRANS-024 | 3 | 0 | 0 |
 
-**Summary:** 19 of 19 specs implemented; none deferred.
+**Summary:** 21 of 21 specs implemented; none deferred.
 
 ## Key Findings
 

@@ -662,17 +662,19 @@ fn join_pieces(beginning: &[u8], pieces: &mut Vec<Vec<u8>>) -> Vec<u8> {
 }
 
 /// Writes a failed transcript read to stderr, once per path: the preview is read
-/// for every session on every `GET /status`.
-// @spec TRANS-022
-fn report_failed_read(path: &Path, error: &io::Error) {
+/// for every session on every `GET /status`. Names both effects whichever read
+/// failed, because no second line follows for the other.
+// @spec TRANS-022, TRANS-023, TRANS-024
+pub(crate) fn report_failed_read(path: &Path, error: &io::Error) {
     static REPORTED: LazyLock<Mutex<HashSet<PathBuf>>> = LazyLock::new(Default::default);
 
     let mut reported = REPORTED.lock().unwrap_or_else(PoisonError::into_inner);
     if reported.insert(path.to_path_buf()) {
         // stderr rather than `tracing`, so RUST_LOG cannot hide it.
         eprintln!(
-            "Warning: could not read the transcript {}: {error}. The session's message preview or \
-             activity window may be incomplete. Further failures on this file are not reported.",
+            "Error: could not read the transcript {}: {error}. The session's message preview and \
+             activity window may be incomplete or empty. This is probably a gap in botsignal's \
+             transcript reading. Further failures on this file are not reported.",
             path.display()
         );
     }

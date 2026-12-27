@@ -1,8 +1,12 @@
 mod common;
 
 use botsignal::models::{Session, State};
+use botsignal::process_discovery::read_last_lines;
+use botsignal::routes::parse_entries;
 use serde_json::Value;
-use std::io::Write;
+use std::io::{self, BufReader, Read, Write};
+use std::path::Path;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use tempfile::NamedTempFile;
 
@@ -476,4 +480,175 @@ async fn response_includes_uuid_less_and_is_sidechain_entries() {
     assert_eq!(messages[3]["isSidechain"], true);
 
     drop(transcript);
+}
+
+// ---------------------------------------------------------------------------
+// Unreadable transcripts and lines
+// ---------------------------------------------------------------------------
+
+fn entry(uuid: &str) -> Value {
+    serde_json::json!({"uuid": uuid, "type": "user"})
+}
+
+/// Gives its bytes, then fails every further read, counting the failures.
+struct FailsAfter {
+    bytes: std::io::Cursor<Vec<u8>>,
+    failures: Arc<AtomicUsize>,
+}
+
+impl Read for FailsAfter {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        match self.bytes.read(buf)? {
+            0 => {
+                self.failures.fetch_add(1, Ordering::SeqCst);
+                Err(io::Error::other("disk error"))
+            }
+            n => Ok(n),
+        }
+    }
+}
+
+// @spec MSGS-001
+#[test]
+fn a_transcript_that_cannot_be_opened_gives_no_messages_and_echoes_the_anchor() {
+    for anchor in [None, Some("uuid-A")] {
+        let window = common::activity_window(Path::new("/nonexistent/file.jsonl"), anchor);
+        assert_eq!(window.anchor_uuid.as_deref(), anchor);
+        assert!(!window.anchor_found);
+        assert!(window.messages.is_empty());
+    }
+}
+
+// A directory opens, but every read of it fails.
+// @spec MSGS-004
+#[cfg(unix)]
+#[test]
+fn a_directory_gives_no_messages_and_echoes_the_anchor() {
+    let dir = tempfile::tempdir().unwrap();
+    for anchor in [None, Some("uuid-A")] {
+        let window = common::activity_window(dir.path(), anchor);
+        assert_eq!(window.anchor_uuid.as_deref(), anchor);
+        assert!(!window.anchor_found);
+        assert!(window.messages.is_empty());
+    }
+}
+
+// The endpoint answers from an error alone, so no entry read before the failure
+// can reach the response.
+// @spec MSGS-004
+#[test]
+fn a_read_that_fails_partway_gives_the_error_and_reads_no_further() {
+    let failures = Arc::new(AtomicUsize::new(0));
+    let source = FailsAfter {
+        bytes: std::io::Cursor::new(format!("{}\n{}\n", entry("A"), entry("B")).into_bytes()),
+        failures: failures.clone(),
+    };
+
+    let outcome = common::finishes(move || parse_entries(BufReader::new(source)));
+
+    assert_eq!(outcome.unwrap_err().to_string(), "disk error");
+    assert_eq!(failures.load(Ordering::SeqCst), 1);
+}
+
+// @spec MSGS-006
+#[test]
+fn lines_that_are_not_valid_utf8_or_json_are_left_out() {
+    let mut file = NamedTempFile::new().unwrap();
+    writeln!(file, "{}", entry("anchor")).unwrap();
+    file.write_all(b"{\"uuid\":\"bad-bytes\",\"text\":\"\xff\"}\n")
+        .unwrap();
+    writeln!(file, "{}\nnot json\n\n{}", entry("A"), entry("B")).unwrap();
+    write!(file, "{{\"uuid\":\"half-writ").unwrap();
+
+    let window = common::activity_window(file.path(), Some("anchor"));
+    assert!(window.anchor_found);
+    assert_eq!(window.messages, [entry("A"), entry("B")]);
+}
+
+/// Cuts its file down to `keep` bytes once the first read is done.
+struct CutWhileRead {
+    file: std::fs::File,
+    keep: u64,
+}
+
+impl Read for CutWhileRead {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        let n = self.file.read(buf)?;
+        self.file.set_len(self.keep)?;
+        Ok(n)
+    }
+}
+
+// @spec MSGS-007
+#[test]
+fn a_transcript_cut_shorter_while_being_read_ends_where_the_file_ends() {
+    let file = write_jsonl(&[entry("A"), entry("B"), entry("C")]);
+    let first_two = format!("{}\n{}\n", entry("A"), entry("B")).len();
+    let source = CutWhileRead {
+        file: std::fs::OpenOptions::new()
+            .read(true)
+            .write(true)
+            .open(file.path())
+            .unwrap(),
+        keep: first_two as u64,
+    };
+
+    // The first read stops inside the second entry.
+    let entries = parse_entries(BufReader::with_capacity(first_two - 5, source)).unwrap();
+    assert_eq!(entries, [entry("A"), entry("B")]);
+}
+
+/// Set in the copy of the test below that does the reads.
+const READS_IN: &str = "BOTSIGNAL_TEST_WINDOW_READS_IN";
+
+// Pins the report the transcript readers share (`transcripts` § Reporting a
+// failed read). The test runs a copy of itself, because it checks what the
+// reads write to the process's stderr.
+// @spec MSGS-005
+#[cfg(unix)]
+#[test]
+fn a_failed_read_shares_the_once_per_path_report() {
+    if let Some(root) = std::env::var_os(READS_IN) {
+        let root = Path::new(&root);
+        let preview = |name: &str| read_last_lines(&root.join(name));
+        let window = |name: &str| common::activity_window(&root.join(name), None);
+
+        window("window-first");
+        window("window-first");
+        preview("window-first");
+        preview("preview-first");
+        window("preview-first");
+        preview("preview-only");
+        window("absent");
+        window("damaged");
+        return;
+    }
+
+    let root = tempfile::tempdir().unwrap();
+    for name in ["window-first", "preview-first", "preview-only"] {
+        std::fs::create_dir(root.path().join(name)).unwrap();
+    }
+    std::fs::write(root.path().join("damaged"), b"\xff\nnot json\n").unwrap();
+    let output = std::process::Command::new(std::env::current_exe().unwrap())
+        .args(["--exact", "a_failed_read_shares_the_once_per_path_report"])
+        .arg("--nocapture")
+        .env(READS_IN, root.path())
+        .env("RUST_LOG", "off")
+        .output()
+        .unwrap();
+    let stderr = String::from_utf8(output.stderr).unwrap();
+    assert!(output.status.success(), "{stderr}");
+
+    // The line the owner writes for a path only the preview read.
+    let line_for = |name: &str| {
+        let path = root.path().join(name).to_str().unwrap().to_string();
+        let lines: Vec<&str> = stderr.lines().filter(|l| l.contains(&path)).collect();
+        assert_eq!(lines.len(), 1, "{name}: {stderr}");
+        lines[0].replace(&path, "PATH")
+    };
+    let expected = line_for("preview-only");
+    assert_eq!(line_for("window-first"), expected);
+    assert_eq!(line_for("preview-first"), expected);
+    assert!(!stderr.contains("absent"), "{stderr}");
+    assert!(!stderr.contains("damaged"), "{stderr}");
 }

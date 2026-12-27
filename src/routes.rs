@@ -1,4 +1,6 @@
 use std::collections::HashMap;
+use std::fs::File;
+use std::io::{self, BufRead, BufReader};
 use std::net::IpAddr;
 use std::sync::Arc;
 
@@ -11,7 +13,9 @@ use axum::response::{IntoResponse, Response};
 use tracing::{debug, info};
 
 use crate::models::*;
-use crate::process_discovery::{read_last_lines, read_last_message_uuid, resolve_git_branch};
+use crate::process_discovery::{
+    read_last_lines, read_last_message_uuid, report_failed_read, resolve_git_branch,
+};
 
 fn populate_last_lines(session: &mut Session) {
     if let Some(ref path) = session.transcript_path {
@@ -639,26 +643,33 @@ pub async fn messages_since_state_change(
     }
 }
 
-/// Read a JSONL file and parse every valid line into a Value. Returns None if
-/// the file cannot be opened. Invalid JSON lines are silently skipped.
+/// Returns every entry of a transcript, or `None` if the file cannot be opened
+/// or any read of it fails. A failed read is reported.
+// @spec MSGS-004, MSGS-005
 fn read_jsonl_entries(path: &str) -> Option<Vec<serde_json::Value>> {
-    use std::io::BufRead;
-    let file = std::fs::File::open(path).ok()?;
-    let reader = std::io::BufReader::new(file);
-    let mut out = Vec::new();
-    for line in reader.lines() {
-        let line = match line {
-            Ok(l) => l,
-            Err(_) => continue,
-        };
-        if line.trim().is_empty() {
-            continue;
+    let file = File::open(path).ok()?;
+    parse_entries(BufReader::new(file))
+        .inspect_err(|error| report_failed_read(std::path::Path::new(path), error))
+        .ok()
+}
+
+/// Parses each line of an open transcript, leaving out lines that are not valid
+/// UTF-8 or JSON. The first failed read ends it: on a directory every read
+/// fails, so trying again would never finish.
+/// Takes any source so that tests can make its reads fail.
+// @spec MSGS-004, MSGS-006, MSGS-007
+pub fn parse_entries<R: BufRead>(mut source: R) -> io::Result<Vec<serde_json::Value>> {
+    let mut entries = Vec::new();
+    let mut line = Vec::new();
+    // Bytes rather than `lines()`, which gives the same kind of error for a line
+    // with invalid UTF-8 as for a failed read.
+    while source.read_until(b'\n', &mut line)? > 0 {
+        if let Ok(entry) = serde_json::from_slice(&line) {
+            entries.push(entry);
         }
-        if let Ok(v) = serde_json::from_str::<serde_json::Value>(&line) {
-            out.push(v);
-        }
+        line.clear();
     }
-    Some(out)
+    Ok(entries)
 }
 
 // @spec WS-010, WS-011, WS-012, WS-013, WS-015, WS-016, WS-017, WS-018, WS-019, WS-020, WS-021, WS-022, WS-023, WS-024, WS-025, WS-026
