@@ -1146,6 +1146,179 @@ fn a_reaped_owner_leaves_the_pane_without_one() {
 }
 
 // ---------------------------------------------------------------------------
+// Changing panes
+// ---------------------------------------------------------------------------
+
+/// Register a session with no tmux pane.
+async fn register_without_pane(base: &str, id: &str, pid: Option<u32>) {
+    let mut req = common::session_add_request(id);
+    req.pid = pid;
+    let status = reqwest::Client::new()
+        .post(format!("{base}/session-add"))
+        .json(&req)
+        .send()
+        .await
+        .unwrap()
+        .status();
+    assert!(status.is_success(), "session-add {id}: {status}");
+}
+
+/// Log lines reporting that `id` changed state source, over `polls` polls.
+fn source_changes(state: &AppState, id: &str, polls: usize) -> Vec<String> {
+    let mut lines = logs_of(|| (0..polls).for_each(|_| poll_state_shared(state)));
+    lines.retain(|l| l.contains(id) && l.contains("state source changed"));
+    lines
+}
+
+// @spec SESS-045, REG-006
+#[tokio::test(flavor = "multi_thread")]
+async fn a_session_that_moves_leaves_its_old_pane_to_the_next_claude() {
+    let readings = Readings::default();
+    readings.set("%1", readable("waiting_for_permission", None));
+    readings.set("%2", readable("idle", None));
+    let state = app_state(&readings, vec![]);
+    running(&state, &[100, 200, 300]);
+    let base = start_server(state.clone()).await;
+
+    register_on_pane(&base, "moved", "%1", Some(100)).await;
+    register_on_pane(&base, "moved", "%2", Some(200)).await;
+    assert_eq!(owner(&state, "%1"), None, "the old pane is given up");
+    assert_eq!(owner(&state, "%2").as_deref(), Some("moved"));
+
+    // The moved session's process still runs, in the other pane.
+    register_on_pane(&base, "next", "%1", Some(300)).await;
+    assert_eq!(owner(&state, "%1").as_deref(), Some("next"));
+    assert_eq!(
+        current(&state, "next").as_deref(),
+        Some("waiting_for_permission"),
+        "read from the pane"
+    );
+    assert_eq!(owner(&state, "%2").as_deref(), Some("moved"));
+}
+
+// @spec SESS-045
+#[tokio::test(flavor = "multi_thread")]
+async fn a_session_gives_up_its_old_pane_even_when_it_owns_no_new_one() {
+    let readings = Readings::default();
+    let state = app_state(&readings, vec![]);
+    running(&state, &[100, 200]);
+    let base = start_server(state.clone()).await;
+    register_on_pane(&base, "outer", "%2", Some(100)).await;
+
+    // The new pane stays with its live owner.
+    register_on_pane(&base, "nested", "%1", Some(200)).await;
+    register_on_pane(&base, "nested", "%2", Some(200)).await;
+    assert_eq!(owner(&state, "%1"), None);
+    assert_eq!(owner(&state, "%2").as_deref(), Some("outer"));
+
+    // The new registration names no pane.
+    register_on_pane(&base, "paneless", "%3", Some(200)).await;
+    register_without_pane(&base, "paneless", Some(200)).await;
+    assert_eq!(owner(&state, "%3"), None);
+}
+
+// @spec SESS-045
+#[tokio::test(flavor = "multi_thread")]
+async fn the_old_pane_is_kept_until_the_move_is_saved() {
+    let readings = Readings::default();
+    let state = app_state(&readings, vec![]);
+    let base = start_server(state.clone()).await;
+    register_on_pane(&base, "moved", "%1", Some(100)).await;
+
+    // The new pane is read after it is taken and before the record is saved.
+    let owners_during = Arc::new(Mutex::new(None));
+    let (during, seen) = (state.clone(), owners_during.clone());
+    state.lock().unwrap().pane_reader = Arc::new(move |_pane: &str| {
+        *seen.lock().unwrap() = Some((owner(&during, "%1"), owner(&during, "%2")));
+        readable("idle", None)
+    });
+    register_on_pane(&base, "moved", "%2", Some(100)).await;
+
+    let both = Some((Some("moved".to_string()), Some("moved".to_string())));
+    assert_eq!(*owners_during.lock().unwrap(), both);
+    assert_eq!(owner(&state, "%1"), None, "given up once saved");
+}
+
+// @spec SESS-046
+#[tokio::test(flavor = "multi_thread")]
+async fn a_new_pane_starts_the_unreadable_count_afresh() {
+    for through_no_pane in [false, true] {
+        let readings = Readings::default(); // every pane is unreadable
+        let state = app_state(&readings, vec![]);
+        let base = start_server(state.clone()).await;
+        register_on_pane(&base, "s", "%1", None).await;
+        assert!(source_changes(&state, "s", 2).is_empty());
+
+        if through_no_pane {
+            register_without_pane(&base, "s", None).await;
+            register_on_pane(&base, "s", "%1", None).await;
+        } else {
+            register_on_pane(&base, "s", "%2", None).await;
+        }
+
+        let held = source_changes(&state, "s", 2);
+        assert!(held.is_empty(), "{through_no_pane}: {held:#?}");
+        let fallback = source_changes(&state, "s", 1);
+        assert_eq!(fallback.len(), 1, "{through_no_pane}: {fallback:#?}");
+    }
+}
+
+// @spec SESS-047
+#[tokio::test(flavor = "multi_thread")]
+async fn registering_again_on_the_same_pane_keeps_the_unreadable_count() {
+    let readings = Readings::default(); // %1 unset: unreadable
+    let state = app_state(&readings, vec![]);
+    let base = start_server(state.clone()).await;
+    register_on_pane(&base, "s", "%1", None).await;
+    assert!(source_changes(&state, "s", 2).is_empty());
+
+    register_on_pane(&base, "s", "%1", None).await;
+
+    let third = source_changes(&state, "s", 1);
+    assert_eq!(third.len(), 1, "the third falls back: {third:#?}");
+}
+
+// @spec SESS-037, SESS-047
+#[tokio::test(flavor = "multi_thread")]
+async fn an_unrecognised_screen_is_logged_again_only_after_a_change_of_pane() {
+    let readings = Readings::default();
+    readings.set("%1", unrecognised(None));
+    readings.set("%2", unrecognised(None));
+    let state = app_state(&readings, vec![]);
+    let base = start_server(state.clone()).await;
+    let logged = || {
+        let lines = logs_of(|| {
+            poll_state_shared(&state);
+            poll_state_shared(&state);
+        });
+        count_matching(&lines, &["unk", "unrecognised"])
+    };
+
+    register_on_pane(&base, "unk", "%1", None).await;
+    assert_eq!(logged(), 1);
+    register_on_pane(&base, "unk", "%1", None).await;
+    assert_eq!(logged(), 0, "same pane: already logged");
+    register_on_pane(&base, "unk", "%2", None).await;
+    assert_eq!(logged(), 1, "new pane: logged again");
+}
+
+// @spec SESS-026
+#[tokio::test(flavor = "multi_thread")]
+async fn a_switch_back_to_an_unreadable_pane_is_not_logged_as_readable() {
+    let readings = Readings::default(); // every pane is unreadable
+    let state = app_state(&readings, vec![]);
+    let base = start_server(state.clone()).await;
+    register_without_pane(&base, "s", None).await;
+    poll_state_shared(&state); // transcript: no pane
+
+    register_on_pane(&base, "s", "%1", None).await;
+
+    let lines = source_changes(&state, "s", 1);
+    assert_eq!(lines.len(), 1, "{lines:#?}");
+    assert_eq!(count_matching(&lines, &["pane readable"]), 0, "{lines:#?}");
+}
+
+// ---------------------------------------------------------------------------
 // Registration and discovery
 // ---------------------------------------------------------------------------
 
