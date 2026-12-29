@@ -18,13 +18,13 @@ The `botsignal start` startup sequence — seeding, background tasks, bind/port 
 - `docs/intent/daemon/daemon-specs.md` (21 specs)
 
 ### Tests
-- `tests/daemon_shutdown_tests.rs` — stops the real binary with real signals; also covers the failure-reporting function
+- `tests/daemon_shutdown_tests.rs` — stops the real binary with real signals and failed startups, checking that notifications are taken down; also covers the failure-reporting and notification-ending functions
 - `tests/daemon_tests.rs` — startup and port-in-use scenarios, re-implemented against bare tokio rather than driving the real startup path
 - `tests/cli_tests.rs` — spawns the real binary and asserts it eventually answers `/status`
 
 ### Code
 - `src/main.rs` (`Commands::Start`)
-- `src/daemon.rs` (`StopSignals`, `report_failure`)
+- `src/daemon.rs` (`StopSignals`, `report_failure`, `end_notifications`)
 - `src/lib.rs` (`DEFAULT_PORT`, `get_port`, router builders)
 - `src/settings.rs` (`get_bind_address`, `check_config_permissions`, `ensure_api_key`)
 

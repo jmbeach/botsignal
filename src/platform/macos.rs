@@ -340,11 +340,9 @@ pub struct MacPlatform {
     /// `alerter` and under the pending lock before queueing.
     closed: AtomicBool,
     sends: SendsUnderWay,
-}
-
-/// Remove a session's notification from Notification Center, reporting a failure.
-fn remove_from_notification_center(session_id: &str) -> Result<(), String> {
-    alerter_rs::Alerter::remove(session_id).map_err(|e| format!("{e:?}"))
+    /// A stand-in `alerter` for tests; the bundled one otherwise.
+    #[cfg(test)]
+    alerter_binary: Option<std::path::PathBuf>,
 }
 
 impl MacPlatform {
@@ -355,7 +353,31 @@ impl MacPlatform {
             command_runner: Arc::new(command_runner),
             closed: AtomicBool::new(false),
             sends: SendsUnderWay::default(),
+            #[cfg(test)]
+            alerter_binary: None,
         }
+    }
+
+    /// A platform whose sends and removals run `binary` in place of `alerter`.
+    #[cfg(test)]
+    fn with_alerter_binary(binary: std::path::PathBuf) -> Self {
+        Self {
+            alerter_binary: Some(binary),
+            ..Self::new(crate::tmux::NoopCommandRunner)
+        }
+    }
+
+    fn alerter_binary(&self) -> Option<&std::path::Path> {
+        #[cfg(test)]
+        return self.alerter_binary.as_deref();
+        #[cfg(not(test))]
+        None
+    }
+
+    /// Remove a session's notification from Notification Center, reporting a failure.
+    fn remove_from_notification_center(&self, session_id: &str) -> Result<(), String> {
+        alerter_rs::Alerter::remove_with_binary(session_id, self.alerter_binary())
+            .map_err(|e| format!("{e:?}"))
     }
 
     /// A send that was under way when a late dismissal covering it ran takes
@@ -406,7 +428,12 @@ impl Platform for MacPlatform {
             .begin(session_id, Instant::now());
         self.dismiss_notification(session_id);
 
-        let alerter = build_alerter(title, subtitle, message, session_id, sound);
+        #[allow(unused_mut)]
+        let mut alerter = build_alerter(title, subtitle, message, session_id, sound);
+        #[cfg(test)]
+        if let Some(binary) = &self.alerter_binary {
+            alerter.binary_path(binary);
+        }
 
         eprintln!(
             "[botsignal] Sending notification: title={:?}, pane={:?}, terminal={:?}, group={:?}",
@@ -437,7 +464,7 @@ impl Platform for MacPlatform {
                         eprintln!(
                             "[botsignal] Notifications ended while session {id}'s was being sent; removing it"
                         );
-                        if let Err(e) = remove_from_notification_center(id) {
+                        if let Err(e) = self.remove_from_notification_center(id) {
                             eprintln!(
                                 "[botsignal] Failed to remove notification for session {id}: {e}"
                             );
@@ -474,11 +501,8 @@ impl Platform for MacPlatform {
             e.into_inner()
         });
         dismiss_in(&mut list, session_id, |id, _| {
-            if let Err(e) = alerter_rs::Alerter::remove(id) {
-                eprintln!(
-                    "[botsignal] Failed to remove notification for session {}: {:?}",
-                    id, e
-                );
+            if let Err(e) = self.remove_from_notification_center(id) {
+                eprintln!("[botsignal] Failed to remove notification for session {id}: {e}");
             }
         });
     }
@@ -490,7 +514,7 @@ impl Platform for MacPlatform {
             e.into_inner()
         });
         let failures = end_in(&mut list, &self.closed, |id, _| {
-            remove_from_notification_center(id)
+            self.remove_from_notification_center(id)
         });
         drop(list);
         for failure in failures {
@@ -1856,8 +1880,9 @@ mod tests {
 
     // ---- Ending notifications at exit ----
 
-    /// A stand-in `alerter` that records its pid and then waits, as a real
-    /// one does for an answer.
+    /// A stand-in `alerter`. Every run appends its arguments to `calls`.
+    /// A `--remove` run exits at once; any other records its pid and then
+    /// waits, as a real one does for an answer.
     struct StubAlerter {
         dir: tempfile::TempDir,
     }
@@ -1870,8 +1895,11 @@ mod tests {
             std::fs::write(
                 &script,
                 format!(
-                    "#!/bin/sh\necho $$ > '{}'\nexec sleep 600\n",
-                    dir.path().join("pid").display()
+                    "#!/bin/sh\necho \"$*\" >> '{calls}'\n\
+                     [ \"$1\" = --remove ] && exit 0\n\
+                     echo $$ > '{pid}'\nexec sleep 600\n",
+                    calls = dir.path().join("calls").display(),
+                    pid = dir.path().join("pid").display()
                 ),
             )
             .unwrap();
@@ -1879,22 +1907,37 @@ mod tests {
             Self { dir }
         }
 
-        /// A queue entry whose handle owns a running stub process, and its pid.
-        fn spawn_entry(&self, session_id: &str) -> (InternalPendingNotification, i32) {
-            let pid_file = self.dir.path().join("pid");
-            let _ = std::fs::remove_file(&pid_file);
-            let handle = alerter_rs::Alerter::new("message")
-                .binary_path(self.dir.path().join("alerter"))
-                .send_async()
-                .unwrap();
-            let pid = loop {
-                if let Ok(text) = std::fs::read_to_string(&pid_file)
+        fn binary(&self) -> std::path::PathBuf {
+            self.dir.path().join("alerter")
+        }
+
+        /// The arguments of every run so far, one line each.
+        fn calls(&self) -> Vec<String> {
+            std::fs::read_to_string(self.dir.path().join("calls"))
+                .map(|text| text.lines().map(str::to_string).collect())
+                .unwrap_or_default()
+        }
+
+        /// The pid of the waiting run, once it has started.
+        fn wait_for_pid(&self) -> i32 {
+            loop {
+                if let Ok(text) = std::fs::read_to_string(self.dir.path().join("pid"))
                     && let Ok(pid) = text.trim().parse::<i32>()
                 {
-                    break pid;
+                    return pid;
                 }
                 std::thread::sleep(std::time::Duration::from_millis(5));
-            };
+            }
+        }
+
+        /// A queue entry whose handle owns a running stub process, and its pid.
+        fn spawn_entry(&self, session_id: &str) -> (InternalPendingNotification, i32) {
+            let _ = std::fs::remove_file(self.dir.path().join("pid"));
+            let handle = alerter_rs::Alerter::new("message")
+                .binary_path(self.binary())
+                .send_async()
+                .unwrap();
+            let pid = self.wait_for_pid();
             let mut e = entry(session_id, "idle");
             e.handle = Some(handle);
             (e, pid)
@@ -2050,13 +2093,41 @@ mod tests {
 
     // @spec PLAT-MAC-038
     #[test]
-    fn a_send_after_ending_notifications_leaves_nothing_pending() {
-        let platform = MacPlatform::new(crate::tmux::NoopCommandRunner);
+    fn a_send_after_ending_notifications_runs_no_alerter_and_leaves_nothing_pending() {
+        let stub = StubAlerter::new();
+        let platform = MacPlatform::with_alerter_binary(stub.binary());
         platform.end_notifications();
         platform.send_notification(
             "title", None, "message", "a", None, "Terminal", None, "idle",
         );
+        // A send that went ahead would have run `--remove a` (its own
+        // dismissal) to completion before spawning, so it would be logged.
+        assert_eq!(stub.calls(), Vec::<String>::new(), "no alerter run at all");
         assert!(!platform.has_pending_notification("a", "idle"));
-        assert!(platform.pending.lock().unwrap().is_empty());
+    }
+
+    // @spec PLAT-MAC-037, PLAT-MAC-040
+    #[test]
+    fn ending_notifications_ends_a_real_pending_send_and_removes_its_notification() {
+        let stub = StubAlerter::new();
+        let platform = MacPlatform::with_alerter_binary(stub.binary());
+        platform.send_notification(
+            "title", None, "message", "a", None, "Terminal", None, "idle",
+        );
+        let pid = stub.wait_for_pid();
+        assert!(platform.has_pending_notification("a", "idle"));
+        assert!(is_running(pid));
+
+        platform.end_notifications();
+
+        assert!(!is_running(pid), "pending alerter ended");
+        assert!(!platform.has_pending_notification("a", "idle"));
+        let calls = stub.calls();
+        assert_eq!(
+            calls.iter().filter(|c| *c == "--remove a").count(),
+            2,
+            "the send's own dismissal, then the removal at exit: {calls:?}"
+        );
+        assert_eq!(calls.last().map(String::as_str), Some("--remove a"));
     }
 }

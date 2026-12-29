@@ -4,7 +4,7 @@ OS-specific mechanics for desktop notifications, terminal activation, tmux pane 
 
 ## Status
 
-**MAPPED** - 2026-08-02. The LLD and 51 EARS specs cover `src/platform/mod.rs`, `src/platform/macos.rs`, `src/tmux.rs`, and `src/icon.rs`. No spec is an open gap. Spec-to-test verification has not been run.
+**MAPPED** - 2026-08-02. The LLD and 57 EARS specs cover `src/platform/mod.rs`, `src/platform/macos.rs`, `src/tmux.rs`, and `src/icon.rs`. No spec is an open gap. Spec-to-test verification has not been run.
 
 ## References
 
@@ -30,7 +30,7 @@ OS-specific mechanics for desktop notifications, terminal activation, tmux pane 
 - `tests/suppress_notification_tests.rs` — the pure suppression functions (macOS)
 - `tests/state_platform_tests.rs` — `Arc<dyn Platform>` on `State`
 - `tests/suppress_notify_integration_tests.rs` — suppression through the notify route
-- `src/platform/macos.rs` (unit tests) — suppression decision, poll-error handling, dismissal order, and late dismissals of sends under way
+- `src/platform/macos.rs` (unit tests) — suppression decision, poll-error handling, dismissal order, late dismissals of sends under way, the notification timeout, and ending notifications at exit (against a stand-in `alerter`)
 - `tests/command_runner_timeout_tests.rs` — killing a command that outlives its timeout (`PLAT-TMUX-009`)
 - `tests/tmux_cleanup_tests.rs` — `focus_tmux_pane` and pane-id validation
 
@@ -46,8 +46,8 @@ OS-specific mechanics for desktop notifications, terminal activation, tmux pane 
 **Purpose:** Carry the click-to-focus promise end to end on macOS — send a native notification, notice when the user clicks it, bring the terminal application forward, and drive tmux to the right pane — behind one trait so the rest of the daemon never branches on OS and still runs, without notifications, elsewhere.
 
 **Key Components:**
-1. `Platform` trait (`src/platform/mod.rs`) — eight methods (`check_prerequisites`, `send_notification`, `run_poll_loop`, `navigate_to_pane`, `should_suppress_notification`, `dismiss_notification`, `dismiss_notification_sent_before`, `has_pending_notification`), selected at compile time via `cfg(target_os)` into `MacPlatform` on macOS or `NoopPlatform` elsewhere.
-2. `MacPlatform` (`src/platform/macos.rs`) — `alerter_rs`-backed notifications, a polled click loop over retained handles, Accessibility-API-driven suppression and activation.
+1. `Platform` trait (`src/platform/mod.rs`) — nine methods (`check_prerequisites`, `send_notification`, `run_poll_loop`, `navigate_to_pane`, `should_suppress_notification`, `dismiss_notification`, `dismiss_notification_sent_before`, `has_pending_notification`, `end_notifications`), selected at compile time via `cfg(target_os)` into `MacPlatform` on macOS or `NoopPlatform` elsewhere.
+2. `MacPlatform` (`src/platform/macos.rs`) — `alerter_rs`-backed notifications that time out after 4 hours and are ended, with their `alerter` processes, when the daemon exits; a polled click loop over retained handles, Accessibility-API-driven suppression and activation.
 3. `NoopPlatform` (`src/platform/mod.rs`) — side-effect-free stand-in for tests and unsupported targets; off macOS it warns on stderr at startup.
 4. `src/tmux.rs` — the OS-independent pieces: `CommandRunner` injection seam, pane-id/app-name validation, the three-command focus sequence, and the focus check.
 5. `src/icon.rs` — materializes the bundled logo to a cache-dir path so notifications can reference it by file path.
