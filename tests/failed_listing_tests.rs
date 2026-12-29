@@ -41,7 +41,7 @@ fn botsignal_without_a_process_table(home: &Path) -> Command {
 
 /// Pins discovery's decision that a failed listing is distinguishable from one
 /// without Claude processes (DISC-030, DISC-031).
-// @spec CLI-035
+// @spec CLI-038
 #[test]
 fn debug_command_reports_a_failed_listing() {
     let home = tempfile::tempdir().unwrap();

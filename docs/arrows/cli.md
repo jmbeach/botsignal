@@ -4,7 +4,7 @@ The `botsignal` subcommand surface — hook stdin parsing, notify-payload normal
 
 ## Status
 
-**MAPPED** - 2026-12-23. The LLD and 35 EARS specs cover the clap surface and the five client subcommands, with no open gaps. Spec-to-test verification has not been run.
+**MAPPED** - 2026-12-23. The LLD and 38 EARS specs cover the clap surface and the five client subcommands, with no open gaps. Spec-to-test verification has not been run.
 
 ## References
 
@@ -15,14 +15,14 @@ The `botsignal` subcommand surface — hook stdin parsing, notify-payload normal
 - `docs/intent/cli/cli-design.md`
 
 ### EARS
-- `docs/intent/cli/cli-specs.md` (35 specs)
+- `docs/intent/cli/cli-specs.md` (38 specs)
 
 ### Tests
 - `tests/cli_tests.rs` — spawns the real binary against a test daemon: request effects, the forwarded `source`, response status reporting, transport failure, the time limit, and ignoring proxies
 - `tests/config_path_tests.rs` — `keygen` persisting and printing a key (`CLI-004`)
 - `tests/question_preview_tests.rs` — `build_notify_request`'s `AskUserQuestion` title path
 - `tests/claude_ancestor_tests.rs` — the `pid` `session-add` sends, run under real process trees (`CLI-029` / `CLI-030`)
-- `tests/failed_listing_tests.rs` — `debug get-claude-processes` after a real failed listing, macOS only (`CLI-035`)
+- `tests/failed_listing_tests.rs` — `debug get-claude-processes` after a real failed listing, macOS only (`CLI-038`)
 
 ### Code
 - `src/main.rs` (clap surface, client subcommands, `load_client_config`, `post_to_daemon`)
@@ -37,21 +37,21 @@ The `botsignal` subcommand surface — hook stdin parsing, notify-payload normal
 2. Hook payload intake — read stdin to EOF, deserialize as Claude Code hook JSON, take an optional positional tmux pane argument.
 3. `build_notify_request` — normalizes `Stop` and `PreToolUse`/`AskUserQuestion` events into the daemon's notify shape, with `truncate_message` doing character-counted truncation.
 4. `load_client_config` — resolves the bind address and API key for every client subcommand.
-5. `post_to_daemon` — sends every client subcommand's request straight to the daemon, ignoring proxies, and reports a failed connection, a connection with no valid response, a non-2xx status, or no answer within the time limit.
+5. `post_to_daemon` — sends every client subcommand's request straight to the daemon, ignoring proxies, and reports a failed connection, a connection with no valid response, a non-2xx status, or no answer within the time limit. The two transport failures name the address and the innermost error, and log the whole error chain at debug level.
 
 ## EARS Coverage
 
 | Category | Spec IDs | Implemented | Deferred | Gaps |
 |----------|----------|-------------|----------|------|
-| Subcommand surface | CLI-001 to CLI-005, CLI-035 | 6 | 0 | 0 |
+| Subcommand surface | CLI-001 to CLI-005, CLI-038 | 6 | 0 | 0 |
 | Hook payload intake | CLI-006 to CLI-009 | 4 | 0 | 0 |
 | Request construction | CLI-010 to CLI-014, CLI-035 | 6 | 0 | 0 |
 | Notify payload normalization | CLI-015 to CLI-020 | 6 | 0 | 0 |
 | navigate | CLI-021 to CLI-022 | 2 | 0 | 0 |
-| Client configuration and transport | CLI-023 to CLI-028, CLI-031 to CLI-034 | 10 | 0 | 0 |
+| Client configuration and transport | CLI-023 to CLI-028, CLI-031 to CLI-034, CLI-036, CLI-037 | 12 | 0 | 0 |
 | Session process identity | CLI-029 to CLI-030 | 2 | 0 | 0 |
 
-**Summary:** 35 of 35 specs implemented; no open gaps; none deferred.
+**Summary:** 38 of 38 specs implemented; no open gaps; none deferred.
 
 ## Key Findings
 
