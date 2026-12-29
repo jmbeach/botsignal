@@ -9,7 +9,7 @@ prefix: TRANS
 
 Claude Code writes one append-only JSONL transcript per session under `~/.claude/projects/<encoded-path>/<session-id>.jsonl`. Every mechanism in the daemon that knows anything a hook did not tell it learns it from those files: state inference for sessions without a readable tmux pane, the state-change anchors, and the small preview of recent messages (`last_lines`) that a UI can show for a session. This segment owns the mechanical side of that reading — opening the file, walking lines, parsing JSON, deciding what to do with lines that do not parse, how much of the file to touch, and which entries make up the preview. It does not own what the content means for a session's state.
 
-All three readers live in `src/process_discovery.rs` and share one shape: open the file, read from its end, parse each line as JSON, silently skip anything that fails, and answer from the newest entries that qualify. None of them error — a missing, unreadable, or garbage transcript yields the reader's documented empty answer, never a failure that propagates to a caller. That is deliberate: transcripts are written by another process that is appending to them concurrently, so a partially written final line is normal, not exceptional.
+All three readers live in `src/process_discovery.rs` and share one shape: open the file, read from its end, parse each line as JSON, silently skip anything that fails, and answer from the newest entries that qualify. A garbage transcript yields the reader's documented empty answer. A missing or unreadable one does too, except in the anchor read, which tells its caller that the read did not complete. No reader hands its caller an I/O error to deal with. That is deliberate: transcripts are written by another process that is appending to them concurrently, so a partially written final line is normal, not exceptional.
 
 Two of the readers are exported as segment utilities; the third, `infer_session_state`, is a state-inference function whose rules belong to session-state but whose file-reading strategy — the 128 KB tail seek — is specified here.
 
@@ -18,7 +18,7 @@ Two of the readers are exported as segment utilities; the third, `infer_session_
 | Function | Extracts | Scan | Empty / missing | Malformed lines |
 |---|---|---|---|---|
 | `read_last_lines(&Path)` | The last 5 messages, in file order | Backward from the end, in 128 KB blocks, until it has 5 messages | No messages, or an empty file → `Some(vec![])`; unopenable, or a read that fails before any message is found → `None` | Skipped |
-| `read_last_message_uuid(&str)` | `uuid` of the newest uuid-bearing entry | Backward from the end, in 128 KB blocks, until it finds a uuid | Unopenable, no uuid-bearing entry, or a failed read → `None` | Skipped |
+| `read_last_message_uuid(&str)` | `uuid` of the newest uuid-bearing entry | Backward from the end, in 128 KB blocks, until it finds a uuid | No uuid-bearing entry, or an empty file → no uuid; missing, unopenable, or a failed read → not completed | Skipped |
 | `infer_session_state(&str)` | A state verdict | Last 128 KB, lines scanned in reverse, first verdict wins | Any I/O failure → `"active"` | Skipped |
 
 ### What counts as a message
@@ -37,7 +37,17 @@ Messages are counted per entry: when Claude Code splits one reply across several
 
 ### Return values
 
-**`Some(vec![])` vs `None` is a real distinction.** A transcript that exists but is empty is a session that has started and not yet said anything; a transcript that cannot be opened is a path that is wrong, deleted, or permission-denied. A transcript that opens but cannot be read, such as a path that names a directory, belongs with the second kind: nothing is known about what was said. `read_last_lines` reports the two differently so `/status` consumers can tell "nothing to show yet" from "this session's transcript is not there". `read_last_message_uuid` collapses both cases to `None` because it has no "empty but fine" answer to give.
+**`Some(vec![])` vs `None` is a real distinction.** A transcript that exists but is empty is a session that has started and not yet said anything; a transcript that cannot be opened is a path that is wrong, deleted, or permission-denied. A transcript that opens but cannot be read, such as a path that names a directory, belongs with the second kind: nothing is known about what was said. `read_last_lines` reports the two differently so `/status` consumers can tell "nothing to show yet" from "this session's transcript is not there".
+
+**The anchor read has three outcomes.** `read_last_message_uuid` returns a uuid, no uuid, or not completed:
+
+| Outcome | When | In code |
+|---|---|---|
+| a uuid | the newest uuid-bearing entry was found | `Ok(Some(uuid))` |
+| no uuid | the whole file was read and no entry has one, including an empty file | `Ok(None)` |
+| not completed | the file is missing or cannot be opened, its length cannot be read, or a read failed or came up short before a uuid was found | `Err(ReadNotCompleted)` |
+
+Session-state needs the last two kept apart: "no uuid" is a fact about the transcript and replaces an anchor, while "not completed" is not, and leaves the anchor alone. `ReadNotCompleted` carries no detail, because the reader has already reported any failure worth reporting (see Reporting a failed read). Lines skipped as malformed do not make a read incomplete.
 
 **Newest wins.** The anchor caller wants the tail entry, so `read_last_message_uuid` returns the first uuid it meets reading backward.
 
@@ -55,7 +65,7 @@ The backward read follows these rules:
 - **Each block is read once.** Widening continues from where the last block began; it does not re-read the larger window.
 - **Lines are split on newline bytes and parsed only when whole.** A line cut by a block boundary is held until the block that has its beginning is read, so neither an entry nor a multi-byte character is lost at a boundary. When a line begins exactly at a block's edge, the reader may read one more block to confirm that the line is whole; if that read fails, the line counts as incomplete. The cost of assembling a line grows in proportion to its length, however many blocks it spans.
 - **The last line needs no trailing newline.** It is parsed like any other; if it is half-written it fails to parse and is skipped.
-- **A failed read ends the scan.** If the file cannot be opened or its length cannot be read, the reader answers as for a file that cannot be opened. If a later read fails, or the file has been cut shorter, the reader drops any incomplete line and answers from what it has found so far. A preview that has found no message is reported as a missing file rather than an empty list, and an anchor read has no uuid. This is the one case where an answer can fall short of what the file holds; the next preview read corrects itself, but an anchor stays as it was read until later transitions replace it (see Behavioral Quirks).
+- **A failed read ends the scan.** If the file cannot be opened or its length cannot be read, the reader answers as for a file that cannot be opened. If a later read fails, or the file has been cut shorter, the reader drops that block, even if part of it arrived, and any incomplete line, and answers from the blocks it read before. A preview that has found no message is reported as a missing file rather than an empty list, and an anchor read that has found no uuid has not completed. This is the one case where an answer can fall short of what the file holds. The next preview read corrects itself; the anchor is not read again until the next transition, and session-state decides what the session keeps until then.
 
 A reader never holds the whole transcript as parsed JSON: it keeps one block, the pieces of at most one incomplete line, and the entries it will return. There is no cap on bytes read, so a long file that holds no full answer costs a full read each time.
 
@@ -95,7 +105,8 @@ Every one of these is called with the mutex released; no transcript read happens
 | Decision | Chosen | Alternatives Considered | Rationale |
 |----------|--------|------------------------|-----------|
 | Malformed-line policy | Skip silently, keep scanning | Fail the read; log each bad line | [inferred] The last line of a live transcript is routinely half-written; treating that as an error would make every reader fail intermittently on exactly the sessions that are most active. Logging would be per-line noise at poll cadence. |
-| Failure signalling | Return the empty answer (`None` / `vec![]` / `"active"`), never `Result` | Propagate `io::Error` to callers | [inferred] Every caller's recovery from a bad transcript is identical — carry on without the value — so the error type would be ceremony at every call site. |
+| Failure signalling in the preview and inference reads | Return the empty answer (`None` / `vec![]` / `"active"`), never `Result` | Propagate `io::Error` to callers | [inferred] Every caller's recovery from a bad transcript is identical — carry on without the value — so the error type would be ceremony at every call site. |
+| Failure signalling in the anchor read | Three outcomes: a uuid, no uuid, not completed, with no error detail | `None` for both of the last two; return the `io::Error` | A caller that holds an earlier anchor must keep it when the read did not complete and drop it when the file has no uuid, so one answer for both loses the anchor. The error itself is already on stderr, and no caller acts on which one it was. |
 | Reporting a failed read | One stderr line per transcript path, with the error, shared by the preview, anchor and activity-window reads | A `tracing` warning on every failure; staying silent; a separate record for each reader | HLD tenet *degrade loudly, never silently*: a failed read is not routine, unlike a half-written line. `RUST_LOG` can hide a log line. The preview is read for every session on every `GET /status`, so reporting each failure would flood the output. Separate records would print several lines about one bad file. |
 | Which failed opens to report | All except a file that does not exist | None; permission failures only | HLD tenet *degrade loudly, never silently* names absent permission. The activity window answers a failed open as it does a missing file, so without the line nothing tells them apart. A missing file is routine for a new session. |
 | A read that fails before any message is found | Same result as a missing file | An empty list | An empty list says the session has not said anything yet, which a failed read cannot know. |
@@ -126,8 +137,7 @@ Every one of these is called with the mutex released; no transcript read happens
 ## Behavioral Quirks
 
 - **An anchor taken while Claude Code is writing an entry names the entry before it.** The half-written line is skipped, and the anchor is not read again until the next transition, so the activity window can start one entry early.
-- **A failed anchor read leaves the session without that anchor.** Callers store the missing uuid as they would for a transcript that has none, and nothing reads it again. The next transition moves the null into `prev_state_change_message_uuid`, so the activity window returns the whole transcript with `anchor_found: false` until the transition after that. A failure when a session is discovered or first registered has the same effect.
-- **A transcript that cannot be opened looks exactly like an empty one** to `read_last_message_uuid`, which returns `None` for both. Only `read_last_lines` separates the two cases.
+- **A failed anchor read when a session is discovered or first registered leaves it without an anchor.** There is no earlier anchor to keep, so `last_state_change_message_uuid` starts null, and nothing reads it again until the next transition. That transition moves the null into `prev_state_change_message_uuid`, so the activity window returns the whole transcript with `anchor_found: false` until the transition after that.
 - **`last_lines` holds messages, not lines**, despite its name, which is part of the wire format. They come in file order, oldest first, so a caller rendering a preview need not reverse them.
 - **A session with no messages yet has an empty preview**, even when its transcript already holds bookkeeping entries.
 - **A tail seek that splits a multi-byte character aborts the whole inference read.** The 128 KB seek lands at an arbitrary byte; if that byte is inside a UTF-8 sequence, reading the tail as a `String` fails and inference takes its `active` fallback rather than scanning the lines it could have read. Rare, transient (the next poll seeks to a different offset), and invisible.

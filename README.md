@@ -177,10 +177,10 @@ See [docs/intent/](docs/intent/) for full request/response schemas: `session-reg
 
 Each session tracks two transcript-uuid anchors used to delimit the most recent activity window:
 
-- `last_state_change_message_uuid` — the uuid of the most recent uuid-bearing transcript entry observed at the moment the session's `current_state` last changed. Internal bookkeeping; on the next real transition this value is shifted down to `prev_state_change_message_uuid`.
+- `last_state_change_message_uuid` — the uuid of the newest uuid-bearing transcript entry at the session's most recent `current_state` change whose transcript read completed. Internal bookkeeping; on the next real transition this value is shifted down to `prev_state_change_message_uuid`.
 - `prev_state_change_message_uuid` — the value `last_state_change_message_uuid` held *before* the most recent transition. This is the anchor the `messages-since-state-change` endpoint reads from.
 
-On every real `current_state` transition (whether triggered by `/notify`, `/state-update`, or the state-poller's inference loop) the daemon performs `prev = last; last = read_last_message_uuid(transcript)` atomically with the state write. Idempotent same-state calls advance neither anchor, and neither does registering a session again (as Claude Code does after a compaction). Both fields are always present in `GET /status` (each MAY be `null`).
+On every real `current_state` transition (whether triggered by `/notify`, `/state-update`, or the state-poller's inference loop) the daemon sets `prev` to `last`, and `last` to the newest uuid in the transcript (`null` when it has none), atomically with the state write. If the transcript is missing or cannot be read, `last` keeps its value, so the next activity window may include some earlier messages. Idempotent same-state calls advance neither anchor, and neither does registering a session again (as Claude Code does after a compaction). Both fields are always present in `GET /status` (each MAY be `null`).
 
 The `GET /sessions/:session_id/messages-since-state-change` endpoint reads from `prev_state_change_message_uuid` (exclusive) through end-of-file with **no upper cutoff** — every JSONL entry appearing after the `prev` anchor is returned, including the message that triggered the most recent state transition and any entries appended afterward (e.g. `system away_summary` lines). Clients filter by role/type as needed. If you also want a real-time feed of state changes, pair this endpoint with the existing WebSocket broadcast.
 

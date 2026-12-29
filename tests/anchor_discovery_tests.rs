@@ -1,9 +1,11 @@
-use botsignal::process_discovery::{ProcessInfo, discover_sessions_with_processes};
+use botsignal::process_discovery::{
+    ProcessInfo, ReadNotCompleted, discover_sessions_with_processes, read_last_message_uuid,
+};
 use std::collections::HashMap;
 use std::fs;
 use std::time::{Duration, SystemTime};
 
-// Both tests point HOME at their own directory, so they take turns.
+// These tests point HOME at their own directory, so they take turns.
 static HOME_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
 // ---------------------------------------------------------------------------
@@ -155,4 +157,52 @@ fn anchors_are_none_when_transcript_has_no_uuid_entries() {
         session.prev_state_change_message_uuid, None,
         "prev_state_change_message_uuid should be None on initial discovery"
     );
+}
+
+// ---------------------------------------------------------------------------
+// Test: anchors are None when the transcript read does not complete
+// @spec SESS-001, TRANS-019
+// ---------------------------------------------------------------------------
+#[test]
+fn anchors_are_none_when_the_transcript_read_does_not_complete() {
+    let _home = HOME_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let tmp = tempfile::tempdir().unwrap();
+    let cwd = tmp.path().join("failed-read-project");
+    fs::create_dir_all(&cwd).unwrap();
+    let cwd = cwd.to_string_lossy().to_string();
+
+    let claude_dir = tmp
+        .path()
+        .join(".claude")
+        .join("projects")
+        .join(cwd.replace(['/', '_', '.'], "-"));
+    // A directory opens, but every read of it fails.
+    let transcript = claude_dir.join("cccccccc-bbbb-cccc-dddd-eeeeeeeeeeee.jsonl");
+    fs::create_dir_all(&transcript).unwrap();
+    let index = serde_json::json!({ "project_path": cwd });
+    fs::write(claude_dir.join("sessions-index.json"), index.to_string()).unwrap();
+    assert_eq!(
+        read_last_message_uuid(transcript.to_str().unwrap()),
+        Err(ReadNotCompleted)
+    );
+
+    let process = ProcessInfo {
+        pid: 99993,
+        parent_pid: None,
+        cwd,
+        start_time: SystemTime::now() - Duration::from_secs(10),
+    };
+
+    let original_home = std::env::var("HOME").ok();
+    unsafe { std::env::set_var("HOME", tmp.path()) };
+    let sessions = discover_sessions_with_processes(vec![process], &HashMap::new());
+    if let Some(home) = original_home {
+        unsafe { std::env::set_var("HOME", home) };
+    }
+
+    assert_eq!(sessions.len(), 1, "expected exactly one discovered session");
+    let session = &sessions[0];
+    assert_eq!(session.transcript_path.as_deref(), transcript.to_str());
+    assert_eq!(session.last_state_change_message_uuid, None);
+    assert_eq!(session.prev_state_change_message_uuid, None);
 }

@@ -50,7 +50,7 @@ fn reading_a_long_transcript_does_not_hold_it_in_memory() {
     let path = file.path().to_str().unwrap();
 
     let preview = peak_during(|| assert_eq!(read_last_lines(file.path()), Some(vec![])));
-    let uuid = peak_during(|| assert_eq!(read_last_message_uuid(path), None));
+    let uuid = peak_during(|| assert_eq!(read_last_message_uuid(path), Ok(None)));
 
     assert!(preview < LIMIT, "the preview read held {preview} bytes");
     assert!(uuid < LIMIT, "the uuid read held {uuid} bytes");

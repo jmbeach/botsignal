@@ -443,8 +443,9 @@ pub fn discover_sessions_with_processes(
                 .map(|ctx| (Some(ctx.session_name), Some(ctx.window_name)))
                 .unwrap_or((None, None));
 
-            let last_state_change_message_uuid =
-                transcript_path.as_deref().and_then(read_last_message_uuid);
+            let last_state_change_message_uuid = transcript_path
+                .as_deref()
+                .and_then(|path| read_last_message_uuid(path).ok().flatten());
 
             Some(Session {
                 session_id,
@@ -704,15 +705,23 @@ fn open_with_length(path: &Path) -> Option<(File, u64)> {
     Some((file, metadata.len()))
 }
 
-/// Returns the uuid of the newest transcript entry that has one, or `None` if
-/// the file cannot be opened, holds no such entry, or fails while being read.
-// @spec TRANS-006, TRANS-007, TRANS-008
-pub fn read_last_message_uuid(transcript_path: &str) -> Option<String> {
+/// A transcript read that says nothing about what the file holds, because the
+/// file is missing, cannot be opened, or failed while being read. Any failure
+/// worth reporting has been reported already.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ReadNotCompleted;
+
+/// Returns the uuid of the newest transcript entry that has one, or `Ok(None)`
+/// if the file was read to its start and holds no such entry. Returns
+/// `Err(ReadNotCompleted)` if the file is missing, cannot be opened, or fails
+/// while being read; a caller that holds an earlier uuid should keep it.
+// @spec TRANS-006, TRANS-007, TRANS-008, TRANS-025
+pub fn read_last_message_uuid(transcript_path: &str) -> Result<Option<String>, ReadNotCompleted> {
     let path = Path::new(transcript_path);
-    let (file, len) = open_with_length(path)?;
-    newest_uuid(file, len).unwrap_or_else(|error| {
+    let (file, len) = open_with_length(path).ok_or(ReadNotCompleted)?;
+    newest_uuid(file, len).map_err(|error| {
         report_failed_read(path, &error);
-        None
+        ReadNotCompleted
     })
 }
 
