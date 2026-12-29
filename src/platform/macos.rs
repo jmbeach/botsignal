@@ -1,6 +1,7 @@
 use std::collections::{HashMap, VecDeque};
-use std::sync::{Arc, Mutex};
-use std::time::Instant;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Condvar, Mutex};
+use std::time::{Duration, Instant};
 
 use alerter_rs::{AlerterError, AlerterResponse, NotificationHandle};
 
@@ -21,6 +22,14 @@ struct InternalPendingNotification {
 
 /// Maximum number of pending notifications. Oldest entries are dropped when exceeded.
 const MAX_PENDING: usize = 100;
+
+/// How long a notification nobody answers stays up: alerter then takes it
+/// down, reports `@TIMEOUT` and exits, which bounds how long each waiting
+/// `alerter` process lives and leaks.
+const NOTIFICATION_TIMEOUT_SECS: u32 = 4 * 60 * 60;
+
+/// How long `end_notifications` waits for sends under way before returning.
+const SEND_WAIT_AT_EXIT: Duration = Duration::from_secs(2);
 
 /// Enforce the maximum pending notification limit, dropping the oldest entry if exceeded.
 fn enforce_pending_limit(list: &mut VecDeque<InternalPendingNotification>, max: usize) {
@@ -64,6 +73,99 @@ fn dismiss_in(
     remove(session_id, list);
 }
 
+/// Close the queue at exit: mark it closed, take every entry out, which kills
+/// their `alerter` children, then remove each of those sessions' notifications.
+/// Returns a report line for each removal that failed.
+// @spec PLAT-MAC-037
+fn end_in(
+    list: &mut VecDeque<InternalPendingNotification>,
+    closed: &AtomicBool,
+    mut remove: impl FnMut(&str, &VecDeque<InternalPendingNotification>) -> Result<(), String>,
+) -> Vec<String> {
+    closed.store(true, Ordering::SeqCst);
+    let mut ended: Vec<String> = Vec::new();
+    // Each entry, and so its handle, is dropped as it is drained.
+    for entry in list.drain(..) {
+        if !ended.contains(&entry.session_id) {
+            ended.push(entry.session_id.clone());
+        }
+    }
+    ended
+        .iter()
+        .filter_map(|id| {
+            remove(id, list).err().map(|e| {
+                format!("[botsignal] Failed to remove notification for session {id} at exit: {e}")
+            })
+        })
+        .collect()
+}
+
+/// Queue a sent notification, unless the queue was closed while it was being
+/// sent: then end its `alerter` child and remove its notification instead.
+/// Returns whether it was queued.
+// @spec PLAT-MAC-004, PLAT-MAC-039
+fn queue_unless_closed(
+    list: &mut VecDeque<InternalPendingNotification>,
+    closed: &AtomicBool,
+    entry: InternalPendingNotification,
+    remove: impl FnOnce(&str),
+) -> bool {
+    if !closed.load(Ordering::SeqCst) {
+        record_sent(list, entry);
+        return true;
+    }
+    let session_id = entry.session_id.clone();
+    drop(entry);
+    remove(&session_id);
+    false
+}
+
+/// Counts sends under way, so `end_notifications` can wait for them.
+#[derive(Default)]
+struct SendsUnderWay {
+    count: Mutex<usize>,
+    idle: Condvar,
+}
+
+/// Held by a send from its first closed check until it returns.
+struct SendUnderWay<'a>(&'a SendsUnderWay);
+
+impl SendsUnderWay {
+    /// Start a send, unless `closed` is set. The check and the count share a
+    /// lock, so a send either sees the mark or is counted before any wait
+    /// that follows the marking.
+    fn begin<'a>(&'a self, closed: &AtomicBool) -> Option<SendUnderWay<'a>> {
+        let mut count = self.count.lock().unwrap_or_else(|e| e.into_inner());
+        if closed.load(Ordering::SeqCst) {
+            return None;
+        }
+        *count += 1;
+        Some(SendUnderWay(self))
+    }
+
+    /// Wait until no send is under way, for at most `limit`. Returns whether
+    /// none is.
+    // @spec PLAT-MAC-040
+    fn wait_idle(&self, limit: Duration) -> bool {
+        let count = self.count.lock().unwrap_or_else(|e| e.into_inner());
+        let (count, _) = self
+            .idle
+            .wait_timeout_while(count, limit, |n| *n > 0)
+            .unwrap_or_else(|e| e.into_inner());
+        *count == 0
+    }
+}
+
+impl Drop for SendUnderWay<'_> {
+    fn drop(&mut self) {
+        let mut count = self.0.count.lock().unwrap_or_else(|e| e.into_inner());
+        *count -= 1;
+        if *count == 0 {
+            self.0.idle.notify_all();
+        }
+    }
+}
+
 /// Record a late dismissal's time for the session, keeping the latest.
 fn record_late_dismissal(late: &mut HashMap<String, Instant>, session_id: &str, before: Instant) {
     late.entry(session_id.to_string())
@@ -105,6 +207,7 @@ fn has_pending_in(
 }
 
 /// Build the alerter invocation for one notification.
+// @spec PLAT-MAC-036
 fn build_alerter(
     title: &str,
     subtitle: Option<&str>,
@@ -115,6 +218,7 @@ fn build_alerter(
     let mut alerter = alerter_rs::Alerter::new(message);
     alerter.title(title);
     alerter.group(session_id);
+    alerter.timeout(NOTIFICATION_TIMEOUT_SECS);
     if let Some(sub) = subtitle {
         alerter.subtitle(sub);
     }
@@ -232,6 +336,15 @@ pub struct MacPlatform {
     /// Taken before `pending` whenever both are held.
     send_times: Mutex<SendTimes>,
     command_runner: Arc<dyn CommandRunner>,
+    /// Set once by `end_notifications`; checked by sends before spawning
+    /// `alerter` and under the pending lock before queueing.
+    closed: AtomicBool,
+    sends: SendsUnderWay,
+}
+
+/// Remove a session's notification from Notification Center, reporting a failure.
+fn remove_from_notification_center(session_id: &str) -> Result<(), String> {
+    alerter_rs::Alerter::remove(session_id).map_err(|e| format!("{e:?}"))
 }
 
 impl MacPlatform {
@@ -240,6 +353,8 @@ impl MacPlatform {
             pending: Arc::new(Mutex::new(VecDeque::new())),
             send_times: Mutex::new(SendTimes::default()),
             command_runner: Arc::new(command_runner),
+            closed: AtomicBool::new(false),
+            sends: SendsUnderWay::default(),
         }
     }
 
@@ -266,6 +381,7 @@ impl Platform for MacPlatform {
     }
 
     // @spec PLAT-MAC-001, PLAT-MAC-002, PLAT-MAC-003, PLAT-MAC-004, PLAT-MAC-005, NOTIF-012, NOTIF-013
+    // @spec PLAT-MAC-038, PLAT-MAC-039
     fn send_notification(
         &self,
         title: &str,
@@ -277,6 +393,11 @@ impl Platform for MacPlatform {
         sound: Option<&str>,
         state: &str,
     ) {
+        // Held until this send returns, so `end_notifications` can wait for it.
+        let Some(_under_way) = self.sends.begin(&self.closed) else {
+            return;
+        };
+
         // Record when this send began, so a late dismissal observed before it
         // spares it (PLAT-MAC-033); then dismiss the session's current one.
         self.send_times
@@ -301,8 +422,9 @@ impl Platform for MacPlatform {
                     );
                     e.into_inner()
                 });
-                record_sent(
+                let queued = queue_unless_closed(
                     &mut list,
+                    &self.closed,
                     InternalPendingNotification {
                         session_id: session_id.to_string(),
                         pane_id: pane_id.map(|s| s.to_string()),
@@ -311,10 +433,22 @@ impl Platform for MacPlatform {
                         handle: Some(handle),
                         consecutive_errors: 0,
                     },
+                    |id| {
+                        eprintln!(
+                            "[botsignal] Notifications ended while session {id}'s was being sent; removing it"
+                        );
+                        if let Err(e) = remove_from_notification_center(id) {
+                            eprintln!(
+                                "[botsignal] Failed to remove notification for session {id}: {e}"
+                            );
+                        }
+                    },
                 );
                 eprintln!("[botsignal] Pending notifications: {}", list.len());
                 drop(list);
-                self.retract_if_dismissed_while_under_way(session_id);
+                if queued {
+                    self.retract_if_dismissed_while_under_way(session_id);
+                }
             }
             Err(e) => {
                 eprintln!("[botsignal] Failed to send notification: {:?}", e);
@@ -347,6 +481,26 @@ impl Platform for MacPlatform {
                 );
             }
         });
+    }
+
+    // @spec PLAT-MAC-037, PLAT-MAC-040
+    fn end_notifications(&self) {
+        let mut list = self.pending.lock().unwrap_or_else(|e| {
+            eprintln!("[botsignal] Recovered poisoned mutex in end_notifications");
+            e.into_inner()
+        });
+        let failures = end_in(&mut list, &self.closed, |id, _| {
+            remove_from_notification_center(id)
+        });
+        drop(list);
+        for failure in failures {
+            eprintln!("{failure}");
+        }
+        if !self.sends.wait_idle(SEND_WAIT_AT_EXIT) {
+            eprintln!(
+                "[botsignal] A notification send was still under way after {SEND_WAIT_AT_EXIT:?}; not waiting longer"
+            );
+        }
     }
 
     // @spec PLAT-MAC-029
@@ -1174,14 +1328,18 @@ mod tests {
     use std::collections::HashMap;
 
     use super::{
-        InternalPendingNotification, MAX_PENDING, MAX_POLL_ERRORS, PollOutcome, SendTimes,
-        dismiss_in, evaluate_poll, has_pending_in, may_dismiss, record_late_dismissal, record_sent,
-        should_retract, should_suppress_notification_internal,
+        InternalPendingNotification, MAX_PENDING, MAX_POLL_ERRORS, MacPlatform,
+        NOTIFICATION_TIMEOUT_SECS, PollOutcome, SEND_WAIT_AT_EXIT, SendTimes, SendsUnderWay,
+        build_alerter, dismiss_in, end_in, evaluate_poll, has_pending_in, may_dismiss,
+        queue_unless_closed, record_late_dismissal, record_sent, should_retract,
+        should_suppress_notification_internal,
     };
+    use crate::platform::Platform;
     use crate::tmux::CommandRunner;
     use alerter_rs::{AlerterError, AlerterResponse};
     use std::collections::VecDeque;
     use std::sync::Mutex;
+    use std::sync::atomic::{AtomicBool, Ordering};
 
     struct ScriptedCommandRunner {
         outputs: Mutex<Vec<Result<String, String>>>,
@@ -1678,5 +1836,227 @@ mod tests {
         let list = queue(&[("a", "idle"), ("b", "waiting_for_user")]);
         assert!(has_pending_in(&list, "a", "idle"));
         assert!(has_pending_in(&list, "b", "waiting_for_user"));
+    }
+
+    // ---- Notification timeout ----
+
+    // @spec PLAT-MAC-036
+    #[test]
+    fn every_notification_is_sent_with_a_four_hour_timeout() {
+        assert_eq!(NOTIFICATION_TIMEOUT_SECS, 4 * 60 * 60);
+        for (subtitle, sound) in [(None, None), (Some("sub"), Some("Glass"))] {
+            let args = build_alerter("title", subtitle, "message", "a", sound).build_args();
+            let at = args
+                .iter()
+                .position(|a| a == "--timeout")
+                .expect("--timeout passed");
+            assert_eq!(args[at + 1], "14400");
+        }
+    }
+
+    // ---- Ending notifications at exit ----
+
+    /// A stand-in `alerter` that records its pid and then waits, as a real
+    /// one does for an answer.
+    struct StubAlerter {
+        dir: tempfile::TempDir,
+    }
+
+    impl StubAlerter {
+        fn new() -> Self {
+            use std::os::unix::fs::PermissionsExt;
+            let dir = tempfile::tempdir().unwrap();
+            let script = dir.path().join("alerter");
+            std::fs::write(
+                &script,
+                format!(
+                    "#!/bin/sh\necho $$ > '{}'\nexec sleep 600\n",
+                    dir.path().join("pid").display()
+                ),
+            )
+            .unwrap();
+            std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
+            Self { dir }
+        }
+
+        /// A queue entry whose handle owns a running stub process, and its pid.
+        fn spawn_entry(&self, session_id: &str) -> (InternalPendingNotification, i32) {
+            let pid_file = self.dir.path().join("pid");
+            let _ = std::fs::remove_file(&pid_file);
+            let handle = alerter_rs::Alerter::new("message")
+                .binary_path(self.dir.path().join("alerter"))
+                .send_async()
+                .unwrap();
+            let pid = loop {
+                if let Ok(text) = std::fs::read_to_string(&pid_file)
+                    && let Ok(pid) = text.trim().parse::<i32>()
+                {
+                    break pid;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(5));
+            };
+            let mut e = entry(session_id, "idle");
+            e.handle = Some(handle);
+            (e, pid)
+        }
+    }
+
+    fn is_running(pid: i32) -> bool {
+        // SAFETY: signal 0 sends nothing; it only checks the pid exists.
+        unsafe { libc::kill(pid, 0) == 0 }
+    }
+
+    // @spec PLAT-MAC-037
+    #[test]
+    fn ending_notifications_marks_closed_empties_the_queue_and_removes_each_session() {
+        let mut list = queue(&[("a", "idle"), ("b", "waiting_for_user")]);
+        let closed = AtomicBool::new(false);
+        let mut removed = Vec::new();
+        let failures = end_in(&mut list, &closed, |id, queued| {
+            assert!(queued.is_empty(), "entries are gone before any removal");
+            removed.push(id.to_string());
+            Ok(())
+        });
+        assert!(failures.is_empty());
+        assert!(closed.load(Ordering::SeqCst));
+        assert!(list.is_empty());
+        assert_eq!(removed, vec!["a".to_string(), "b".to_string()]);
+    }
+
+    // @spec PLAT-MAC-037
+    #[test]
+    fn ending_notifications_ends_each_pending_alerter_process() {
+        let stub = StubAlerter::new();
+        let (first, first_pid) = stub.spawn_entry("a");
+        let (second, second_pid) = stub.spawn_entry("b");
+        assert!(is_running(first_pid) && is_running(second_pid));
+        let mut list = VecDeque::from([first, second]);
+        end_in(&mut list, &AtomicBool::new(false), |_, _| Ok(()));
+        assert!(!is_running(first_pid), "first alerter ended");
+        assert!(!is_running(second_pid), "second alerter ended");
+    }
+
+    // @spec PLAT-MAC-037
+    #[test]
+    fn ending_notifications_again_removes_nothing() {
+        let mut list = queue(&[("a", "idle")]);
+        let closed = AtomicBool::new(false);
+        end_in(&mut list, &closed, |_, _| Ok(()));
+        let mut removed = Vec::new();
+        end_in(&mut list, &closed, |id, _| {
+            removed.push(id.to_string());
+            Ok(())
+        });
+        assert!(removed.is_empty());
+        assert!(closed.load(Ordering::SeqCst));
+    }
+
+    // @spec PLAT-MAC-037
+    #[test]
+    fn a_failed_removal_at_exit_is_reported_and_the_rest_still_run() {
+        let mut list = queue(&[("a", "idle"), ("b", "idle")]);
+        let mut removed = Vec::new();
+        let failures = end_in(&mut list, &AtomicBool::new(false), |id, _| {
+            removed.push(id.to_string());
+            if id == "a" {
+                Err("boom".to_string())
+            } else {
+                Ok(())
+            }
+        });
+        assert_eq!(removed, vec!["a".to_string(), "b".to_string()]);
+        assert_eq!(failures.len(), 1);
+        assert!(
+            failures[0].contains("session a") && failures[0].contains("boom"),
+            "{failures:?}"
+        );
+    }
+
+    // @spec PLAT-MAC-040
+    #[test]
+    fn no_send_begins_once_closed() {
+        let sends = SendsUnderWay::default();
+        let closed = AtomicBool::new(true);
+        assert!(sends.begin(&closed).is_none());
+        assert!(
+            sends.wait_idle(std::time::Duration::ZERO),
+            "nothing under way"
+        );
+    }
+
+    // @spec PLAT-MAC-040
+    #[test]
+    fn waiting_returns_once_the_sends_under_way_finish() {
+        let sends = SendsUnderWay::default();
+        let closed = AtomicBool::new(false);
+        let guard = sends.begin(&closed).expect("open");
+        let started = std::time::Instant::now();
+        std::thread::scope(|scope| {
+            scope.spawn(move || {
+                std::thread::sleep(std::time::Duration::from_millis(50));
+                drop(guard);
+            });
+            assert!(sends.wait_idle(std::time::Duration::from_secs(60)));
+        });
+        assert!(started.elapsed() >= std::time::Duration::from_millis(50));
+    }
+
+    // @spec PLAT-MAC-040
+    #[test]
+    fn waiting_gives_up_at_its_bound() {
+        assert_eq!(SEND_WAIT_AT_EXIT, std::time::Duration::from_secs(2));
+        let sends = SendsUnderWay::default();
+        let _guard = sends.begin(&AtomicBool::new(false)).expect("open");
+        let started = std::time::Instant::now();
+        assert!(!sends.wait_idle(std::time::Duration::from_millis(50)));
+        assert!(started.elapsed() >= std::time::Duration::from_millis(50));
+    }
+
+    // @spec PLAT-MAC-004, PLAT-MAC-039
+    #[test]
+    fn a_send_queues_its_entry_while_open() {
+        let mut list = queue(&[("b", "idle")]);
+        let mut removed = Vec::new();
+        let queued = queue_unless_closed(
+            &mut list,
+            &AtomicBool::new(false),
+            entry("a", "idle"),
+            |id| removed.push(id.to_string()),
+        );
+        assert!(queued);
+        assert!(removed.is_empty());
+        assert_eq!(
+            sessions(&list),
+            vec![("b".into(), "idle".into()), ("a".into(), "idle".into())]
+        );
+    }
+
+    // @spec PLAT-MAC-039
+    #[test]
+    fn a_send_finishing_after_close_ends_its_alerter_and_removes_its_notification() {
+        let stub = StubAlerter::new();
+        let (e, pid) = stub.spawn_entry("a");
+        let mut list = VecDeque::new();
+        let mut removed = Vec::new();
+        let queued = queue_unless_closed(&mut list, &AtomicBool::new(true), e, |id| {
+            assert!(!is_running(pid), "alerter ended before the removal");
+            removed.push(id.to_string());
+        });
+        assert!(!queued);
+        assert!(list.is_empty());
+        assert!(!is_running(pid));
+        assert_eq!(removed, vec!["a".to_string()]);
+    }
+
+    // @spec PLAT-MAC-038
+    #[test]
+    fn a_send_after_ending_notifications_leaves_nothing_pending() {
+        let platform = MacPlatform::new(crate::tmux::NoopCommandRunner);
+        platform.end_notifications();
+        platform.send_notification(
+            "title", None, "message", "a", None, "Terminal", None, "idle",
+        );
+        assert!(!platform.has_pending_notification("a", "idle"));
+        assert!(platform.pending.lock().unwrap().is_empty());
     }
 }

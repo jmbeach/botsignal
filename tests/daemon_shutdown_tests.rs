@@ -10,10 +10,21 @@ use std::process::{Child, Command, ExitStatus, Stdio};
 use std::sync::mpsc::{self, Receiver};
 use std::time::Duration;
 
-use botsignal::daemon::report_failure;
+use botsignal::daemon::{end_notifications, report_failure};
+use botsignal::platform::Platform;
 use futures_util::StreamExt;
 
 const API_KEY: &str = "shutdown-test-key";
+
+fn free_port() -> u16 {
+    std::net::TcpListener::bind("127.0.0.1:0")
+        .unwrap()
+        .local_addr()
+        .unwrap()
+        .port()
+}
+
+const TAKING_DOWN: &str = "Taking down notifications...";
 
 /// A running daemon with its own config file, killed if the test panics.
 struct Daemon {
@@ -26,18 +37,24 @@ struct Daemon {
 impl Daemon {
     /// Start the daemon and return as soon as its port accepts a connection.
     fn start() -> Self {
+        let port = free_port();
+        let mut daemon = Self::spawn(0o600, port);
+        while TcpStream::connect(("127.0.0.1", port)).is_err() {
+            let exited = daemon.child.try_wait().unwrap();
+            assert!(exited.is_none(), "daemon exited before listening");
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        daemon
+    }
+
+    /// Start the daemon with a config file of the given mode, on `port`.
+    fn spawn(config_mode: u32, port: u16) -> Self {
         use std::os::unix::fs::PermissionsExt;
 
         let config_dir = tempfile::tempdir().unwrap();
         let config = config_dir.path().join("settings.toml");
         std::fs::write(&config, format!("api_key = \"{API_KEY}\"\n")).unwrap();
-        std::fs::set_permissions(&config, std::fs::Permissions::from_mode(0o600)).unwrap();
-
-        let port = std::net::TcpListener::bind("127.0.0.1:0")
-            .unwrap()
-            .local_addr()
-            .unwrap()
-            .port();
+        std::fs::set_permissions(&config, std::fs::Permissions::from_mode(config_mode)).unwrap();
         let mut child = Command::new(env!("CARGO_BIN_EXE_botsignal"))
             .arg("start")
             .env("BOTSIGNAL_CONFIG", &config)
@@ -57,18 +74,21 @@ impl Daemon {
             }
         });
 
-        let mut daemon = Self {
+        Self {
             child,
             port,
             stderr,
             _config_dir: config_dir,
-        };
-        while TcpStream::connect(("127.0.0.1", port)).is_err() {
-            let exited = daemon.child.try_wait().unwrap();
-            assert!(exited.is_none(), "daemon exited before listening");
-            std::thread::sleep(Duration::from_millis(1));
         }
-        daemon
+    }
+
+    /// Wait for the daemon to exit, then return its status and every line it
+    /// wrote to stderr that the test has not read yet.
+    fn exit_and_rest_of_stderr(&mut self) -> (ExitStatus, Vec<String>) {
+        let status = self.child.wait().unwrap();
+        // The reader thread ends once the pipe closes with the process.
+        let lines = self.stderr.iter().collect();
+        (status, lines)
     }
 
     fn signal(&self, name: &str) {
@@ -205,4 +225,113 @@ fn success_passes_through_silently() {
 
     assert_eq!(report_failure("unused", Ok(7), &mut stderr), Ok(7));
     assert!(stderr.is_empty());
+}
+
+// @spec DAEMON-019, DAEMON-021
+#[test]
+fn a_stop_signal_takes_notifications_down_after_the_drain() {
+    for signal in ["INT", "TERM"] {
+        let mut daemon = Daemon::start();
+        daemon.signal(signal);
+        daemon.wait_for_shutdown_notice();
+        let (status, rest) = daemon.exit_and_rest_of_stderr();
+        assert_eq!(status.code(), Some(0), "SIG{signal}");
+        assert!(
+            rest.iter().any(|l| l == TAKING_DOWN),
+            "SIG{signal}: no {TAKING_DOWN:?} after the shutdown notice in {rest:?}"
+        );
+    }
+}
+
+// @spec DAEMON-020, DAEMON-021
+#[test]
+fn an_open_config_file_takes_notifications_down_before_exiting() {
+    let mut daemon = Daemon::spawn(0o644, free_port());
+    let (status, lines) = daemon.exit_and_rest_of_stderr();
+    assert_eq!(status.code(), Some(1));
+    assert!(
+        lines.iter().any(|l| l == TAKING_DOWN),
+        "no {TAKING_DOWN:?} in {lines:?}"
+    );
+}
+
+// @spec DAEMON-020, DAEMON-021
+#[test]
+fn a_failed_bind_takes_notifications_down_before_exiting() {
+    let taken = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = taken.local_addr().unwrap().port();
+    let mut daemon = Daemon::spawn(0o600, port);
+    let (status, lines) = daemon.exit_and_rest_of_stderr();
+    drop(taken);
+    assert_eq!(status.code(), Some(1));
+    assert!(
+        lines.iter().any(|l| l.starts_with("Error: could not bind")),
+        "bind should have failed: {lines:?}"
+    );
+    assert!(
+        lines.iter().any(|l| l == TAKING_DOWN),
+        "no {TAKING_DOWN:?} in {lines:?}"
+    );
+}
+
+/// Records the announcement and the call in one log, to check their order.
+struct RecordingPlatform {
+    log: std::sync::Arc<std::sync::Mutex<Vec<String>>>,
+}
+
+impl Platform for RecordingPlatform {
+    fn check_prerequisites(&self) {}
+    fn send_notification(
+        &self,
+        _: &str,
+        _: Option<&str>,
+        _: &str,
+        _: &str,
+        _: Option<&str>,
+        _: &str,
+        _: Option<&str>,
+        _: &str,
+    ) {
+    }
+    fn run_poll_loop(&self) {}
+    fn navigate_to_pane(&self, _: &str, _: &str) -> Result<(), io::Error> {
+        Ok(())
+    }
+    fn should_suppress_notification(&self, _: Option<&str>, _: &str) -> bool {
+        false
+    }
+    fn dismiss_notification(&self, _: &str) {}
+    fn has_pending_notification(&self, _: &str, _: &str) -> bool {
+        false
+    }
+    fn end_notifications(&self) {
+        self.log.lock().unwrap().push("end_notifications".into());
+    }
+}
+
+struct LogWriter(std::sync::Arc<std::sync::Mutex<Vec<String>>>);
+
+impl Write for LogWriter {
+    fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+        self.0
+            .lock()
+            .unwrap()
+            .push(String::from_utf8_lossy(buf).into_owned());
+        Ok(buf.len())
+    }
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
+}
+
+// @spec DAEMON-021
+#[test]
+fn ending_notifications_announces_then_calls_the_platform() {
+    let log = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+    let platform = RecordingPlatform { log: log.clone() };
+    end_notifications(&platform, &mut LogWriter(log.clone()));
+    assert_eq!(
+        log.lock().unwrap().concat(),
+        format!("{TAKING_DOWN}\nend_notifications")
+    );
 }

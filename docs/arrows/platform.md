@@ -16,7 +16,7 @@ OS-specific mechanics for desktop notifications, terminal activation, tmux pane 
 - `docs/intent/platform/decisions/macos-only-platform-support.md`
 
 ### EARS
-- `docs/intent/platform/platform-specs.md` (51 specs)
+- `docs/intent/platform/platform-specs.md` (57 specs)
 
 ### Tests
 - `tests/cargo_gating_tests.rs` — target-gated dependency compilation
@@ -56,11 +56,11 @@ OS-specific mechanics for desktop notifications, terminal activation, tmux pane 
 
 | Category | Spec IDs | Implemented | Deferred | Gaps |
 |----------|----------|-------------|----------|------|
-| Platform abstraction and selection | PLAT-001 to PLAT-010 | 10 | 0 | 0 |
-| macOS — notification dispatch, poll loop, activation, suppression, prerequisites | PLAT-MAC-001 to PLAT-MAC-035 | 32 | 0 | 0 |
+| Platform abstraction and selection | PLAT-001 to PLAT-011 | 11 | 0 | 0 |
+| macOS — notification dispatch, ending notifications at exit, poll loop, activation, suppression, prerequisites | PLAT-MAC-001 to PLAT-MAC-040 | 37 | 0 | 0 |
 | tmux utilities | PLAT-TMUX-001 to PLAT-TMUX-009 | 9 | 0 | 0 |
 
-**Summary:** 51 of 51 specs implemented; no open gaps.
+**Summary:** 57 of 57 specs implemented; no open gaps.
 
 ## Key Findings
 

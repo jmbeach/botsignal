@@ -4,7 +4,7 @@ The `botsignal start` startup sequence — seeding, background tasks, bind/port 
 
 ## Status
 
-**MAPPED** - 2026-12-23. The LLD and EARS specs were drafted from a line-by-line reading of the startup path. One of the 18 specs is an open gap: DAEMON-012, which blocks the websocket segment's loopback gate. Spec-to-test verification has not been run.
+**MAPPED** - 2026-12-23. The LLD and EARS specs were drafted from a line-by-line reading of the startup path. One of the 21 specs is an open gap: DAEMON-012, which blocks the websocket segment's loopback gate. Spec-to-test verification has not been run.
 
 ## References
 
@@ -15,7 +15,7 @@ The `botsignal start` startup sequence — seeding, background tasks, bind/port 
 - `docs/intent/daemon/daemon-design.md`
 
 ### EARS
-- `docs/intent/daemon/daemon-specs.md` (18 specs)
+- `docs/intent/daemon/daemon-specs.md` (21 specs)
 
 ### Tests
 - `tests/daemon_shutdown_tests.rs` — stops the real binary with real signals; also covers the failure-reporting function
@@ -44,9 +44,9 @@ The `botsignal start` startup sequence — seeding, background tasks, bind/port 
 |----------|----------|-------------|----------|------|
 | Startup sequence | DAEMON-001 to DAEMON-007 | 7 | 0 | 0 |
 | Bind address and port | DAEMON-008 to DAEMON-012 | 4 | 0 | 1 |
-| Shutdown | DAEMON-013 to DAEMON-018 | 6 | 0 | 0 |
+| Shutdown | DAEMON-013 to DAEMON-021 | 9 | 0 | 0 |
 
-**Summary:** 17 of 18 specs implemented; 1 open gap; none deferred.
+**Summary:** 20 of 21 specs implemented; 1 open gap; none deferred.
 
 ## Key Findings
 

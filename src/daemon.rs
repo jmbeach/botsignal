@@ -4,6 +4,8 @@ use std::io::{self, Write};
 
 use tokio::signal::unix::{Signal, SignalKind, signal};
 
+use crate::platform::Platform;
+
 /// Installed handlers for the signals that stop the daemon.
 ///
 /// Once installed, these signals no longer kill the process by default.
@@ -45,4 +47,13 @@ pub fn report_failure<T>(
         let _ = writeln!(stderr, "Error: {what}: {e}");
         1
     })
+}
+
+/// Announce on `stderr`, then have the platform take down its notifications,
+/// so none of the `alerter` processes it started outlives the daemon.
+// @spec DAEMON-021
+pub fn end_notifications(platform: &dyn Platform, stderr: &mut impl Write) {
+    // Nowhere left to report a failure to write to stderr.
+    let _ = writeln!(stderr, "Taking down notifications...");
+    platform.end_notifications();
 }

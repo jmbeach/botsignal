@@ -30,6 +30,11 @@ pub trait Platform: Send + Sync + 'static {
         self.dismiss_notification(session_id);
     }
     fn has_pending_notification(&self, session_id: &str, state: &str) -> bool;
+    /// Called once as the daemon exits: take down every notification being
+    /// tracked, release what is held for them, and send nothing afterwards.
+    /// The default does nothing, for implementations that hold none.
+    // @spec PLAT-011
+    fn end_notifications(&self) {}
 }
 
 pub struct NoopPlatform;
@@ -96,6 +101,7 @@ impl Platform for NoopPlatform {
     fn has_pending_notification(&self, _session_id: &str, _state: &str) -> bool {
         false
     }
+    fn end_notifications(&self) {}
 }
 
 #[cfg(target_os = "macos")]

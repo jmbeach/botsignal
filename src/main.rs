@@ -172,6 +172,9 @@ async fn main() {
     match cli.command {
         Commands::Start => {
             let state: AppState = Arc::new(Mutex::new(State::default()));
+            // Kept outside the state, which moves into the router, so the
+            // exits below can end notifications without the state lock.
+            let platform = state.lock().unwrap().platform.clone();
 
             // Discover pre-existing Claude sessions via process scanning
             let discovered = botsignal::process_discovery::discover_sessions();
@@ -194,9 +197,10 @@ async fn main() {
                 eprintln!("Generated new API key: {}", api_key);
             }
 
+            // @spec DAEMON-020
             if let Err(msg) = botsignal::settings::check_config_permissions(&config_path) {
                 eprintln!("Error: {}", msg);
-                std::process::exit(1);
+                exit_ending_notifications(&*platform, 1);
             }
 
             let bind_addr = botsignal::settings::get_bind_address(&config_path, None);
@@ -212,22 +216,27 @@ async fn main() {
                 botsignal::daemon::StopSignals::install(),
                 &mut std::io::stderr(),
             )
-            .unwrap_or_else(|status| std::process::exit(status));
+            .unwrap_or_else(|status| exit_ending_notifications(&*platform, status));
 
+            // @spec DAEMON-020
             let listener = match tokio::net::TcpListener::bind(&addr).await {
                 Ok(l) => l,
                 Err(e) => {
                     eprintln!("Error: could not bind to {}: {}", addr, e);
-                    std::process::exit(1);
+                    exit_ending_notifications(&*platform, 1);
                 }
             };
 
-            // @spec DAEMON-013, DAEMON-014, DAEMON-015, DAEMON-018
+            // @spec DAEMON-013, DAEMON-014, DAEMON-015, DAEMON-018, DAEMON-019
             let served = axum::serve(listener, app)
                 .with_graceful_shutdown(stop_signals.received())
                 .await;
-            botsignal::daemon::report_failure("server failed", served, &mut std::io::stderr())
-                .unwrap_or_else(|status| std::process::exit(status));
+            let served =
+                botsignal::daemon::report_failure("server failed", served, &mut std::io::stderr());
+            botsignal::daemon::end_notifications(&*platform, &mut std::io::stderr());
+            if let Err(status) = served {
+                std::process::exit(status);
+            }
         }
         Commands::SessionAdd { tmux_pane } => {
             let (api_key, bind_addr) = load_client_config();
@@ -449,4 +458,12 @@ async fn main() {
             }
         },
     }
+}
+
+/// Exit `botsignal start` with `status` once the platform has taken down its
+/// notifications.
+// @spec DAEMON-020
+fn exit_ending_notifications(platform: &dyn botsignal::platform::Platform, status: i32) -> ! {
+    botsignal::daemon::end_notifications(platform, &mut std::io::stderr());
+    std::process::exit(status)
 }
