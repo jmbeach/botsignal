@@ -711,8 +711,10 @@ fn open_with_length(path: &Path) -> Option<(File, u64)> {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ReadNotCompleted;
 
-/// Returns the uuid of the newest transcript entry that has one, or `None` if
-/// the file was read to its start and holds no such entry.
+/// Returns the uuid of the newest transcript entry that has one, or `Ok(None)`
+/// if the file was read to its start and holds no such entry. Returns
+/// `Err(ReadNotCompleted)` if the file is missing, cannot be opened, or fails
+/// while being read; a caller that holds an earlier uuid should keep it.
 // @spec TRANS-006, TRANS-007, TRANS-008, TRANS-025
 pub fn read_last_message_uuid(transcript_path: &str) -> Result<Option<String>, ReadNotCompleted> {
     let path = Path::new(transcript_path);

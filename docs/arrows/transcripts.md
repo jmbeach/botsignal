@@ -23,7 +23,7 @@ The JSONL reading utilities every other segment builds on — the message previe
 - `tests/transcript_memory_tests.rs` — how much memory they hold
 - `tests/status_last_lines_tests.rs`, `tests/ws_last_lines_tests.rs` — the preview as `/status` and `/ws` serve it
 - `tests/infer_session_state_tests.rs` — covers the bounded-tail read indirectly, via the session-state segment
-- `tests/anchor_discovery_tests.rs` — the newest uuid, and none, read through discovery (`TRANS-006`, `TRANS-007`)
+- `tests/anchor_discovery_tests.rs` — the newest uuid, none, and a read that does not complete, all through discovery (`TRANS-006`, `TRANS-007`, `TRANS-019`)
 
 ### Code
 - `src/process_discovery.rs` (`read_last_lines`, `read_last_message_uuid`, `visit_lines_from_end`, `report_failed_read`, `infer_session_state`)
