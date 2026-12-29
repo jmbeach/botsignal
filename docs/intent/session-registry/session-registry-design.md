@@ -63,7 +63,7 @@ Registration first records the session as its pane's owner in `State` (SESS-028)
 - **`branch`** — `resolve_git_branch(cwd)`, which shells out to git; `None` outside a repo or when `cwd` is absent.
 - **`tmux_session_name` / `tmux_window_name`** — resolved from `tmux_pane`; both `None` together when the pane is absent or unresolvable.
 - **`current_state`** — from the pane reading when it is readable, else from transcript inference, else `active` (`SESS-003`), unless the registration keeps the record's value (`SESS-049`, *Registering a session again*).
-- **`last_state_change_message_uuid`** — seeded from the transcript, with `prev_state_change_message_uuid` `null`, when the session has no record yet; otherwise both anchors keep the record's values (`SESS-001`).
+- **`last_state_change_message_uuid`** — seeded from the transcript (`null` when it has no uuid or the read does not complete), with `prev_state_change_message_uuid` `null`, when the session has no record yet; otherwise both anchors keep the record's values (`SESS-001`).
 - **`terminal_app`** — stored verbatim from the body. The CLI sets it to the literal `"tmux"` when the session has a pane, marking "focus this through tmux, not through a terminal window"; consumers that need a real application name (`/notify`, `/navigate`) filter that sentinel out and fall back to the daemon's configured default terminal.
 - **`pid`** — stored verbatim from the body; `null` when the body omits it, including when an earlier registration of the same session had one.
 - **`last_updated`** — current UTC, RFC3339.

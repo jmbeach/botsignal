@@ -265,7 +265,7 @@ fn a_failed_read_returns_the_messages_found_so_far() {
     }
 }
 
-// @spec TRANS-007, TRANS-019
+// @spec TRANS-019
 #[test]
 fn a_failed_read_with_nothing_found_gives_no_answer() {
     for fault in [Fault::Error, Fault::EndOfFile] {

@@ -1,5 +1,6 @@
 use crate::models::{AppState, Session, StateEvent, StateSource};
 use crate::pane::{PaneReading, UnreadableReason};
+use crate::process_discovery::ReadNotCompleted;
 use chrono::{DateTime, Utc};
 use std::time::Duration;
 
@@ -37,6 +38,23 @@ pub fn claim_pane(
     }
     state.tracking.claim_pane(pane, session_id);
     true
+}
+
+/// Shift a session's state-change anchors for a real transition, under the
+/// same lock as the state write. Only a completed read of the newest transcript
+/// uuid replaces the last anchor. Otherwise it is kept, so the next activity
+/// window starts one transition early instead of covering the whole transcript.
+// @spec SESS-001, SESS-050
+pub(crate) fn shift_anchors(
+    session: &mut Session,
+    newest_uuid: Result<Option<String>, ReadNotCompleted>,
+) {
+    session
+        .prev_state_change_message_uuid
+        .clone_from(&session.last_state_change_message_uuid);
+    if let Ok(uuid) = newest_uuid {
+        session.last_state_change_message_uuid = uuid;
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -94,7 +112,8 @@ struct Decision {
     new_mode: Option<String>,
     /// Transcript mtime, written as `last_updated` on a state change (REG-025).
     mtime_rfc3339: Option<String>,
-    new_last_anchor_uuid: Option<String>,
+    /// The newest transcript uuid, read only for a state change.
+    newest_uuid: Result<Option<String>, ReadNotCompleted>,
     had_owned_pane: bool,
     /// The pane a `StateSource::Pane` decision was read from.
     read_pane: Option<String>,
@@ -214,7 +233,7 @@ fn decide(info: PollInfo, reading: Option<PaneReading>) -> Decision {
         new_state: None,
         new_mode: None,
         mtime_rfc3339: mtime.map(|m| m.to_rfc3339()),
-        new_last_anchor_uuid: None,
+        newest_uuid: Err(ReadNotCompleted),
         had_owned_pane: info.owned_pane.is_some(),
         read_pane: None,
         unrecognised: false,
@@ -277,7 +296,7 @@ fn decide(info: PollInfo, reading: Option<PaneReading>) -> Decision {
         if info.current_state.as_deref() == Some(new.as_str()) {
             decision.new_state = None;
         } else if let Some(path) = info.transcript_path.as_deref() {
-            decision.new_last_anchor_uuid = crate::process_discovery::read_last_message_uuid(path);
+            decision.newest_uuid = crate::process_discovery::read_last_message_uuid(path);
         }
     }
     decision
@@ -407,8 +426,7 @@ fn apply_decisions(
                 source = d.source.as_str(),
                 "State poller detected state change"
             );
-            session.prev_state_change_message_uuid = session.last_state_change_message_uuid.take();
-            session.last_state_change_message_uuid = d.new_last_anchor_uuid;
+            shift_anchors(session, d.newest_uuid);
             session.current_state = Some(new_state);
             // A pane reading has no file time of its own (REG-025).
             session.last_updated = Some(match d.source {
@@ -555,7 +573,7 @@ pub mod testing {
                 new_state: Some(new_state),
                 new_mode: None,
                 mtime_rfc3339: Some(mtime),
-                new_last_anchor_uuid: None,
+                newest_uuid: Err(ReadNotCompleted),
                 had_owned_pane: false,
                 read_pane: None,
                 unrecognised: false,

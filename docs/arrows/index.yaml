@@ -110,6 +110,7 @@ arrows:
     blockedBy:
       - pane-reading
       - platform
+      - transcripts
     detail: session-state.md
     next: "Carry the computed mtime through a dropped apply so the next tick does not redo the inference."
 
@@ -147,7 +148,9 @@ arrows:
     audited: null
     blocks:
       - activity-window
+      - discovery
       - session-registry
+      - session-state
       - websocket
     blockedBy:
       - activity-window
@@ -167,6 +170,7 @@ arrows:
     blockedBy:
       - pane-reading
       - session-registry
+      - transcripts
     detail: discovery.md
     next: "Close the coverage hole before auditing: build_pane_pid_map and the pane/parent-pid join have no tests anywhere, and is_claude_process is exercised only by one nested-pair test."
     drift: null

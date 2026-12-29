@@ -80,7 +80,7 @@ Dropping unmatched processes is deliberate. A session with no transcript would c
 | `permission_mode` | the pane reading's permission mode when the session has a pane and the reading reports one; otherwise `None` |
 | `current_state` | per session-state's startup rule (SESS-011): the pane reading when readable, else transcript inference, else `active` |
 | `last_updated` | transcript mtime as RFC3339; `None` when the transcript cannot be stat'd |
-| `last_state_change_message_uuid` | newest uuid-bearing transcript entry |
+| `last_state_change_message_uuid` | newest uuid-bearing transcript entry; `None` when there is none or the read does not complete |
 | `prev_state_change_message_uuid` | `None` |
 | `last_lines`, `pinned` | `None` / `false` |
 
@@ -135,6 +135,7 @@ The same function enriches sessions registered through `/session-add`, so branch
 
 - A discovered session's permission mode comes from the pane reading's status-bar mode (`pane-reading` § Permission mode from the status bar, PANE-020, PANE-021). Pinned by `a_discovered_session_takes_state_and_mode_from_one_pane_reading` in `tests/pane_state_source_tests.rs`, which classifies a fixture capture.
 - Discovered sessions are built as registry records, with an unknown pid left null (`session-registry` § The `Session` record, REG-001). Pinned by `processes_sharing_a_directory_leave_the_pid_null` in `tests/discovery_pid_tests.rs`.
+- A discovered session's first anchor is the uuid the anchor read returns, and null for its other two outcomes (`transcripts` § Return values, TRANS-006, TRANS-007, TRANS-025). Pinned by the tests in `tests/anchor_discovery_tests.rs`.
 
 ## Decisions & Alternatives
 

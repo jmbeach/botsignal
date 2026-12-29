@@ -13,9 +13,10 @@ use tracing::{debug, info};
 
 use crate::models::*;
 use crate::process_discovery::{
-    open_transcript, read_last_lines, read_last_message_uuid, report_failed_read,
+    ReadNotCompleted, open_transcript, read_last_lines, read_last_message_uuid, report_failed_read,
     resolve_git_branch,
 };
+use crate::state_poller::shift_anchors;
 
 fn populate_last_lines(session: &mut Session) {
     if let Some(ref path) = session.transcript_path {
@@ -104,7 +105,7 @@ async fn register_session(state: AppState, req: SessionAddRequest) -> StatusCode
     let last_state_change_message_uuid = req
         .transcript_path
         .as_deref()
-        .and_then(read_last_message_uuid);
+        .and_then(|path| read_last_message_uuid(path).ok().flatten());
     let session = Session {
         session_id: req.session_id.clone(),
         transcript_path: req.transcript_path,
@@ -364,16 +365,14 @@ pub async fn notify(
             }
         }
 
-        let new_last_anchor: Option<String> = transcript_path_opt
+        let newest_uuid = transcript_path_opt
             .as_deref()
-            .and_then(read_last_message_uuid);
+            .map_or(Err(ReadNotCompleted), read_last_message_uuid);
 
         let mut s = lock_state(&state);
         match s.sessions.get_mut(&req.session_id) {
             Some(session) if session.current_state == observed_state => {
-                let prior_last = session.last_state_change_message_uuid.clone();
-                session.prev_state_change_message_uuid = prior_last;
-                session.last_state_change_message_uuid = new_last_anchor;
+                shift_anchors(session, newest_uuid);
                 session.current_state = Some(new_state.to_string());
                 session.last_updated = Some(chrono::Utc::now().to_rfc3339());
                 s.broadcast(StateEvent::StateChanged {
@@ -505,18 +504,16 @@ pub async fn state_update(
             }
         }
 
-        let new_last_anchor: Option<String> = transcript_path_opt
+        let newest_uuid = transcript_path_opt
             .as_deref()
-            .and_then(read_last_message_uuid);
+            .map_or(Err(ReadNotCompleted), read_last_message_uuid);
 
         let written_at;
         {
             let mut s = lock_state(&state);
             match s.sessions.get_mut(&req.session_id) {
                 Some(session) if session.current_state == observed_state => {
-                    let prior_last = session.last_state_change_message_uuid.clone();
-                    session.prev_state_change_message_uuid = prior_last;
-                    session.last_state_change_message_uuid = new_last_anchor;
+                    shift_anchors(session, newest_uuid);
                     session.current_state = Some(req.state.clone());
                     session.last_updated = Some(chrono::Utc::now().to_rfc3339());
                     s.broadcast(StateEvent::StateChanged {

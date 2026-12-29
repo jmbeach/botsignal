@@ -1,6 +1,6 @@
 mod common;
 
-use botsignal::process_discovery::{read_last_lines, read_last_message_uuid};
+use botsignal::process_discovery::{ReadNotCompleted, read_last_lines, read_last_message_uuid};
 use serde_json::{Value, json};
 use std::io::Write;
 use std::path::Path;
@@ -38,7 +38,7 @@ fn preview(file: &NamedTempFile) -> Vec<Value> {
 }
 
 fn uuid(file: &NamedTempFile) -> Option<String> {
-    read_last_message_uuid(file.path().to_str().unwrap())
+    read_last_message_uuid(file.path().to_str().unwrap()).expect("the read should complete")
 }
 
 // ---------------------------------------------------------------------------
@@ -205,12 +205,20 @@ fn uuid_comes_from_the_last_entry_that_has_one_whatever_its_type() {
 // @spec TRANS-007
 #[test]
 fn uuid_is_none_when_there_is_nothing_to_find() {
-    assert_eq!(
-        read_last_message_uuid("/nonexistent/transcript.jsonl"),
-        None
-    );
     assert_eq!(uuid(&NamedTempFile::new().unwrap()), None);
     assert_eq!(uuid(&json_transcript(&[bookkeeping()])), None);
+    assert_eq!(uuid(&transcript(&["not valid json"])), None);
+}
+
+// @spec TRANS-025
+#[test]
+fn uuid_read_does_not_complete_when_the_file_cannot_be_opened() {
+    // A path below a plain file cannot be opened, even by root.
+    let plain = NamedTempFile::new().unwrap();
+    let below = plain.path().join("transcript.jsonl");
+    for path in ["/nonexistent/transcript.jsonl", below.to_str().unwrap()] {
+        assert_eq!(read_last_message_uuid(path), Err(ReadNotCompleted));
+    }
 }
 
 // The activity window skips a line with invalid UTF-8, so an anchor that named
@@ -262,10 +270,13 @@ fn final_line_counts_without_a_trailing_newline() {
 // @spec TRANS-019
 #[cfg(unix)]
 #[test]
-fn reading_a_directory_gives_the_missing_file_result() {
+fn reading_a_directory_gives_no_answer() {
     let dir = tempfile::tempdir().unwrap();
     assert_eq!(read_last_lines(dir.path()), None);
-    assert_eq!(read_last_message_uuid(dir.path().to_str().unwrap()), None);
+    assert_eq!(
+        read_last_message_uuid(dir.path().to_str().unwrap()),
+        Err(ReadNotCompleted)
+    );
 }
 
 /// Set in the copy of this test that does the reads.
@@ -283,11 +294,11 @@ fn a_failed_read_is_reported_once_per_path() {
             let path = root.join(name);
             for _ in 0..2 {
                 read_last_lines(&path);
-                read_last_message_uuid(path.to_str().unwrap());
+                let _ = read_last_message_uuid(path.to_str().unwrap());
             }
         }
         read_last_lines(&root.join("plain/preview"));
-        read_last_message_uuid(root.join("plain/anchor").to_str().unwrap());
+        let _ = read_last_message_uuid(root.join("plain/anchor").to_str().unwrap());
         return;
     }
 

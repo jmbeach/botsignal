@@ -15,7 +15,7 @@ The `current_state` values, the hook and poller transitions that write them, cho
 - `docs/intent/session-state/session-state-design.md`
 
 ### EARS
-- `docs/intent/session-state/session-state-specs.md` (46 specs)
+- `docs/intent/session-state/session-state-specs.md` (47 specs)
 
 ### Tests
 - `tests/infer_session_state_tests.rs` — the inference rules, the largest test file in the segment
@@ -23,13 +23,14 @@ The `current_state` values, the hook and poller transitions that write them, cho
 - `tests/state_poller_tests.rs` — the poll loop and its mtime skip
 - `tests/pane_state_source_tests.rs` — the pane-or-transcript choice, the hook grace window, pane ownership, changing panes, permission mode from the pane, registration and discovery readings, source logging, and the poller's timing
 - `tests/anchor_notify_tests.rs`, `tests/anchor_state_update_tests.rs`, `tests/anchor_state_poller_tests.rs`, `tests/anchor_discovery_tests.rs` — the anchor shift on each of the four producers
+- `tests/anchor_failed_read_tests.rs` — the anchor kept when the transcript read does not complete, for `/notify`, `/state-update` and the poller
 - `tests/suppress_notify_integration_tests.rs` — a suppressed notification still moves the state (`SESS-005`)
 - `tests/session_replacement_tests.rs` — the anchors a session keeps when it registers again, the state it keeps when a hook is handled meanwhile, and the pane it keeps when that registration is overtaken
 - `tests/status_anchor_tests.rs` — both anchor fields always present in `GET /status`
 
 ### Code
 - `src/routes.rs` (`notify`, `state_update`, the compare-and-retry anchor blocks; `store_registered`, which keeps the anchors of a session registering again, and the state of a hook handled meanwhile, and gives up the pane it left)
-- `src/state_poller.rs` (`poll_state_shared`, `register_discovered`)
+- `src/state_poller.rs` (`poll_state_shared`, `register_discovered`; `shift_anchors`, which every state change goes through)
 - `src/models.rs` (`SessionTracking`, `State::pane_reader`)
 - `src/process_discovery.rs` (`infer_session_state`)
 - `src/reaper.rs` (`run_sweep`) — releasing a reaped session's pane (`SESS-030`)
@@ -43,7 +44,7 @@ The `current_state` values, the hook and poller transitions that write them, cho
 2. Hook transitions — `/notify` maps `notification_type` to a state; `/state-update` writes one directly.
 3. `infer_session_state` — scans the transcript backwards past streaming and meta entries to the last meaningful one, reading a 128 KB tail.
 4. The state poller — every 2 seconds, reads each owned pane, falling back to transcript inference (mtime-gated) when there is no readable pane; a 3-second grace window after hook writes.
-5. The anchor pair — `prev_state_change_message_uuid` / `last_state_change_message_uuid`, shifted on every real transition, which the activity-window endpoint reads.
+5. The anchor pair — `prev_state_change_message_uuid` / `last_state_change_message_uuid`, shifted on every real transition, which the activity-window endpoint reads. `last` keeps its value when the transcript read does not complete.
 
 ## EARS Coverage
 
@@ -57,9 +58,9 @@ The `current_state` values, the hook and poller transitions that write them, cho
 | Pane ownership | SESS-028 to SESS-030, SESS-039, SESS-045, SESS-048 | 6 | 0 | 0 |
 | Permission mode from the pane | SESS-031, SESS-035 | 2 | 0 | 0 |
 | Bookkeeping | SESS-032 | 1 | 0 | 0 |
-| State-change anchors | SESS-001 | 1 | 0 | 0 |
+| State-change anchors | SESS-001, SESS-050 | 2 | 0 | 0 |
 
-**Summary:** 46 of 46 specs implemented; no open gaps.
+**Summary:** 47 of 47 specs implemented; no open gaps.
 
 ## Key Findings
 
