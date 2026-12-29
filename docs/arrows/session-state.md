@@ -15,7 +15,7 @@ The `current_state` values, the hook and poller transitions that write them, cho
 - `docs/intent/session-state/session-state-design.md`
 
 ### EARS
-- `docs/intent/session-state/session-state-specs.md` (45 specs)
+- `docs/intent/session-state/session-state-specs.md` (46 specs)
 
 ### Tests
 - `tests/infer_session_state_tests.rs` — the inference rules, the largest test file in the segment
@@ -24,11 +24,11 @@ The `current_state` values, the hook and poller transitions that write them, cho
 - `tests/pane_state_source_tests.rs` — the pane-or-transcript choice, the hook grace window, pane ownership, changing panes, permission mode from the pane, registration and discovery readings, source logging, and the poller's timing
 - `tests/anchor_notify_tests.rs`, `tests/anchor_state_update_tests.rs`, `tests/anchor_state_poller_tests.rs`, `tests/anchor_discovery_tests.rs` — the anchor shift on each of the four producers
 - `tests/suppress_notify_integration_tests.rs` — a suppressed notification still moves the state (`SESS-005`)
-- `tests/session_replacement_tests.rs` — the anchors a session keeps when it registers again, and the pane it keeps when that registration is overtaken
+- `tests/session_replacement_tests.rs` — the anchors a session keeps when it registers again, the state it keeps when a hook is handled meanwhile, and the pane it keeps when that registration is overtaken
 - `tests/status_anchor_tests.rs` — both anchor fields always present in `GET /status`
 
 ### Code
-- `src/routes.rs` (`notify`, `state_update`, the compare-and-retry anchor blocks; `store_registered`, which keeps the anchors of a session registering again and gives up the pane it left)
+- `src/routes.rs` (`notify`, `state_update`, the compare-and-retry anchor blocks; `store_registered`, which keeps the anchors of a session registering again, and the state of a hook handled meanwhile, and gives up the pane it left)
 - `src/state_poller.rs` (`poll_state_shared`, `register_discovered`)
 - `src/models.rs` (`SessionTracking`, `State::pane_reader`)
 - `src/process_discovery.rs` (`infer_session_state`)
@@ -49,7 +49,7 @@ The `current_state` values, the hook and poller transitions that write them, cho
 
 | Category | Spec IDs | Implemented | Deferred | Gaps |
 |----------|----------|-------------|----------|------|
-| State model & registration | SESS-002, SESS-003, SESS-011 | 3 | 0 | 0 |
+| State model & registration | SESS-002, SESS-003, SESS-011, SESS-049 | 4 | 0 | 0 |
 | Hook-driven transitions | SESS-005 to SESS-010, SESS-042 | 7 | 0 | 0 |
 | Transcript inference (fallback) | SESS-004, SESS-012 to SESS-017 | 7 | 0 | 0 |
 | State poller | SESS-018, SESS-019, SESS-033, SESS-040, SESS-041, SESS-043, SESS-044 | 7 | 0 | 0 |
@@ -59,7 +59,7 @@ The `current_state` values, the hook and poller transitions that write them, cho
 | Bookkeeping | SESS-032 | 1 | 0 | 0 |
 | State-change anchors | SESS-001 | 1 | 0 | 0 |
 
-**Summary:** 45 of 45 specs implemented; no open gaps.
+**Summary:** 46 of 46 specs implemented; no open gaps.
 
 ## Key Findings
 
