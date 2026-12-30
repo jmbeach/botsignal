@@ -994,16 +994,20 @@ async fn every_client_subcommand_logs_the_error_chain_at_debug_level() {
     server_handle.abort();
 }
 
-// @spec CLI-027, CLI-036, CLI-037
+// @spec CLI-037, CLI-039
 #[tokio::test]
 async fn an_unusable_api_key_is_reported_without_revealing_it() {
     let port = find_unused_port();
     let mut env = debug_log_env();
     env.push(("BOTSIGNAL_API_KEY", "secret-start\nsecret-end".to_string()));
     for (subcommand, output) in run_every_client_subcommand(port, &env).await {
-        let address = format!("127.0.0.1:{port}");
-        let cause = assert_reports_no_connection(&output, subcommand, &address);
-        assert_logs_chain(&output, subcommand, "builder error", &cause);
+        assert_eq!(
+            String::from_utf8_lossy(&output.stderr),
+            "Error: the botsignal API key contains characters that can't be sent in a header\n",
+            "{subcommand} stderr"
+        );
+        assert_eq!(output.stdout, b"", "{subcommand} stdout");
+        assert_eq!(output.status.code(), Some(1), "{subcommand} exit code");
         for stream in [&output.stdout, &output.stderr] {
             let text = String::from_utf8_lossy(stream);
             assert!(!text.contains("secret"), "{subcommand} printed: {text}");
