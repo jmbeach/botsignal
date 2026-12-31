@@ -140,3 +140,48 @@ fn noop_platform_satisfies_send_sync_static_bounds() {
     let platform = NoopPlatform;
     assert_platform_send_sync_static(&platform);
 }
+
+// @spec PLAT-005
+#[test]
+fn noop_platform_end_notifications_does_nothing() {
+    let platform = NoopPlatform;
+    platform.end_notifications();
+    platform.end_notifications();
+    assert!(!platform.has_pending_notification("abc123", "idle"));
+}
+
+/// Implements only the methods without a default.
+struct BarePlatform;
+
+impl Platform for BarePlatform {
+    fn check_prerequisites(&self) {}
+    fn send_notification(
+        &self,
+        _: &str,
+        _: Option<&str>,
+        _: &str,
+        _: &str,
+        _: Option<&str>,
+        _: &str,
+        _: Option<&str>,
+        _: &str,
+    ) {
+    }
+    fn run_poll_loop(&self) {}
+    fn navigate_to_pane(&self, _: &str, _: &str) -> Result<(), std::io::Error> {
+        Ok(())
+    }
+    fn should_suppress_notification(&self, _: Option<&str>, _: &str) -> bool {
+        false
+    }
+    fn dismiss_notification(&self, _: &str) {}
+    fn has_pending_notification(&self, _: &str, _: &str) -> bool {
+        false
+    }
+}
+
+// @spec PLAT-011
+#[test]
+fn end_notifications_has_a_default_that_does_nothing() {
+    BarePlatform.end_notifications();
+}

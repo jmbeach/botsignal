@@ -31,3 +31,6 @@ prefix: DAEMON
 - [x] **DAEMON-016**: If `botsignal start` cannot install a stop-signal handler (SIGINT or SIGTERM), then the system shall print the error to stderr and exit with a non-zero status without binding the HTTP listener.
 - [x] **DAEMON-017**: When `botsignal start` runs, the system shall install its stop-signal handlers (SIGINT and SIGTERM) before binding the HTTP listener, so a stop signal received at any time while the daemon is reachable takes the graceful path (`DAEMON-013`).
 - [x] **DAEMON-018**: While the daemon is shutting down gracefully, the system shall not wait for established `/ws` connections to close before exiting.
+- [x] **DAEMON-019**: When `axum::serve` returns, whether with success or an error, the system shall end the platform's notifications (`DAEMON-021`) before the process exits.
+- [x] **DAEMON-020**: If `botsignal start` exits with status 1 because the config file's permissions are too open, a stop-signal handler cannot be installed, or the listener cannot bind, then the system shall end the platform's notifications (`DAEMON-021`) before the process exits.
+- [x] **DAEMON-021**: When the daemon ends the platform's notifications, the system shall print `Taking down notifications...` to stderr and then call `end_notifications` on the platform.
