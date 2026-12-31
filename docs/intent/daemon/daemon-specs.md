@@ -21,6 +21,7 @@ prefix: DAEMON
 - [x] **DAEMON-009**: When `botsignal start` runs, the system shall take its listen port from the resolved port setting (`BOTSIGNAL_PORT` env, then `port` in `settings.toml`, then 3456) and its listen address from the resolved bind setting (`BOTSIGNAL_BIND` env, then `bind` in `settings.toml`, then `127.0.0.1`).
 - [x] **DAEMON-010**: When `botsignal start` has resolved its listen address, the system shall print that address to stderr before attempting to bind.
 - [x] **DAEMON-011**: If `botsignal start` cannot bind the resolved address — because the port is already in use or the address is unavailable — then the system shall print the error to stderr and exit with a non-zero status.
+- [x] **DAEMON-024**: When `botsignal start` has bound a listen address that is not a loopback address, the system shall print a warning to stderr that names the address and says that other machines may be able to reach the daemon and that the API key and session transcripts are sent unencrypted.
 
 ## Shutdown
 

@@ -1,4 +1,4 @@
-//! Stops a real `botsignal start` process with real signals.
+//! Starts a real `botsignal start` process and stops it with real signals.
 //!
 //! Nothing here has a deadline, since a busy machine can take any time to get
 //! there: nextest stops a test that hangs. The daemon has one of its own, which
@@ -6,12 +6,12 @@
 #![cfg(unix)]
 
 use std::io::{self, BufRead, BufReader, Read, Write};
-use std::net::TcpStream;
+use std::net::{IpAddr, TcpStream};
 use std::process::{Child, Command, ExitStatus, Stdio};
 use std::sync::mpsc::{self, Receiver};
 use std::time::{Duration, Instant};
 
-use botsignal::daemon::{end_notifications, report_failure};
+use botsignal::daemon::{end_notifications, report_failure, warn_if_exposed};
 use botsignal::platform::Platform;
 
 const API_KEY: &str = "shutdown-test-key";
@@ -37,8 +37,15 @@ struct Daemon {
 impl Daemon {
     /// Start the daemon and return as soon as its port accepts a connection.
     fn start() -> Self {
+        Self::start_on("127.0.0.1")
+    }
+
+    /// The same, bound to `address`, which must be reachable at `127.0.0.1`.
+    fn start_on(address: &str) -> Self {
         let port = free_port();
-        let mut daemon = Self::spawn(0o600, port);
+        let mut daemon = Self::spawn_on(address, 0o600, port);
+        // Over IPv4: dialling an unused port on `::1` again and again can
+        // connect the socket to itself.
         while TcpStream::connect(("127.0.0.1", port)).is_err() {
             let exited = daemon.child.try_wait().unwrap();
             assert!(exited.is_none(), "daemon exited before listening");
@@ -49,6 +56,11 @@ impl Daemon {
 
     /// Start the daemon with a config file of the given mode, on `port`.
     fn spawn(config_mode: u32, port: u16) -> Self {
+        Self::spawn_on("127.0.0.1", config_mode, port)
+    }
+
+    /// The same, bound to `address`.
+    fn spawn_on(address: &str, config_mode: u32, port: u16) -> Self {
         use std::os::unix::fs::PermissionsExt;
 
         let config_dir = tempfile::tempdir().unwrap();
@@ -59,7 +71,7 @@ impl Daemon {
             .arg("start")
             .env("BOTSIGNAL_CONFIG", &config)
             .env("BOTSIGNAL_PORT", port.to_string())
-            .env("BOTSIGNAL_BIND", "127.0.0.1")
+            .env("BOTSIGNAL_BIND", address)
             .env_remove("TMUX")
             .stdout(Stdio::null())
             .stderr(Stdio::piped())
@@ -209,6 +221,43 @@ fn stop_signal_sent_as_soon_as_port_opens_is_graceful() {
         let mut daemon = Daemon::start();
         daemon.signal(signal);
         assert_eq!(daemon.wait_for_exit().code(), Some(0), "SIG{signal}");
+    }
+}
+
+// @spec DAEMON-024
+#[test]
+fn the_daemon_warns_at_startup_only_when_bound_beyond_loopback() {
+    for (address, warns) in [("127.0.0.1", false), ("0.0.0.0", true)] {
+        let mut daemon = Daemon::start_on(address);
+        daemon.signal("TERM");
+        let (status, lines) = daemon.exit_and_rest_of_stderr();
+        assert_eq!(status.code(), Some(0), "{address}");
+        let warnings = lines
+            .iter()
+            .filter(|line| line.contains("not a loopback address"))
+            .count();
+        assert_eq!(warnings, usize::from(warns), "{address}: {lines:?}");
+    }
+}
+
+// @spec DAEMON-024
+#[test]
+fn only_an_address_beyond_loopback_is_warned_about_by_name() {
+    let warning = |ip: &str| {
+        let mut stderr = Vec::new();
+        warn_if_exposed((ip.parse::<IpAddr>().unwrap(), 3456).into(), &mut stderr);
+        String::from_utf8(stderr).unwrap()
+    };
+    for ip in ["127.0.0.1", "127.0.0.2", "::1", "::ffff:127.0.0.1"] {
+        assert_eq!(warning(ip), "", "{ip}");
+    }
+    for ip in ["0.0.0.0", "192.168.1.20", "::", "fe80::1"] {
+        let text = warning(ip);
+        assert!(
+            text.starts_with(&format!("Warning: {ip} is not a loopback address")),
+            "{ip}: {text:?}"
+        );
+        assert_eq!(text.lines().count(), 1, "{ip}: {text:?}");
     }
 }
 

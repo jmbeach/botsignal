@@ -1,6 +1,7 @@
 //! Stop signals and failure reporting for `botsignal start`.
 
 use std::io::{self, Write};
+use std::net::SocketAddr;
 use std::time::Duration;
 
 use tokio::net::TcpListener;
@@ -9,11 +10,10 @@ use tokio::sync::oneshot;
 
 use crate::event_stream::end_streams_after;
 use crate::models::AppState;
+use crate::platform::Platform;
 
 /// How long unfinished requests may hold up the exit after a stop signal.
 const DRAIN_LIMIT: Duration = Duration::from_secs(5);
-
-use crate::platform::Platform;
 
 /// Installed handlers for the signals that stop the daemon.
 ///
@@ -41,6 +41,23 @@ impl StopSignals {
 
         eprintln!("Shutting down gracefully...");
     }
+}
+
+/// Warn on `stderr` when other machines may be able to reach `address`, the one
+/// the listener is bound to.
+// @spec DAEMON-024
+pub fn warn_if_exposed(address: SocketAddr, stderr: &mut impl Write) {
+    // An IPv4 loopback address can also arrive written as an IPv6 one.
+    let ip = address.ip().to_canonical();
+    if ip.is_loopback() {
+        return;
+    }
+    // Nowhere left to report a failure to write to stderr.
+    let _ = writeln!(
+        stderr,
+        "Warning: {ip} is not a loopback address, so other machines may be able to reach \
+         botsignal. The API key and your session transcripts are sent unencrypted."
+    );
 }
 
 /// Serve `app` until `stop` completes, then end the event streams in `state` and

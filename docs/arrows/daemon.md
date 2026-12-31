@@ -4,7 +4,7 @@ The `botsignal start` startup sequence — seeding, background tasks, bind/port 
 
 ## Status
 
-**MAPPED** - 2026-12-23. The LLD and EARS specs were drafted from a line-by-line reading of the startup path. All 22 specs are implemented. Spec-to-test verification has not been run.
+**MAPPED** - 2026-12-23. The LLD and EARS specs were drafted from a line-by-line reading of the startup path. All 23 specs are implemented. Spec-to-test verification has not been run.
 
 ## References
 
@@ -15,16 +15,16 @@ The `botsignal start` startup sequence — seeding, background tasks, bind/port 
 - `docs/intent/daemon/daemon-design.md`
 
 ### EARS
-- `docs/intent/daemon/daemon-specs.md` (22 specs)
+- `docs/intent/daemon/daemon-specs.md` (23 specs)
 
 ### Tests
-- `tests/daemon_shutdown_tests.rs` — stops the real binary with real signals and failed startups, checking that notifications are taken down; also covers the failure-reporting and notification-ending functions
+- `tests/daemon_shutdown_tests.rs` — stops the real binary with real signals and failed startups, checking that notifications are taken down; covers the non-loopback warning; also covers the failure-reporting and notification-ending functions
 - `tests/daemon_tests.rs` — startup and port-in-use scenarios, re-implemented against bare tokio rather than driving the real startup path
 - `tests/cli_tests.rs` — spawns the real binary and asserts it eventually answers `/status`
 
 ### Code
 - `src/main.rs` (`Commands::Start`)
-- `src/daemon.rs` (`StopSignals`, `serve_until`, `report_failure`, `end_notifications`)
+- `src/daemon.rs` (`StopSignals`, `warn_if_exposed`, `serve_until`, `report_failure`, `end_notifications`)
 - `src/lib.rs` (`DEFAULT_PORT`, `get_port`, router builders)
 - `src/settings.rs` (`get_bind_address`, `check_config_permissions`, `ensure_api_key`)
 
@@ -34,7 +34,7 @@ The `botsignal start` startup sequence — seeding, background tasks, bind/port 
 
 **Key Components:**
 1. Startup sequence (`main.rs`) — seed the session map from process discovery, check platform prerequisites, spawn the reaper and state poller, ensure the API key, gate on config file permissions, bind.
-2. Address resolution — port from `BOTSIGNAL_PORT` → `settings.toml` → 3456; bind from `BOTSIGNAL_BIND` → `settings.toml` → `127.0.0.1`.
+2. Address resolution — port from `BOTSIGNAL_PORT` → `settings.toml` → 3456; bind from `BOTSIGNAL_BIND` → `settings.toml` → `127.0.0.1`. A bind that is not loopback is warned about on stderr.
 3. Router construction — `build_authenticated_router`, every endpoint behind the Bearer check.
 4. `StopSignals` — SIGINT and SIGTERM handlers, installed before the bind, that start the graceful drain.
 5. `serve_until` (`src/daemon.rs`) — serves until a stop signal, ends the event streams, and gives unfinished requests 5 seconds.
@@ -44,10 +44,10 @@ The `botsignal start` startup sequence — seeding, background tasks, bind/port 
 | Category | Spec IDs | Implemented | Deferred | Gaps |
 |----------|----------|-------------|----------|------|
 | Startup sequence | DAEMON-001 to DAEMON-007 | 7 | 0 | 0 |
-| Bind address and port | DAEMON-008 to DAEMON-011 | 4 | 0 | 0 |
+| Bind address and port | DAEMON-008 to DAEMON-011, DAEMON-024 | 5 | 0 | 0 |
 | Shutdown | DAEMON-013 to DAEMON-023 | 11 | 0 | 0 |
 
-**Summary:** 22 of 22 specs implemented; none deferred.
+**Summary:** 23 of 23 specs implemented; none deferred.
 
 ## Key Findings
 

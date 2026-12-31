@@ -226,6 +226,9 @@ async fn main() {
                     exit_ending_notifications(&*platform, 1);
                 }
             };
+            if let Ok(bound) = listener.local_addr() {
+                botsignal::daemon::warn_if_exposed(bound, &mut std::io::stderr());
+            }
 
             // @spec DAEMON-013, DAEMON-014, DAEMON-015, DAEMON-018, DAEMON-019, DAEMON-022
             let served =

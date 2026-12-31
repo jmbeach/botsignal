@@ -28,7 +28,7 @@ The steps run in this fixed order. The ordering is load-bearing in places and in
 | 7 | `check_config_permissions(config_path)` | prints the error and `exit(1)` |
 | 8 | resolve bind address and port; print `botsignal listening on <addr>` to stderr | — |
 | 9 | install the SIGINT and SIGTERM handlers | prints the error and `exit(1)` |
-| 10 | `TcpListener::bind(addr)` | prints the error and `exit(1)` |
+| 10 | `TcpListener::bind(addr)`; warn on stderr when the address is not loopback | prints the error and `exit(1)` |
 | 11 | `serve_until(...)`, with graceful shutdown on either stop signal | prints the error and `exit(1)` |
 
 Step 2 is the "rebuild, don't persist" tenet in practice: the daemon starts with the machine's real sessions already in the map, so `GET /status` is correct on the first request rather than after the first reaper sweep. The merge uses `or_insert` rather than a plain insert, which is defensive rather than necessary — the map is empty at this point.
@@ -47,6 +47,8 @@ The daemon resolves the two halves of its listen address through different paths
 - **Port** — `get_port()` in `lib.rs`: `BOTSIGNAL_PORT` env, then `port` in `settings.toml`, then `DEFAULT_PORT` (3456). An unparseable env value logs a warning and returns 3456 *without* consulting the config file.
 
 The precedence rules themselves are the settings segment's contract; the daemon's intent is only that these two resolvers are what decide where it listens, that the resulting address is announced on stderr before the attempt, and that a bind failure — port in use being the common case — is a clean `exit(1)` with the OS error on stderr rather than a panic.
+
+Any address may be bound, but one that is not loopback gets a warning on stderr: other machines may be able to reach the daemon, and the API key and session transcripts travel over plain HTTP. The check looks at the address the listener is bound to rather than the configured text, so a hostname such as `localhost` is judged by what it resolved to. `warn_if_exposed` in `src/daemon.rs` does this.
 
 ## Shutdown
 
@@ -94,6 +96,7 @@ If `serve` returns an error, the daemon prints it to stderr and exits 1. axum 0.
 | Decision | Chosen | Alternatives Considered | Rationale |
 |----------|--------|------------------------|-----------|
 | Default bind | `127.0.0.1`, configurable | Bind all interfaces; loopback only, no override | The HLD's local-only tenet: loopback by default, and the override exists but leaves the user responsible. |
+| Non-loopback bind | Allowed, with a warning on stderr at startup | Refuse it; require a second setting to confirm it; allow it silently | It is an explicit choice by the user, so refusing it or asking twice adds only friction. Silence would hide that the key and transcripts are now readable on the network. |
 | Default port | 3456, env > config > default | Ephemeral port plus a discovery file | [inferred] Clients (hooks, curl, dashboards) need a fixed address they can hardcode; a well-known port avoids a rendezvous mechanism. |
 | Seed state by discovery before serving | Discovery runs at startup, results merged into an empty map | Start empty and let the reaper/poller fill in; persist the previous run's map | Rebuild-don't-persist: `/status` should be correct on the first request after a restart, and a persisted map would outlive the processes it describes. |
 | Startup failure handling | `exit(1)` with a stderr message for permission, signal-handler, bind, and serve failures | Retry the bind; fall back to another port | [inferred] A daemon on an unexpected port is worse than no daemon — clients would silently fail to reach it. Failing loudly keeps the address contract. |
@@ -108,7 +111,6 @@ If `serve` returns an error, the daemon prints it to stderr and exits 1. axum 0.
 ## Open Questions & Future Decisions
 
 1. **Should the permission and key checks move ahead of discovery?** Doing the cheap config validation first would fail fast, but it would also mean the API key is created before the platform and discovery layers have proven they work. The current order is not obviously wrong, just unconsidered.
-2. **Should a non-loopback bind require an explicit acknowledgement?** Setting `bind = "0.0.0.0"` today exposes every REST endpoint to the network behind only the bearer key, with no warning at startup — while the HLD explicitly scopes remote access out.
 
 ## Technical Debt & Inconsistencies
 
@@ -131,5 +133,5 @@ If `serve` returns an error, the daemon prints it to stderr and exits 1. axum 0.
 - `daemon-specs.md` — this segment's EARS specs (`DAEMON-*`).
 - `docs/intent/settings/`, `docs/intent/auth/`, `docs/intent/discovery/`, `docs/intent/reaper/`, `docs/intent/session-state/`, `docs/intent/event-stream/` — the segments startup wires together.
 - `docs/high-level-design.md` — tenets (rebuild-don't-persist; local-only by default).
-- `src/main.rs` (`Commands::Start`), `src/daemon.rs` (`StopSignals`, `serve_until`, `report_failure`, `end_notifications`), `src/lib.rs` (`DEFAULT_PORT`, `get_port`, router builders), `src/settings.rs` (`get_bind_address`, `check_config_permissions`, `ensure_api_key`).
+- `src/main.rs` (`Commands::Start`), `src/daemon.rs` (`StopSignals`, `warn_if_exposed`, `serve_until`, `report_failure`, `end_notifications`), `src/lib.rs` (`DEFAULT_PORT`, `get_port`, router builders), `src/settings.rs` (`get_bind_address`, `check_config_permissions`, `ensure_api_key`).
 - `README.md` — Quick Start.
