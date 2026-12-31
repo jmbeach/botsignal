@@ -5,17 +5,8 @@ use std::io::Write;
 use std::process::{Command, Stdio};
 use std::sync::{Arc, Mutex};
 
-/// Helper: get the path to the built binary.
-/// Uses the same target directory as the test binary itself.
-fn binary_path() -> std::path::PathBuf {
-    let mut path = std::env::current_exe().expect("failed to get current exe path");
-    // current_exe is something like target/debug/deps/cli_tests-<hash>
-    // we want target/debug/botsignal
-    path.pop(); // remove cli_tests-<hash>
-    path.pop(); // remove deps
-    path.push("botsignal");
-    path
-}
+/// The built binary.
+const BINARY: &str = env!("CARGO_BIN_EXE_botsignal");
 
 /// The API key every client subcommand under test sends.
 const TEST_KEY: &str = "cli-test-key";
@@ -23,7 +14,7 @@ const TEST_KEY: &str = "cli-test-key";
 /// Helper: build a Command aimed at the daemon on `port`, sending TEST_KEY and
 /// isolated from the machine's own botsignal config.
 fn cli_command(args: &[&str], port: u16) -> Command {
-    let mut cmd = Command::new(binary_path());
+    let mut cmd = Command::new(BINARY);
     for arg in args {
         cmd.arg(arg);
     }
@@ -229,7 +220,7 @@ async fn run_with_stdin(mut cmd: Command, stdin_data: &str) -> std::process::Out
 #[tokio::test]
 async fn start_subcommand_is_accepted() {
     let output = tokio::task::spawn_blocking(|| {
-        Command::new(binary_path())
+        Command::new(BINARY)
             .arg("--help")
             .output()
             .expect("failed to run binary")
@@ -250,12 +241,11 @@ async fn start_subcommand_is_accepted() {
 #[tokio::test]
 async fn start_subcommand_begins_listening() {
     let port = find_unused_port();
-    let bin = binary_path();
     let config_dir = tempfile::tempdir().unwrap();
     let config = config_dir.path().join("settings.toml");
 
     let mut child = tokio::task::spawn_blocking(move || {
-        Command::new(bin)
+        Command::new(BINARY)
             .arg("start")
             .env("BOTSIGNAL_CONFIG", config)
             .env("BOTSIGNAL_PORT", port.to_string())
@@ -290,7 +280,7 @@ async fn start_subcommand_begins_listening() {
 #[tokio::test]
 async fn unknown_subcommand_exits_nonzero_with_error() {
     let output = tokio::task::spawn_blocking(|| {
-        Command::new(binary_path())
+        Command::new(BINARY)
             .arg("foo")
             .output()
             .expect("failed to run binary")

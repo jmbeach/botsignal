@@ -348,6 +348,33 @@ fn the_source_line_shows_when_a_result_is_stale() {
 }
 
 #[test]
+fn changing_the_rust_version_makes_every_result_stale() {
+    let sandbox = Sandbox::new("true");
+    let git = Command::new("git")
+        .args(["init", "-q"])
+        .current_dir(sandbox.0.path())
+        .status();
+    assert!(git.unwrap().success());
+    let source = |check: &str| {
+        let mut command = sandbox.command("checks.py", &["source", check]);
+        let output = command.stdout(Stdio::piped()).output().unwrap();
+        assert!(output.status.success());
+        output.stdout
+    };
+    for (file, checks) in [
+        ("rust-toolchain.toml", &["tests", "lint", "build"][..]),
+        // A test compares its Rust version with rust-toolchain.toml.
+        (".github/workflows/ci.yml", &["tests"][..]),
+    ] {
+        let before: Vec<_> = checks.iter().map(|check| source(check)).collect();
+        sandbox.write(file, "1.2.3");
+        for (check, before) in checks.iter().zip(before) {
+            assert_ne!(source(check), before, "{check} ignores {file}");
+        }
+    }
+}
+
+#[test]
 fn an_unknown_source_is_never_shown_as_current() {
     // The sandbox isn't a git repository.
     let sandbox = Sandbox::new(&nextest(ALL_PASS, 0));

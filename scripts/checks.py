@@ -43,10 +43,28 @@ CHECKS = {
     "tests": (
         "Tests",
         "watch-tests.log",
-        ["src", "tests", "assets", "scripts", ".config", "Cargo.toml", "Cargo.lock"],
+        [
+            "src",
+            "tests",
+            "assets",
+            "scripts",
+            ".config",
+            ".github/workflows/ci.yml",
+            "Cargo.toml",
+            "Cargo.lock",
+            "rust-toolchain.toml",
+        ],
     ),
-    "lint": ("Lint", "lint.log", ["src", "tests", "assets", "Cargo.toml", "Cargo.lock"]),
-    "build": ("Build", "watch.log", ["src", "assets", "Cargo.toml", "Cargo.lock"]),
+    "lint": (
+        "Lint",
+        "lint.log",
+        ["src", "tests", "assets", "Cargo.toml", "Cargo.lock", "rust-toolchain.toml"],
+    ),
+    "build": (
+        "Build",
+        "watch.log",
+        ["src", "assets", "Cargo.toml", "Cargo.lock", "rust-toolchain.toml"],
+    ),
 }
 
 

@@ -1,12 +1,12 @@
 # The `-w` flags match the files each check covers in scripts/checks.py.
 [tasks.watch]
-script = ["cargo watch -w src -w assets -w Cargo.toml -w Cargo.lock -s './scripts/checks.py build; RUST_LOG=debug exec ./scripts/checks.py daemon'"]
+script = ["cargo watch -w src -w assets -w Cargo.toml -w Cargo.lock -w rust-toolchain.toml -s './scripts/checks.py build; RUST_LOG=debug exec ./scripts/checks.py daemon'"]
 
 [tasks.watch-tests]
-script = ["cargo watch -w src -w tests -w assets -w scripts -w .config -w Cargo.toml -w Cargo.lock -s './scripts/checks.py tests'"]
+script = ["cargo watch -w src -w tests -w assets -w scripts -w .config -w .github/workflows/ci.yml -w Cargo.toml -w Cargo.lock -w rust-toolchain.toml -s './scripts/checks.py tests'"]
 
 [tasks.lint]
 script = ["./scripts/lint.sh"]
 
 [tasks.watch-lint]
-script = ["cargo watch -w src -w tests -w assets -w Cargo.toml -w Cargo.lock -s ./scripts/lint.sh"]
+script = ["cargo watch -w src -w tests -w assets -w Cargo.toml -w Cargo.lock -w rust-toolchain.toml -s ./scripts/lint.sh"]
