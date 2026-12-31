@@ -4,7 +4,7 @@ OS-specific mechanics for desktop notifications, terminal activation, tmux pane 
 
 ## Status
 
-**MAPPED** - 2026-08-02. The LLD and 57 EARS specs cover `src/platform/mod.rs`, `src/platform/macos.rs`, `src/tmux.rs`, and `src/icon.rs`. No spec is an open gap. Spec-to-test verification has not been run.
+**MAPPED** - 2026-08-02. The LLD and 59 EARS specs cover `src/platform/mod.rs`, `src/platform/macos.rs`, `src/tmux.rs`, and `src/icon.rs`. No spec is an open gap. Spec-to-test verification has not been run.
 
 ## References
 
@@ -16,7 +16,7 @@ OS-specific mechanics for desktop notifications, terminal activation, tmux pane 
 - `docs/intent/platform/decisions/macos-only-platform-support.md`
 
 ### EARS
-- `docs/intent/platform/platform-specs.md` (57 specs)
+- `docs/intent/platform/platform-specs.md` (59 specs)
 
 ### Tests
 - `tests/cargo_gating_tests.rs` — target-gated dependency compilation
@@ -30,7 +30,7 @@ OS-specific mechanics for desktop notifications, terminal activation, tmux pane 
 - `tests/suppress_notification_tests.rs` — the pure suppression functions (macOS)
 - `tests/state_platform_tests.rs` — `Arc<dyn Platform>` on `State`
 - `tests/suppress_notify_integration_tests.rs` — suppression through the notify route
-- `src/platform/macos.rs` (unit tests) — suppression decision, poll-error handling, dismissal order, late dismissals of sends under way, the notification timeout, and ending notifications at exit (against a stand-in `alerter`)
+- `src/platform/macos.rs` (unit tests) — suppression decision, poll-error handling, dismissal order, late dismissals of sends under way, the notification timeout, the 2-second removal limit, and ending notifications at exit within its deadline (against a stand-in `alerter`)
 - `tests/command_runner_timeout_tests.rs` — killing a command that outlives its timeout (`PLAT-TMUX-009`)
 - `tests/tmux_cleanup_tests.rs` — `focus_tmux_pane` and pane-id validation
 
@@ -57,10 +57,10 @@ OS-specific mechanics for desktop notifications, terminal activation, tmux pane 
 | Category | Spec IDs | Implemented | Deferred | Gaps |
 |----------|----------|-------------|----------|------|
 | Platform abstraction and selection | PLAT-001 to PLAT-011 | 11 | 0 | 0 |
-| macOS — notification dispatch, ending notifications at exit, poll loop, activation, suppression, prerequisites | PLAT-MAC-001 to PLAT-MAC-040 | 37 | 0 | 0 |
+| macOS — notification dispatch, ending notifications at exit, poll loop, activation, suppression, prerequisites | PLAT-MAC-001 to PLAT-MAC-042 | 39 | 0 | 0 |
 | tmux utilities | PLAT-TMUX-001 to PLAT-TMUX-009 | 9 | 0 | 0 |
 
-**Summary:** 57 of 57 specs implemented; no open gaps.
+**Summary:** 59 of 59 specs implemented; no open gaps.
 
 ## Key Findings
 

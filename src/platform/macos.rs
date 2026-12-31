@@ -1,12 +1,14 @@
 use std::collections::{HashMap, VecDeque};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Condvar, Mutex};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, TryLockError};
 use std::time::{Duration, Instant};
 
 use alerter_rs::{AlerterError, AlerterResponse, NotificationHandle};
 
 use crate::platform::Platform;
-use crate::tmux::{CommandRunner, focus_tmux_pane, is_pane_focused, validate_app_name};
+use crate::tmux::{
+    CommandRunner, RealCommandRunner, focus_tmux_pane, is_pane_focused, validate_app_name,
+};
 
 /// A pending notification awaiting user interaction (click or dismiss).
 struct InternalPendingNotification {
@@ -28,8 +30,33 @@ const MAX_PENDING: usize = 100;
 /// `alerter` process lives and leaks.
 const NOTIFICATION_TIMEOUT_SECS: u32 = 4 * 60 * 60;
 
-/// How long `end_notifications` waits for sends under way before returning.
-const SEND_WAIT_AT_EXIT: Duration = Duration::from_secs(2);
+/// How long one `alerter --remove` run may take before it is ended.
+const REMOVE_LIMIT: Duration = Duration::from_secs(2);
+
+/// How long all of `end_notifications` may take: waiting for the pending
+/// queue, the removals and waiting for sends under way share this one bound.
+const EXIT_DEADLINE: Duration = Duration::from_secs(2);
+
+/// Run `alerter --remove <session_id>` to take a session's notification out
+/// of Notification Center, ending the run if it is still going after `limit`.
+/// alerter_rs's own `Alerter::remove` waits for the run however long it takes.
+// @spec PLAT-MAC-041
+fn remove_group(binary: &std::path::Path, session_id: &str, limit: Duration) -> Result<(), String> {
+    let program = binary
+        .to_str()
+        .ok_or_else(|| format!("alerter path {} is not UTF-8", binary.display()))?;
+    let output = RealCommandRunner
+        .run_with_output_timeout(program, &["--remove", session_id], limit)
+        .map_err(|e| e.to_string())?;
+    if !output.status.success() {
+        return Err(format!(
+            "alerter --remove exited with {}: {}",
+            output.status,
+            String::from_utf8_lossy(&output.stderr).trim()
+        ));
+    }
+    Ok(())
+}
 
 /// Enforce the maximum pending notification limit, dropping the oldest entry if exceeded.
 fn enforce_pending_limit(list: &mut VecDeque<InternalPendingNotification>, max: usize) {
@@ -340,6 +367,10 @@ pub struct MacPlatform {
     /// `alerter` and under the pending lock before queueing.
     closed: AtomicBool,
     sends: SendsUnderWay,
+    /// How long one `alerter --remove` run may take (`REMOVE_LIMIT`).
+    remove_limit: Duration,
+    /// How long `end_notifications` may take (`EXIT_DEADLINE`).
+    exit_deadline: Duration,
     /// A stand-in `alerter` for tests; the bundled one otherwise.
     #[cfg(test)]
     alerter_binary: Option<std::path::PathBuf>,
@@ -353,6 +384,8 @@ impl MacPlatform {
             command_runner: Arc::new(command_runner),
             closed: AtomicBool::new(false),
             sends: SendsUnderWay::default(),
+            remove_limit: REMOVE_LIMIT,
+            exit_deadline: EXIT_DEADLINE,
             #[cfg(test)]
             alerter_binary: None,
         }
@@ -367,17 +400,53 @@ impl MacPlatform {
         }
     }
 
-    fn alerter_binary(&self) -> Option<&std::path::Path> {
-        #[cfg(test)]
-        return self.alerter_binary.as_deref();
-        #[cfg(not(test))]
-        None
+    /// The same platform with shorter limits, so tests need not wait seconds.
+    #[cfg(test)]
+    fn with_limits(self, remove_limit: Duration, exit_deadline: Duration) -> Self {
+        Self {
+            remove_limit,
+            exit_deadline,
+            ..self
+        }
     }
 
-    /// Remove a session's notification from Notification Center, reporting a failure.
-    fn remove_from_notification_center(&self, session_id: &str) -> Result<(), String> {
-        alerter_rs::Alerter::remove_with_binary(session_id, self.alerter_binary())
-            .map_err(|e| format!("{e:?}"))
+    fn alerter_binary(&self) -> Result<std::path::PathBuf, String> {
+        #[cfg(test)]
+        if let Some(binary) = &self.alerter_binary {
+            return Ok(binary.clone());
+        }
+        alerter_rs::binary::get_binary_path().map_err(|e| format!("no alerter binary: {e}"))
+    }
+
+    /// Remove a session's notification from Notification Center, giving the
+    /// `alerter --remove` run at most `limit`, and reporting a failure.
+    fn remove_from_notification_center(
+        &self,
+        session_id: &str,
+        limit: Duration,
+    ) -> Result<(), String> {
+        remove_group(&self.alerter_binary()?, session_id, limit)
+    }
+
+    /// Take the pending lock, giving up at `deadline`.
+    fn lock_pending_by(
+        &self,
+        deadline: Instant,
+    ) -> Option<MutexGuard<'_, VecDeque<InternalPendingNotification>>> {
+        loop {
+            match self.pending.try_lock() {
+                Ok(list) => return Some(list),
+                Err(TryLockError::Poisoned(e)) => {
+                    eprintln!("[botsignal] Recovered poisoned mutex in end_notifications");
+                    return Some(e.into_inner());
+                }
+                Err(TryLockError::WouldBlock) => {}
+            }
+            if Instant::now() >= deadline {
+                return None;
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        }
     }
 
     /// A send that was under way when a late dismissal covering it ran takes
@@ -464,7 +533,8 @@ impl Platform for MacPlatform {
                         eprintln!(
                             "[botsignal] Notifications ended while session {id}'s was being sent; removing it"
                         );
-                        if let Err(e) = self.remove_from_notification_center(id) {
+                        if let Err(e) = self.remove_from_notification_center(id, self.remove_limit)
+                        {
                             eprintln!(
                                 "[botsignal] Failed to remove notification for session {id}: {e}"
                             );
@@ -501,28 +571,47 @@ impl Platform for MacPlatform {
             e.into_inner()
         });
         dismiss_in(&mut list, session_id, |id, _| {
-            if let Err(e) = self.remove_from_notification_center(id) {
+            if let Err(e) = self.remove_from_notification_center(id, self.remove_limit) {
                 eprintln!("[botsignal] Failed to remove notification for session {id}: {e}");
             }
         });
     }
 
-    // @spec PLAT-MAC-037, PLAT-MAC-040
+    // @spec PLAT-MAC-037, PLAT-MAC-040, PLAT-MAC-042
     fn end_notifications(&self) {
-        let mut list = self.pending.lock().unwrap_or_else(|e| {
-            eprintln!("[botsignal] Recovered poisoned mutex in end_notifications");
-            e.into_inner()
-        });
-        let failures = end_in(&mut list, &self.closed, |id, _| {
-            self.remove_from_notification_center(id)
-        });
-        drop(list);
-        for failure in failures {
-            eprintln!("{failure}");
+        let deadline = Instant::now() + self.exit_deadline;
+        let left = || deadline.saturating_duration_since(Instant::now());
+        // Marked before the lock is taken, so a send stops spawning `alerter`
+        // even if the lock never comes.
+        self.closed.store(true, Ordering::SeqCst);
+        match self.lock_pending_by(deadline) {
+            Some(mut list) => {
+                // Every child is killed as the queue is emptied, before any
+                // removal runs, so a slow removal costs only removals.
+                let failures = end_in(&mut list, &self.closed, |id, _| {
+                    let limit = left().min(self.remove_limit);
+                    if limit.is_zero() {
+                        return Err(format!(
+                            "skipped, the {:?} exit deadline had passed",
+                            self.exit_deadline
+                        ));
+                    }
+                    self.remove_from_notification_center(id, limit)
+                });
+                drop(list);
+                for failure in failures {
+                    eprintln!("{failure}");
+                }
+            }
+            None => eprintln!(
+                "[botsignal] The pending queue was still in use after {:?}; exiting without ending its alerter processes",
+                self.exit_deadline
+            ),
         }
-        if !self.sends.wait_idle(SEND_WAIT_AT_EXIT) {
+        if !self.sends.wait_idle(left()) {
             eprintln!(
-                "[botsignal] A notification send was still under way after {SEND_WAIT_AT_EXIT:?}; not waiting longer"
+                "[botsignal] A notification send was still under way at the {:?} exit deadline; not waiting longer",
+                self.exit_deadline
             );
         }
     }
@@ -1352,10 +1441,10 @@ mod tests {
     use std::collections::HashMap;
 
     use super::{
-        InternalPendingNotification, MAX_PENDING, MAX_POLL_ERRORS, MacPlatform,
-        NOTIFICATION_TIMEOUT_SECS, PollOutcome, SEND_WAIT_AT_EXIT, SendTimes, SendsUnderWay,
+        EXIT_DEADLINE, InternalPendingNotification, MAX_PENDING, MAX_POLL_ERRORS, MacPlatform,
+        NOTIFICATION_TIMEOUT_SECS, PollOutcome, REMOVE_LIMIT, SendTimes, SendsUnderWay,
         build_alerter, dismiss_in, end_in, evaluate_poll, has_pending_in, may_dismiss,
-        queue_unless_closed, record_late_dismissal, record_sent, should_retract,
+        queue_unless_closed, record_late_dismissal, record_sent, remove_group, should_retract,
         should_suppress_notification_internal,
     };
     use crate::platform::Platform;
@@ -1888,22 +1977,42 @@ mod tests {
     }
 
     impl StubAlerter {
+        /// A stand-in whose `--remove` runs succeed at once.
         fn new() -> Self {
+            Self::build("exit 0")
+        }
+
+        /// A stand-in whose `--remove` runs never finish; each writes its pid
+        /// to `remove_pid` first.
+        fn with_hanging_remove() -> Self {
+            Self::build("{ echo $$ > '$DIR/remove_pid'; exec sleep 600; }")
+        }
+
+        fn build(on_remove: &str) -> Self {
             use std::os::unix::fs::PermissionsExt;
             let dir = tempfile::tempdir().unwrap();
             let script = dir.path().join("alerter");
             std::fs::write(
                 &script,
                 format!(
-                    "#!/bin/sh\necho \"$*\" >> '{calls}'\n\
-                     [ \"$1\" = --remove ] && exit 0\n\
+                    "#!/bin/sh\n[ \"$1\" = --warm-up ] && exit 0\n\
+                     echo \"$*\" >> '{calls}'\n\
+                     [ \"$1\" = --remove ] && {on_remove}\n\
                      echo $$ > '{pid}'\nexec sleep 600\n",
                     calls = dir.path().join("calls").display(),
-                    pid = dir.path().join("pid").display()
+                    pid = dir.path().join("pid").display(),
+                    on_remove = on_remove.replace("$DIR", &dir.path().display().to_string()),
                 ),
             )
             .unwrap();
             std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
+            // A new script's first launch can take seconds under load; run it
+            // once, untimed and unlogged, so timed runs in the tests do not.
+            let warmed = std::process::Command::new(&script)
+                .arg("--warm-up")
+                .status()
+                .unwrap();
+            assert!(warmed.success());
             Self { dir }
         }
 
@@ -1928,6 +2037,13 @@ mod tests {
                 }
                 std::thread::sleep(std::time::Duration::from_millis(5));
             }
+        }
+
+        /// The pid of a hanging `--remove` run, once it has started.
+        fn remove_pid(&self) -> Option<i32> {
+            std::fs::read_to_string(self.dir.path().join("remove_pid"))
+                .ok()
+                .and_then(|text| text.trim().parse().ok())
         }
 
         /// A queue entry whose handle owns a running stub process, and its pid.
@@ -2047,7 +2163,6 @@ mod tests {
     // @spec PLAT-MAC-040
     #[test]
     fn waiting_gives_up_at_its_bound() {
-        assert_eq!(SEND_WAIT_AT_EXIT, std::time::Duration::from_secs(2));
         let sends = SendsUnderWay::default();
         let _guard = sends.begin(&AtomicBool::new(false)).expect("open");
         let started = std::time::Instant::now();
@@ -2129,5 +2244,123 @@ mod tests {
             "the send's own dismissal, then the removal at exit: {calls:?}"
         );
         assert_eq!(calls.last().map(String::as_str), Some("--remove a"));
+    }
+
+    // @spec PLAT-MAC-041, PLAT-MAC-042
+    #[test]
+    fn the_removal_limit_and_exit_deadline_are_two_seconds() {
+        assert_eq!(REMOVE_LIMIT, std::time::Duration::from_secs(2));
+        assert_eq!(EXIT_DEADLINE, std::time::Duration::from_secs(2));
+        let platform = MacPlatform::new(crate::tmux::NoopCommandRunner);
+        assert_eq!(platform.remove_limit, REMOVE_LIMIT);
+        assert_eq!(platform.exit_deadline, EXIT_DEADLINE);
+    }
+
+    // @spec PLAT-MAC-041
+    #[test]
+    fn a_removal_still_running_at_its_limit_is_ended_and_reported() {
+        let stub = StubAlerter::with_hanging_remove();
+        let started = std::time::Instant::now();
+        let result = remove_group(&stub.binary(), "a", std::time::Duration::from_millis(500));
+        let err = result.expect_err("a hung removal is reported");
+        assert!(err.contains("timed out"), "{err}");
+        assert!(started.elapsed() < std::time::Duration::from_secs(5));
+        let pid = stub.remove_pid().expect("the removal ran");
+        assert!(!is_running(pid), "the hung removal was ended");
+    }
+
+    // @spec PLAT-MAC-041
+    #[test]
+    fn a_removal_that_succeeds_is_not_reported() {
+        let stub = StubAlerter::new();
+        assert_eq!(
+            remove_group(&stub.binary(), "a", std::time::Duration::from_secs(5)),
+            Ok(())
+        );
+        assert_eq!(stub.calls(), vec!["--remove a".to_string()]);
+    }
+
+    // @spec PLAT-MAC-028, PLAT-MAC-041
+    #[test]
+    fn a_dismissal_whose_removal_hangs_returns_at_the_limit() {
+        let stub = StubAlerter::with_hanging_remove();
+        let platform = MacPlatform::with_alerter_binary(stub.binary())
+            .with_limits(std::time::Duration::from_millis(200), EXIT_DEADLINE);
+        let (e, pid) = stub.spawn_entry("a");
+        platform.pending.lock().unwrap().push_back(e);
+        let started = std::time::Instant::now();
+        platform.dismiss_notification("a");
+        assert!(started.elapsed() < std::time::Duration::from_secs(5));
+        assert!(!is_running(pid), "the pending alerter was ended");
+        let remove_pid = stub.remove_pid().expect("the removal ran");
+        assert!(!is_running(remove_pid), "the hung removal was ended");
+    }
+
+    // @spec PLAT-MAC-037, PLAT-MAC-042
+    #[test]
+    fn ending_notifications_ends_every_alerter_then_removes_until_its_deadline() {
+        let stub = StubAlerter::with_hanging_remove();
+        let platform = MacPlatform::with_alerter_binary(stub.binary()).with_limits(
+            std::time::Duration::from_secs(30),
+            std::time::Duration::from_millis(300),
+        );
+        let (a, a_pid) = stub.spawn_entry("a");
+        let (b, b_pid) = stub.spawn_entry("b");
+        platform.pending.lock().unwrap().extend([a, b]);
+
+        let started = std::time::Instant::now();
+        platform.end_notifications();
+
+        assert!(
+            started.elapsed() < std::time::Duration::from_secs(5),
+            "returned at the deadline, not the 30-second removal limit"
+        );
+        assert!(
+            !is_running(a_pid) && !is_running(b_pid),
+            "both alerters ended"
+        );
+        let removals: Vec<String> = stub
+            .calls()
+            .into_iter()
+            .filter(|c| c.starts_with("--remove"))
+            .collect();
+        assert_eq!(
+            removals,
+            vec!["--remove a".to_string()],
+            "the first removal ran out the deadline; the second was skipped"
+        );
+        let remove_pid = stub.remove_pid().expect("the removal ran");
+        assert!(!is_running(remove_pid), "the hung removal was ended");
+    }
+
+    // @spec PLAT-MAC-042
+    #[test]
+    fn ending_notifications_gives_up_on_a_held_queue_at_its_deadline() {
+        let platform = MacPlatform::new(crate::tmux::NoopCommandRunner)
+            .with_limits(REMOVE_LIMIT, std::time::Duration::from_millis(200));
+        let (held_tx, held_rx) = std::sync::mpsc::channel();
+        let (done_tx, done_rx) = std::sync::mpsc::channel::<()>();
+        std::thread::scope(|scope| {
+            let platform = &platform;
+            scope.spawn(move || {
+                let _list = platform.pending.lock().unwrap();
+                held_tx.send(()).unwrap();
+                let _ = done_rx.recv_timeout(std::time::Duration::from_secs(30));
+            });
+            held_rx.recv().unwrap();
+            let started = std::time::Instant::now();
+            platform.end_notifications();
+            let elapsed = started.elapsed();
+            done_tx.send(()).unwrap();
+            assert!(
+                elapsed >= std::time::Duration::from_millis(200),
+                "{elapsed:?}"
+            );
+            assert!(elapsed < std::time::Duration::from_secs(5), "{elapsed:?}");
+        });
+        assert!(
+            platform.closed.load(Ordering::SeqCst),
+            "closed even without the lock"
+        );
     }
 }

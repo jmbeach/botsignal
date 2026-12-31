@@ -22,7 +22,7 @@ prefix: PLAT
 ## macOS — notification dispatch
 
 - [x] **PLAT-MAC-001**: When `send_notification` is called on `MacPlatform`, the system shall first dismiss the session's notification as `dismiss_notification` does (PLAT-MAC-028).
-- [x] **PLAT-MAC-028**: When `dismiss_notification` is called on `MacPlatform`, the system shall remove that session's entries from its pending queue, ending each entry's `alerter` process, and only then remove any live notification for that session via `Alerter::remove(session_id)`, and shall send no notification.
+- [x] **PLAT-MAC-028**: When `dismiss_notification` is called on `MacPlatform`, the system shall remove that session's entries from its pending queue, ending each entry's `alerter` process, and only then remove any live notification for that session by running `alerter --remove <session_id>` within the removal limit (PLAT-MAC-041), reporting a removal that fails on stderr, and shall send no notification.
 - [x] **PLAT-MAC-002**: When `send_notification` is called on `MacPlatform`, the system shall send via `alerter_rs` with the notification grouped by `session_id`, the title as title, the message as body, the subtitle as a distinct subtitle field when present, and the on-disk icon path.
 - [x] **PLAT-MAC-003**: When `send_notification` is called on `MacPlatform` with a `sound` value other than `"none"`, the system shall pass that value to `alerter_rs` as the notification sound; when the value is `"none"` or absent, it shall send no sound.
 - [x] **PLAT-MAC-004**: When `MacPlatform` sends a notification successfully, the system shall retain its handle in the pending queue together with its session ID and the state passed to `send_notification`, in the same critical section dropping any entry already queued for that session, and dropping the oldest entry first whenever the queue has reached 100 entries.
@@ -35,11 +35,12 @@ prefix: PLAT
 
 ## macOS — ending notifications at exit
 
-- [x] **PLAT-MAC-037**: When `end_notifications` is called on `MacPlatform`, the system shall, without releasing its pending-queue lock in between, mark itself closed, remove every entry from its pending queue, ending each entry's `alerter` process, and only then remove each removed entry's notification via `Alerter::remove(session_id)`, reporting a removal that fails on stderr with its session ID and continuing with the remaining sessions.
+- [x] **PLAT-MAC-037**: When `end_notifications` is called on `MacPlatform`, the system shall mark itself closed and then, once it holds its pending-queue lock and without releasing it in between, remove every entry from its pending queue, ending each entry's `alerter` process, and only then remove each removed entry's notification by running `alerter --remove <session_id>` (PLAT-MAC-041), reporting a removal that fails or is skipped (PLAT-MAC-042) on stderr with its session ID and continuing with the remaining sessions.
 - [x] **PLAT-MAC-038**: When `send_notification` is called on `MacPlatform` after `end_notifications` has been called, the system shall spawn no `alerter` process and shall add no pending entry.
-- [x] **PLAT-MAC-039**: If `MacPlatform` has been marked closed when a `send_notification` call that has already spawned its `alerter` process would add its pending entry, then the system shall add no pending entry, shall end that `alerter` process, and shall then remove the session's notification via `Alerter::remove(session_id)`.
-
-- [x] **PLAT-MAC-040**: When `end_notifications` on `MacPlatform` has made its removals (PLAT-MAC-037), the system shall return once no `send_notification` call that began before `MacPlatform` was marked closed is still in progress, or once 2 seconds have passed, whichever comes first.
+- [x] **PLAT-MAC-039**: If `MacPlatform` has been marked closed when a `send_notification` call that has already spawned its `alerter` process would add its pending entry, then the system shall add no pending entry, shall end that `alerter` process, and shall then remove the session's notification by running `alerter --remove <session_id>` (PLAT-MAC-041).
+- [x] **PLAT-MAC-040**: When `end_notifications` on `MacPlatform` has made its removals (PLAT-MAC-037), the system shall return once no `send_notification` call that began before `MacPlatform` was marked closed is still in progress, or at the exit deadline (PLAT-MAC-042), whichever comes first.
+- [x] **PLAT-MAC-041**: If a run of `alerter --remove <session_id>` by `MacPlatform` is still in progress 2 seconds after it started, or at the exit deadline (PLAT-MAC-042) when that comes first, then the system shall end that run and report the removal as failed.
+- [x] **PLAT-MAC-042**: When 2 seconds have passed since `end_notifications` was called on `MacPlatform`, the system shall stop waiting for its pending-queue lock, reporting on stderr that it ended no `alerter` process if it never held the lock, shall skip each removal not yet begun, shall stop waiting for sends in progress, and shall return.
 
 ## macOS — click-to-focus poll loop
 
