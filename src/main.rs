@@ -76,10 +76,27 @@ fn load_client_config() -> (String, String) {
     (api_key, bind_addr)
 }
 
+/// The text of `error` and of every error beneath it, outermost first.
+fn error_chain(error: &dyn std::error::Error) -> Vec<String> {
+    std::iter::successors(Some(error), |e| e.source())
+        .map(|e| e.to_string())
+        .collect()
+}
+
+/// Print `summary` and the innermost cause of `error` to stderr, log the whole
+/// error chain at debug level, and exit 1.
+fn exit_with_transport_failure(summary: &str, error: &reqwest::Error) -> ! {
+    let chain = error_chain(error);
+    tracing::debug!("{}: {}", summary, chain.join(": "));
+    let cause = chain.last().expect("a chain holds the error itself");
+    eprintln!("Error: {}: {}", summary, cause);
+    std::process::exit(1);
+}
+
 /// POST `body` to the daemon at `path` on behalf of `subcommand`, returning
 /// only if the daemon accepts it. Otherwise report why to stderr and exit 1:
 /// Claude Code would take exit 2 from a hook as a request to block.
-// @spec CLI-022, CLI-023, CLI-024, CLI-027, CLI-028, CLI-031, CLI-032, CLI-033, CLI-034
+// @spec CLI-022, CLI-023, CLI-024, CLI-027, CLI-028, CLI-031, CLI-032, CLI-033, CLI-034, CLI-036, CLI-037, CLI-039
 async fn post_to_daemon(
     subcommand: &str,
     path: &str,
@@ -89,7 +106,17 @@ async fn post_to_daemon(
 ) {
     const TIME_LIMIT: std::time::Duration = std::time::Duration::from_secs(5);
 
-    let url = format!("http://{}:{}{}", bind_addr, botsignal::get_port(), path);
+    let address = format!("{}:{}", bind_addr, botsignal::get_port());
+    let url = format!("http://{}{}", address, path);
+    let auth_header = format!("Bearer {}", api_key);
+    // Checked before connecting, so a bad key is never mistaken for a bad
+    // address: the generic failure below names only addresses it dialed.
+    if reqwest::header::HeaderValue::from_str(&auth_header).is_err() {
+        eprintln!(
+            "Error: the botsignal API key contains characters that can't be sent in a header"
+        );
+        std::process::exit(1);
+    }
     // The daemon is on this machine, so a proxy could only expose the key.
     let client = reqwest::Client::builder()
         .timeout(TIME_LIMIT)
@@ -98,7 +125,7 @@ async fn post_to_daemon(
         .expect("HTTP client should build");
     let result = client
         .post(&url)
-        .header("Authorization", format!("Bearer {}", api_key))
+        .header("Authorization", auth_header)
         .json(body)
         .send()
         .await;
@@ -117,21 +144,21 @@ async fn post_to_daemon(
             std::process::exit(1);
         }
         // A malformed bind address fails as a builder error, before connecting.
-        Err(e) if e.is_connect() || e.is_builder() => {
-            eprintln!("Error: could not connect to botsignal daemon: {}", e);
-            std::process::exit(1);
-        }
-        Err(_) => {
-            eprintln!(
-                "Error: {} connected to the botsignal daemon but got no valid response",
-                subcommand
-            );
-            std::process::exit(1);
-        }
+        Err(e) if e.is_connect() || e.is_builder() => exit_with_transport_failure(
+            &format!("could not connect to botsignal daemon at {address}"),
+            &e,
+        ),
+        Err(e) => exit_with_transport_failure(
+            &format!(
+                "{subcommand} connected to the botsignal daemon at {address} \
+                 but got no valid response"
+            ),
+            &e,
+        ),
     }
 }
 
-// @spec DAEMON-001, DAEMON-002, DAEMON-003, DAEMON-004, DAEMON-005, DAEMON-006, DAEMON-007, DAEMON-008, DAEMON-009, DAEMON-010, DAEMON-011, AUTH-008, AUTH-009, AUTH-020, CLI-003, CLI-004, CLI-005, CLI-006, CLI-007, CLI-008, CLI-010, CLI-011, CLI-012, CLI-013, CLI-014, CLI-021, CLI-029, CLI-030, CLI-035
+// @spec DAEMON-001, DAEMON-002, DAEMON-003, DAEMON-004, DAEMON-005, DAEMON-006, DAEMON-007, DAEMON-008, DAEMON-009, DAEMON-010, DAEMON-011, AUTH-008, AUTH-009, AUTH-020, CLI-003, CLI-004, CLI-005, CLI-006, CLI-007, CLI-008, CLI-010, CLI-011, CLI-012, CLI-013, CLI-014, CLI-021, CLI-029, CLI-030, CLI-035, CLI-038
 #[tokio::main]
 async fn main() {
     let cli = Cli::parse();

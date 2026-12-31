@@ -124,14 +124,43 @@ fn assert_reports_status(output: &std::process::Output, subcommand: &str, status
     assert_eq!(output.status.code(), Some(1), "{subcommand} exit code");
 }
 
-/// Helper: assert the CLI reported that it could not reach the daemon.
-fn assert_reports_no_connection(output: &std::process::Output, subcommand: &str) {
+/// Helper: assert `subcommand` exited 1 with exactly `{prefix}: {cause}` on
+/// stderr, and return the cause.
+fn assert_reports_cause(output: &std::process::Output, subcommand: &str, prefix: &str) -> String {
     let stderr = String::from_utf8_lossy(&output.stderr);
-    assert!(
-        stderr.starts_with("Error: could not connect to botsignal daemon"),
-        "{subcommand} stderr: {stderr}"
-    );
+    let cause = stderr
+        .strip_prefix(&format!("{prefix}: "))
+        .and_then(|rest| rest.strip_suffix('\n'))
+        .unwrap_or_else(|| panic!("{subcommand} stderr: {stderr}"));
+    assert!(!cause.is_empty(), "{subcommand} gave no cause");
+    assert!(!cause.contains('\n'), "{subcommand} stderr: {stderr}");
+    // The HTTP library's outer errors, which name no cause.
+    for wrapper in ["error sending request", "client error", "builder error"] {
+        assert!(!cause.contains(wrapper), "{subcommand} cause: {cause}");
+    }
     assert_eq!(output.status.code(), Some(1), "{subcommand} exit code");
+    cause.to_string()
+}
+
+/// Helper: assert the CLI reported that it could not reach the daemon at
+/// `address`, and return the cause it gave.
+fn assert_reports_no_connection(
+    output: &std::process::Output,
+    subcommand: &str,
+    address: &str,
+) -> String {
+    let prefix = format!("Error: could not connect to botsignal daemon at {address}");
+    assert_reports_cause(output, subcommand, &prefix)
+}
+
+/// Helper: assert the CLI reported that nothing listens on `port`, with the
+/// operating system's own words for it.
+fn assert_reports_refused_connection(output: &std::process::Output, subcommand: &str, port: u16) {
+    let refused = std::net::TcpStream::connect(("127.0.0.1", port))
+        .expect_err("nothing should be listening")
+        .to_string();
+    let cause = assert_reports_no_connection(output, subcommand, &format!("127.0.0.1:{port}"));
+    assert_eq!(cause, refused, "{subcommand} cause");
 }
 
 /// Helper: assert the CLI exited 0 without printing anything.
@@ -334,7 +363,7 @@ async fn session_add_fails_when_daemon_not_running() {
 
     let output = run_with_stdin(cli_command(&["session-add", "%42"], port), &json_input).await;
 
-    assert_reports_no_connection(&output, "session-add");
+    assert_reports_refused_connection(&output, "session-add", port);
 }
 
 // ---------------------------------------------------------------------------
@@ -471,7 +500,7 @@ async fn cli_notify_fails_when_daemon_not_running() {
 
     let output = run_with_stdin(cli_command(&["notify", "%42"], port), &notify_json).await;
 
-    assert_reports_no_connection(&output, "notify");
+    assert_reports_refused_connection(&output, "notify", port);
 }
 
 // ---------------------------------------------------------------------------
@@ -891,15 +920,12 @@ async fn every_client_subcommand_reports_a_connection_without_a_valid_response()
 
         let outputs = run_every_client_subcommand(port, &[]).await;
         for (subcommand, output) in &outputs {
-            assert_eq!(
-                String::from_utf8_lossy(&output.stderr),
-                format!(
-                    "Error: {subcommand} connected to the botsignal daemon but got no valid response\n"
-                ),
-                "{subcommand} stderr"
+            let prefix = format!(
+                "Error: {subcommand} connected to the botsignal daemon at 127.0.0.1:{port} \
+                 but got no valid response"
             );
+            assert_reports_cause(output, subcommand, &prefix);
             assert_eq!(output.stdout, b"", "{subcommand} stdout");
-            assert_eq!(output.status.code(), Some(1), "{subcommand} exit code");
         }
         assert_eq!(*connections.lock().unwrap(), outputs.len(), "no retries");
 
@@ -910,9 +936,82 @@ async fn every_client_subcommand_reports_a_connection_without_a_valid_response()
 // @spec CLI-027
 #[tokio::test]
 async fn a_malformed_bind_address_is_reported_as_a_failed_connection() {
+    let port = find_unused_port();
     let env = [("BOTSIGNAL_BIND", "not a host".to_string())];
-    for (subcommand, output) in run_every_client_subcommand(find_unused_port(), &env).await {
-        assert_reports_no_connection(&output, subcommand);
+    for (subcommand, output) in run_every_client_subcommand(port, &env).await {
+        assert_reports_no_connection(&output, subcommand, &format!("not a host:{port}"));
+    }
+}
+
+/// Helper: environment that logs the CLI's own debug lines without colour.
+fn debug_log_env() -> Vec<(&'static str, String)> {
+    vec![
+        ("RUST_LOG", "botsignal=debug".to_string()),
+        ("NO_COLOR", "1".to_string()),
+    ]
+}
+
+/// Helper: assert stdout is one debug line holding an error chain that starts
+/// with the HTTP library's outermost error and ends with `cause`.
+fn assert_logs_chain(output: &std::process::Output, subcommand: &str, outer: &str, cause: &str) {
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let line = stdout.trim_end();
+    assert_eq!(line.lines().count(), 1, "{subcommand} stdout: {stdout}");
+    assert!(
+        line.contains("DEBUG botsignal: "),
+        "{subcommand} stdout: {stdout}"
+    );
+    let outer_at = line.find(outer);
+    assert!(outer_at.is_some(), "{subcommand} stdout: {stdout}");
+    assert!(
+        line.ends_with(&format!(": {cause}")) && outer_at < line.rfind(cause),
+        "{subcommand} stdout: {stdout}"
+    );
+}
+
+/// Stderr must be the same as without the log.
+// @spec CLI-027, CLI-034, CLI-036, CLI-037
+#[tokio::test]
+async fn every_client_subcommand_logs_the_error_chain_at_debug_level() {
+    let refused_port = find_unused_port();
+    for (subcommand, output) in run_every_client_subcommand(refused_port, &debug_log_env()).await {
+        let address = format!("127.0.0.1:{refused_port}");
+        let cause = assert_reports_no_connection(&output, subcommand, &address);
+        assert_logs_chain(&output, subcommand, "error sending request", &cause);
+        assert!(!String::from_utf8_lossy(&output.stdout).contains(TEST_KEY));
+    }
+
+    let (port, _, server_handle) = serve_raw_reply(b"").await;
+    for (subcommand, output) in run_every_client_subcommand(port, &debug_log_env()).await {
+        let prefix = format!(
+            "Error: {subcommand} connected to the botsignal daemon at 127.0.0.1:{port} \
+             but got no valid response"
+        );
+        let cause = assert_reports_cause(&output, subcommand, &prefix);
+        assert_logs_chain(&output, subcommand, "error sending request", &cause);
+        assert!(!String::from_utf8_lossy(&output.stdout).contains(TEST_KEY));
+    }
+    server_handle.abort();
+}
+
+// @spec CLI-037, CLI-039
+#[tokio::test]
+async fn an_unusable_api_key_is_reported_without_revealing_it() {
+    let port = find_unused_port();
+    let mut env = debug_log_env();
+    env.push(("BOTSIGNAL_API_KEY", "secret-start\nsecret-end".to_string()));
+    for (subcommand, output) in run_every_client_subcommand(port, &env).await {
+        assert_eq!(
+            String::from_utf8_lossy(&output.stderr),
+            "Error: the botsignal API key contains characters that can't be sent in a header\n",
+            "{subcommand} stderr"
+        );
+        assert_eq!(output.stdout, b"", "{subcommand} stdout");
+        assert_eq!(output.status.code(), Some(1), "{subcommand} exit code");
+        for stream in [&output.stdout, &output.stderr] {
+            let text = String::from_utf8_lossy(stream);
+            assert!(!text.contains("secret"), "{subcommand} printed: {text}");
+        }
     }
 }
 

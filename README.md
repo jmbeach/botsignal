@@ -150,6 +150,8 @@ If the daemon rejects a request, the hook command prints an error such as `Error
 - `401`: the hook's API key differs from the running daemon's, usually after `botsignal keygen`. Restart the daemon.
 - `404` from `notify` or `state-active`: the daemon isn't tracking the session. The error repeats on each of these events until it is.
 
+If the command can't reach the daemon, or gets no valid response from it, the error names the address it tried and the cause, such as `Error: could not connect to botsignal daemon at 127.0.0.1:3456: Connection refused (os error 61)`. "Connection refused" usually means the daemon isn't running. For more detail, set `RUST_LOG=botsignal=debug` when you run the command, and it also logs the full chain of underlying errors to stdout.
+
 If the daemon accepts the request but doesn't answer within 5 seconds, the command prints an error such as `Error: notify timed out after 5 seconds waiting for the botsignal daemon` and exits 1. Claude Code cancels `SessionEnd` hooks after 1.5 seconds by default, so `session-remove` rarely gets to print this.
 
 If timeouts keep happening, restart the daemon. Stop it with Ctrl-C or `kill` first. It finishes the requests it is handling before it exits, so a stuck request can keep it running, and a second Ctrl-C or `kill` has no effect. If it doesn't exit within a few seconds, force it, then start it again:
