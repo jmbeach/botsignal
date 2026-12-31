@@ -1,18 +1,18 @@
 //! Stops a real `botsignal start` process with real signals.
 //!
 //! Nothing here has a deadline, since a busy machine can take any time to get
-//! there: nextest stops a test that hangs.
+//! there: nextest stops a test that hangs. The daemon has one of its own, which
+//! a slow exit could hide behind, so tests check whether it says it gave up.
 #![cfg(unix)]
 
 use std::io::{self, BufRead, BufReader, Read, Write};
 use std::net::TcpStream;
 use std::process::{Child, Command, ExitStatus, Stdio};
 use std::sync::mpsc::{self, Receiver};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use botsignal::daemon::{end_notifications, report_failure};
 use botsignal::platform::Platform;
-use futures_util::StreamExt;
 
 const API_KEY: &str = "shutdown-test-key";
 
@@ -115,6 +115,29 @@ impl Daemon {
     fn wait_for_exit(&mut self) -> ExitStatus {
         self.child.wait().unwrap()
     }
+
+    /// Wait for the exit, require status 0 with notifications taken down, and
+    /// return whether the daemon said that it gave up on unfinished requests.
+    fn gave_up_before_exiting(&mut self) -> bool {
+        let (status, lines) = self.exit_and_rest_of_stderr();
+        assert_eq!(status.code(), Some(0));
+        let last = lines.last().map(String::as_str);
+        assert_eq!(last, Some(TAKING_DOWN), "all of stderr: {lines:?}");
+        lines.iter().any(|line| line.contains("gave up"))
+    }
+
+    /// Send a request with the API key and leave its connection open.
+    fn send(&self, method_and_path: &str, body: &str) -> TcpStream {
+        let mut conn = TcpStream::connect(("127.0.0.1", self.port)).unwrap();
+        write!(
+            conn,
+            "{method_and_path} HTTP/1.1\r\nHost: localhost\r\nAuthorization: Bearer {API_KEY}\r\n\
+             Content-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}",
+            body.len()
+        )
+        .unwrap();
+        conn
+    }
 }
 
 impl Drop for Daemon {
@@ -164,7 +187,7 @@ fn assert_signal_drains_in_flight_request(signal: &str) {
         response.starts_with("HTTP/1.1 200"),
         "in-flight request should complete, got: {response}"
     );
-    assert_eq!(daemon.wait_for_exit().code(), Some(0));
+    assert!(!daemon.gave_up_before_exiting());
 }
 
 // @spec DAEMON-013
@@ -189,19 +212,74 @@ fn stop_signal_sent_as_soon_as_port_opens_is_graceful() {
     }
 }
 
-// @spec DAEMON-018
-#[tokio::test]
-async fn open_websocket_does_not_delay_exit() {
+/// Read from `conn` until `text` has arrived.
+fn read_until(conn: &mut TcpStream, text: &str) {
+    let mut received = Vec::new();
+    let mut byte = [0];
+    while !received.ends_with(text.as_bytes()) {
+        conn.read_exact(&mut byte).unwrap();
+        received.push(byte[0]);
+    }
+}
+
+// Pins that the daemon ends streams through `end_streams_after`.
+// @spec DAEMON-018, STREAM-038
+#[test]
+fn open_event_stream_does_not_delay_exit() {
+    for signal in ["INT", "TERM"] {
+        let mut daemon = Daemon::start();
+        let mut stream = daemon.send("GET /events", "");
+        read_until(&mut stream, "event: snapshot");
+
+        daemon.signal(signal);
+
+        assert!(!daemon.gave_up_before_exiting(), "SIG{signal}");
+        // The client sees the response end, not a broken connection.
+        let mut rest = String::new();
+        stream.read_to_string(&mut rest).unwrap();
+        assert!(rest.ends_with("0\r\n\r\n"), "got: {rest:?}");
+    }
+}
+
+// @spec DAEMON-019, DAEMON-022
+#[test]
+fn a_request_that_never_finishes_is_given_up_after_five_seconds() {
     let mut daemon = Daemon::start();
-    let url = format!("ws://127.0.0.1:{}/ws?token={API_KEY}", daemon.port);
-    let (mut socket, _) = tokio_tungstenite::connect_async(url).await.unwrap();
-    socket.next().await.expect("snapshot frame").unwrap();
+    let mut conn = TcpStream::connect(("127.0.0.1", daemon.port)).unwrap();
+    write!(
+        conn,
+        "POST /session-add HTTP/1.1\r\nHost: localhost\r\nAuthorization: Bearer {API_KEY}\r\n\
+         Content-Type: application/json\r\nContent-Length: 10\r\nExpect: 100-continue\r\n\r\n"
+    )
+    .unwrap();
+    read_until(&mut conn, "100 Continue\r\n\r\n");
 
-    daemon.signal("INT");
+    let signalled = Instant::now();
+    daemon.signal("TERM");
 
-    // `socket` stays open until after the daemon has gone.
-    assert_eq!(daemon.wait_for_exit().code(), Some(0));
-    drop(socket);
+    assert!(daemon.gave_up_before_exiting());
+    assert!(signalled.elapsed() >= Duration::from_secs(5));
+}
+
+// Opening a named pipe that nobody writes to never returns, so neither does the
+// stream's first transcript read. The stream is unfinished when the limit
+// passes, and its read is still running after that.
+// @spec DAEMON-018, DAEMON-019, DAEMON-022, DAEMON-023
+#[test]
+fn a_transcript_read_that_never_ends_does_not_prevent_exit() {
+    let mut daemon = Daemon::start();
+    let dir = tempfile::tempdir().unwrap();
+    let transcript = dir.path().join("transcript.jsonl");
+    let body = serde_json::json!({"session_id": "a", "transcript_path": transcript}).to_string();
+    read_until(&mut daemon.send("POST /session-add", &body), " 200 OK");
+    let made = Command::new("mkfifo").arg(&transcript).status().unwrap();
+    assert!(made.success());
+    let mut stream = daemon.send("GET /events", "");
+    read_until(&mut stream, " 200 OK");
+
+    daemon.signal("TERM");
+
+    assert!(daemon.gave_up_before_exiting());
 }
 
 // @spec DAEMON-015, DAEMON-016

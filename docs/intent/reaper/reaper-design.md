@@ -162,7 +162,7 @@ applied, so it under-reports by the number of sessions reaped in that sweep.
   not about the pane or the transcript.
 - **platform / tmux** owns pane enumeration and validation; the reaper does not consult
   tmux (see Decisions & Alternatives).
-- **websocket** owns delivery of the broadcast the reaper emits.
+- **event-stream** owns delivery of the broadcast the reaper emits.
 
 ## Relies on
 

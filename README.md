@@ -154,7 +154,7 @@ If the command can't reach the daemon, or gets no valid response from it, the er
 
 If the daemon accepts the request but doesn't answer within 5 seconds, the command prints an error such as `Error: notify timed out after 5 seconds waiting for the botsignal daemon` and exits 1. Claude Code cancels `SessionEnd` hooks after 1.5 seconds by default, so `session-remove` rarely gets to print this.
 
-If timeouts keep happening, restart the daemon. Stop it with Ctrl-C or `kill` first. It finishes the requests it is handling before it exits, so a stuck request can keep it running, and a second Ctrl-C or `kill` has no effect. If it doesn't exit within a few seconds, force it, then start it again:
+If timeouts keep happening, restart the daemon. Stop it with Ctrl-C or `kill` first. It gives the requests it is handling 5 seconds to finish, then exits anyway. A second Ctrl-C or `kill` has no effect. If it is still running after that, force it, then start it again:
 
 ```sh
 pkill -KILL -f 'botsignal start'
@@ -171,9 +171,20 @@ If the timeouts come back after a restart, check that tmux itself responds, for 
 | POST   | `/notify`         | Send a notification (handles both Notification and Stop hooks)       |
 | POST   | `/state-update`   | Set session state (`active`, `idle`, etc.) |
 | GET    | `/status`         | Return all active sessions               |
+| GET    | `/events`         | Stream every change to the sessions as Server-Sent Events |
 | GET    | `/sessions/:session_id/messages-since-state-change` | Return raw transcript JSONL entries from the previous state-change anchor through end-of-file |
 
-See [docs/intent/](docs/intent/) for full request/response schemas: `session-registry` owns `/session-add`, `/session-remove`, `/status`; `notifications` owns `/notify`; `session-state` owns `/state-update`; `activity-window` owns `/sessions/:session_id/messages-since-state-change`.
+See [docs/intent/](docs/intent/) for full request/response schemas: `session-registry` owns `/session-add`, `/session-remove`, `/status`; `notifications` owns `/notify`; `session-state` owns `/state-update`; `activity-window` owns `/sessions/:session_id/messages-since-state-change`; `event-stream` owns `/events`.
+
+### Live updates
+
+`GET /events` stays open and sends [Server-Sent Events](https://developer.mozilla.org/en-US/docs/Web/API/Server-sent_events): first a `snapshot` of every session, then `session_added`, `session_updated` or `session_removed` for each change. To watch it from a terminal, with `BOTSIGNAL_API_KEY` set to the `api_key` in `~/.config/botsignal/settings.toml`:
+
+```sh
+curl -N -H "Authorization: Bearer $BOTSIGNAL_API_KEY" http://127.0.0.1:3456/events
+```
+
+It takes the API key in the `Authorization` header, like every other endpoint. Browsers' built-in `EventSource` can't send that header, so web pages must read the stream with `fetch`. The page must be served from `http://localhost` or `http://127.0.0.1`, with a port in its address. When the stream ends, reconnect: a new `snapshot` replaces everything the client held.
 
 ### State-change anchors
 
@@ -184,7 +195,7 @@ Each session tracks two transcript-uuid anchors used to delimit the most recent 
 
 On every real `current_state` transition (whether triggered by `/notify`, `/state-update`, or the state-poller's inference loop) the daemon sets `prev` to `last`, and `last` to the newest uuid in the transcript (`null` when it has none), atomically with the state write. If the transcript is missing or cannot be read, `last` keeps its value, so the next activity window may include some earlier messages. Idempotent same-state calls advance neither anchor, and neither does registering a session again (as Claude Code does after a compaction). Both fields are always present in `GET /status` (each MAY be `null`).
 
-The `GET /sessions/:session_id/messages-since-state-change` endpoint reads from `prev_state_change_message_uuid` (exclusive) through end-of-file with **no upper cutoff** — every JSONL entry appearing after the `prev` anchor is returned, including the message that triggered the most recent state transition and any entries appended afterward (e.g. `system away_summary` lines). Clients filter by role/type as needed. If you also want a real-time feed of state changes, pair this endpoint with the existing WebSocket broadcast.
+The `GET /sessions/:session_id/messages-since-state-change` endpoint reads from `prev_state_change_message_uuid` (exclusive) through end-of-file with **no upper cutoff** — every JSONL entry appearing after the `prev` anchor is returned, including the message that triggered the most recent state transition and any entries appended afterward (e.g. `system away_summary` lines). Clients filter by role/type as needed. If you also want a real-time feed of state changes, pair this endpoint with `GET /events`.
 
 ## Configuration
 

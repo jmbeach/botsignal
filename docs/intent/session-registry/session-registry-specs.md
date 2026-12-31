@@ -33,7 +33,7 @@ prefix: REG
 - [x] **REG-037**: When `POST /session-add` stores a session with a tmux pane, the system shall, in the same critical section and whether or not the new session owns the pane, remove every other session that has the same `tmux_pane` and meets either condition: (a) its `pid` is non-null and names no running process, by the check pane ownership uses (SESS-028); or (b) its `pid` is non-null and equals the new session's `pid`, the new session's `source` is `resume` or `clear`, and it was not registered by a request that arrived after the new session's.
 - [x] **REG-038**: When `POST /session-add` stores a session with a tmux pane, the system shall keep every other session that has the same `tmux_pane` and meets neither condition of REG-037, including one whose `pid` is null and one that shares the new session's `pid` when the new session's `source` is absent or is anything other than `resume` or `clear`.
 - [x] **REG-039**: When `POST /session-add` removes an ended session (REG-037), the system shall clear any stale-candidate record and all session-state bookkeeping (SESS-032) held for the removed session.
-- [x] **REG-040**: When `POST /session-add` removes an ended session (REG-037), the system shall broadcast that session's `SessionRemoved` event (WS-029) before the new session's `SessionAdded` event, both within the critical section that removes the one and stores the other.
+- [x] **REG-040**: When `POST /session-add` removes an ended session (REG-037), the system shall broadcast that session's `SessionRemoved` event (STREAM-029) before the new session's `SessionAdded` event, both within the critical section that removes the one and stores the other.
 - [x] **REG-041**: When `POST /session-add` removes an ended session (REG-037), the system shall emit an `info`-level log naming the removed session, the new session, and the tmux pane.
 - [x] **REG-042**: If, when `POST /session-add` is about to store a session with a tmux pane and a non-null `pid`, a different registered session has the same `tmux_pane` and `pid`, and that session's `POST /session-add` request arrived later with a `source` of `resume` or `clear`, then the system shall respond `200 OK` without storing the session, changing any record already stored under its `session_id`, or broadcasting any event.
 
@@ -43,8 +43,8 @@ prefix: REG
 - [x] **REG-044**: When `POST /session-add` stores a session whose `source` is `resume` or `clear` and whose `tmux_pane` and `pid` match a held pin (REG-045), the system shall set the session's `pinned` to `true` and discard that held pin.
 - [x] **REG-045**: When `POST /session-remove` deletes a pinned session that has a tmux pane and a non-null `pid`, the system shall hold a pin for that pane and `pid`.
 - [x] **REG-046**: When `POST /session-add` stores a session that has a non-null `pid` and owns its tmux pane (SESS-028), the system shall discard every pin held for that pane with a different `pid`.
-- [x] **REG-047**: The system shall not expose held pins (REG-045) in any HTTP response or WebSocket frame.
-- [x] **REG-048**: When a `POST /session-add` request carries a `source`, the system shall accept any string, and shall not include it in any HTTP response or WebSocket frame.
+- [x] **REG-047**: The system shall not expose held pins (REG-045) in any HTTP response, the event stream included.
+- [x] **REG-048**: When a `POST /session-add` request carries a `source`, the system shall accept any string, and shall not include it in any HTTP response, the event stream included.
 
 ## Deregistration — `POST /session-remove`
 
@@ -64,7 +64,7 @@ prefix: REG
 
 ## Pinning — `POST /pin`
 
-- [x] **REG-021**: When a `POST /pin` request is received for a known session, the system shall set that session's `pinned` field to the requested value, broadcast a `StateChanged` event carrying the session's current state (`"unknown"` when `current_state` is unset), and respond `200 OK`.
+- [x] **REG-021**: When a `POST /pin` request is received for a known session, the system shall set that session's `pinned` field to the requested value, leave its `last_updated` as it was, and respond `200 OK` (announced per STREAM-008 and STREAM-030).
 - [x] **REG-022**: If a `POST /pin` request names a `session_id` that is not in the registry, then the system shall respond `404 Not Found` and mutate nothing.
 - [x] **REG-023**: When a `POST /pin` request sets `pinned` to the value the session already holds, the system shall leave the field at that value and respond `200 OK`.
 

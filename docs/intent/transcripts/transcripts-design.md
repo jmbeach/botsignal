@@ -53,7 +53,7 @@ Session-state needs the last two kept apart: "no uuid" is a fact about the trans
 
 ## Reading from the end
 
-Transcripts grow to many megabytes over a long session, and the daemon re-reads them on hot paths: `read_last_message_uuid` on every real state transition and every discovered session, `read_last_lines` for every session on every `GET /status` and every session-bearing `/ws` frame, and inference on the poll cadence. Every reader therefore starts at the end of the file and touches only as much of it as the question needs. They differ in what they do when the first 128 KB does not hold the answer.
+Transcripts grow to many megabytes over a long session, and the daemon re-reads them on hot paths: `read_last_message_uuid` on every real state transition and every discovered session, `read_last_lines` for every session on every `GET /status` and every session sent on the event stream, and inference on the poll cadence. Every reader therefore starts at the end of the file and touches only as much of it as the question needs. They differ in what they do when the first 128 KB does not hold the answer.
 
 **Inference reads one fixed window.** `infer_session_state` seeks to `len - 128 KB` (or to the start for smaller files), reads from there, and scans the resulting lines in reverse. The seek almost certainly lands mid-line, but that partial first line is the last thing the reverse scan would reach, and it fails to parse anyway. When no line in the window yields a verdict, inference has a safe answer to fall back on (`active`).
 
@@ -83,7 +83,7 @@ Skipped lines and files that do not exist are not reported. Both are routine: th
 
 | Reader | Called from | For |
 |---|---|---|
-| `read_last_lines` | `routes.rs` (`populate_last_lines`) | The `last_lines` message preview on every session in `GET /status` and on session-bearing `/ws` frames |
+| `read_last_lines` | `routes.rs` (`populate_last_lines`) | The `last_lines` message preview on every session in `GET /status` and in `/events` events that carry a session |
 | `read_last_message_uuid` | `routes.rs` (`session_add`, `notify`, `state_update`), `state_poller.rs`, discovery | Setting `last_state_change_message_uuid` on registration, discovery, and every transition |
 | `infer_session_state` | `routes.rs` (`session_add`), `state_poller.rs`, discovery | The session's `current_state` when it has no readable tmux pane |
 

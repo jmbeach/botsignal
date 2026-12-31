@@ -6,7 +6,7 @@ node: platform
 
 ## Context
 
-botsignal's value splits cleanly in two. Session discovery, state inference, the REST/WebSocket API, and the transcript window are OS-neutral — they read processes, tmux panes, and JSONL files. Desktop notification and click-to-focus are not: raising a notification and then activating a terminal and focusing a tmux pane requires native window-management APIs, which differ per OS and cannot be exercised without a real logged-in desktop session.
+botsignal's value splits cleanly in two. Session discovery, state inference, the HTTP API, and the transcript window are OS-neutral — they read processes, tmux panes, and JSONL files. Desktop notification and click-to-focus are not: raising a notification and then activating a terminal and focusing a tmux pane requires native window-management APIs, which differ per OS and cannot be exercised without a real logged-in desktop session.
 
 That second half is where the platform segment lives, and it is the half that decides how many platforms botsignal claims to support. Supporting a platform means someone can run the notification path against a real desktop and see whether it works. Claiming support for a platform no one can exercise produces code whose correctness is asserted rather than observed — the failure mode is silent, because an untested notification backend looks fine until a user depends on it.
 

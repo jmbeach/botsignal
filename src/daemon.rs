@@ -1,8 +1,17 @@
 //! Stop signals and failure reporting for `botsignal start`.
 
 use std::io::{self, Write};
+use std::time::Duration;
 
+use tokio::net::TcpListener;
 use tokio::signal::unix::{Signal, SignalKind, signal};
+use tokio::sync::oneshot;
+
+use crate::event_stream::end_streams_after;
+use crate::models::AppState;
+
+/// How long unfinished requests may hold up the exit after a stop signal.
+const DRAIN_LIMIT: Duration = Duration::from_secs(5);
 
 use crate::platform::Platform;
 
@@ -31,6 +40,43 @@ impl StopSignals {
         }
 
         eprintln!("Shutting down gracefully...");
+    }
+}
+
+/// Serve `app` until `stop` completes, then end the event streams in `state` and
+/// wait for unfinished requests, for at most `DRAIN_LIMIT`.
+// @spec DAEMON-013, DAEMON-018, DAEMON-022
+pub async fn serve_until(
+    stop: impl Future<Output = ()> + Send + 'static,
+    listener: TcpListener,
+    app: axum::Router,
+    state: AppState,
+) -> io::Result<()> {
+    let (draining, drain_started) = oneshot::channel();
+    let stop = async move {
+        end_streams_after(state, stop).await;
+        // Nobody is listening if the server has already failed.
+        let _ = draining.send(());
+    };
+    let limit_passed = async {
+        match drain_started.await {
+            Ok(()) => tokio::time::sleep(DRAIN_LIMIT).await,
+            // Dropped without stopping: the server failed, and reports it.
+            Err(_) => std::future::pending().await,
+        }
+    };
+    let served = axum::serve(listener, app).with_graceful_shutdown(stop);
+
+    tokio::select! {
+        biased;
+        served = served.into_future() => served,
+        () = limit_passed => {
+            eprintln!(
+                "Warning: gave up on requests still unfinished after {} seconds",
+                DRAIN_LIMIT.as_secs()
+            );
+            Ok(())
+        }
     }
 }
 

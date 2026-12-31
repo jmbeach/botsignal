@@ -48,7 +48,7 @@ fn session_without_transcript_path_is_skipped() {
 // ---------------------------------------------------------------------------
 // Test 2: No updates when state is unchanged — no broadcast emitted
 // ---------------------------------------------------------------------------
-// @spec SESS-018,WS-009
+// @spec SESS-018, STREAM-009
 #[test]
 fn no_broadcast_when_state_unchanged() {
     let dir = tempfile::tempdir().unwrap();
@@ -78,9 +78,9 @@ fn no_broadcast_when_state_unchanged() {
 }
 
 // ---------------------------------------------------------------------------
-// Test 3: State change detected — session updated + StateChanged broadcast
+// Test 3: State change detected — session updated + SessionUpdated broadcast
 // ---------------------------------------------------------------------------
-// @spec SESS-018,WS-009
+// @spec SESS-018, STREAM-009
 #[test]
 fn state_change_triggers_broadcast() {
     let dir = tempfile::tempdir().unwrap();

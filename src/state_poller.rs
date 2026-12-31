@@ -453,7 +453,7 @@ fn apply_decisions(
 
 /// One poll cycle: collect → read panes and transcripts → apply → report.
 /// The lock is never held across a capture, a file read or a report.
-// @spec SESS-040, SESS-041, SESS-043, SESS-044, SESS-001, SESS-019, SESS-023, SESS-024, SESS-025, SESS-026, SESS-027, SESS-029, SESS-031, SESS-033, SESS-034, SESS-035, SESS-036, SESS-037, SESS-038, SESS-039, REG-025, WS-009
+// @spec SESS-040, SESS-041, SESS-043, SESS-044, SESS-001, SESS-019, SESS-023, SESS-024, SESS-025, SESS-026, SESS-027, SESS-029, SESS-031, SESS-033, SESS-034, SESS-035, SESS-036, SESS-037, SESS-038, SESS-039, REG-025, STREAM-009
 pub fn poll_state_shared(state: &AppState) {
     let infos = collect_poll_infos(state);
     if infos.is_empty() {

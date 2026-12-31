@@ -28,7 +28,7 @@ prefix: AUTH
 
 ## Bearer-token middleware on REST endpoints
 
-- [x] **AUTH-012**: The system shall require an `Authorization: Bearer <api_key>` header on every HTTP request to `/session-add`, `/session-remove`, `/notify`, `/state-update`, `/navigate`, `/pin`, `/status`, and `/sessions/{session_id}/messages-since-state-change`.
+- [x] **AUTH-012**: The system shall require an `Authorization: Bearer <api_key>` header on every HTTP request to `/session-add`, `/session-remove`, `/notify`, `/state-update`, `/navigate`, `/pin`, `/status`, `/events`, and `/sessions/{session_id}/messages-since-state-change`.
 - [x] **AUTH-013**: When a request to an authenticated HTTP endpoint carries an `Authorization: Bearer` header whose token equals the daemon's API key, the system shall pass the request to the route handler.
 - [x] **AUTH-014**: If a request to an authenticated HTTP endpoint carries no `Authorization` header, then the system shall respond `401` with the JSON body `{"error": "missing authorization header"}`.
 - [x] **AUTH-015**: If a request to an authenticated HTTP endpoint carries an `Authorization` header that does not begin with `Bearer ` or is not valid UTF-8, then the system shall respond `401` with the JSON body `{"error": "invalid authorization format"}`.

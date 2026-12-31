@@ -6,7 +6,7 @@ Developers who run multiple Claude Code sessions at once — typically across tm
 
 ## Approach
 
-A local daemon aggregates all Claude Code sessions on the machine and exposes their state through one REST/WebSocket API, plus native desktop notifications that jump you to the right pane when clicked.
+A local daemon aggregates all Claude Code sessions on the machine and exposes their state through one HTTP API (REST endpoints and a live event stream), plus native desktop notifications that jump you to the right pane when clicked.
 
 Four mechanisms feed the daemon. Hooks are the fastest. The pane decides a tmux session's current state.
 
@@ -14,7 +14,7 @@ Four mechanisms feed the daemon. Hooks are the fastest. The pane decides a tmux 
 
 1. **Hook events (fast path).** Claude Code hooks (`SessionStart`, `SessionEnd`, `Notification`, `Stop`, `UserPromptSubmit`, `PreToolUse`/`PostToolUse` for `AskUserQuestion`) pipe their JSON to thin `botsignal` CLI subcommands, which forward to the daemon over HTTP. Hooks give instant, event-driven state changes and notifications, and a later pane reading can overrule the state they set.
 2. **Pane reading (primary source of current state).** For a session running in tmux, a poller captures the last lines of its pane on a short interval and classifies what the user would see: the spinner means active, a permission dialog or question menu means waiting, neither means idle. The pane's status line also keeps the permission mode current, alongside what hooks report. See [`decisions/pane-output-drives-session-state.md`](decisions/pane-output-drives-session-state.md).
-3. **Transcript reading.** Each session's transcript JSONL supplies the preview of recent messages (`last_lines`) shown in `/status` and `/ws`, whichever source decides the session's state. It also supplies the state-change anchors, the window of entries since the last state change, and a rough last-active time at startup. For a session with no tmux pane, or whose pane cannot be captured, transcript inference also decides current state as the fallback, and that fallback is logged.
+3. **Transcript reading.** Each session's transcript JSONL supplies the preview of recent messages (`last_lines`) shown in `/status` and `/events`, whichever source decides the session's state. It also supplies the state-change anchors, the window of entries since the last state change, and a rough last-active time at startup. For a session with no tmux pane, or whose pane cannot be captured, transcript inference also decides current state as the fallback, and that fallback is logged.
 4. **Process/pane discovery (recovery).** On startup and via a reaper sweep, the daemon scans running Claude processes, tmux panes, and `~/.claude` session files to discover live sessions and remove dead ones. In-memory state is rebuilt from the machine's actual state, not persisted.
 
 Notifications go through the macOS Notification Center. One is sent when a hook reports a session finishing or waiting, and when the pane shows a session newly `idle`, `waiting_for_user` or `waiting_for_permission`, unless Notification Center already shows one for that session in that state. Clicking one activates the terminal app and focuses the session's tmux pane. A notification nobody answers is taken down after four hours, and the daemon takes down the notifications it is still tracking when it exits.
@@ -28,7 +28,7 @@ Notifications go through the macOS Notification Center. One is sent when a hook 
 
 - Every Claude Code session running on the machine appears in `GET /status` with an accurate state, whether or not it was started with hooks wired up.
 - A session finishing or asking a question produces a desktop notification within seconds, and clicking it lands the user in that session's pane.
-- Consumers can follow state in real time (WebSocket) and retrieve the transcript window since the previous state change without parsing whole transcripts themselves.
+- Consumers can follow state in real time (Server-Sent Events) and retrieve the transcript window since the previous state change without parsing whole transcripts themselves.
 - Zero external infrastructure: no database, no cloud service; a single binary and a config file.
 
 ## Non-Goals
@@ -43,7 +43,7 @@ Notifications go through the macOS Notification Center. One is sent when a hook 
 - **Rebuild, don't persist.** When daemon state and machine reality can disagree, re-derive state from the machine (processes, pane output, transcripts) rather than trusting stored state. A restart that rediscovers everything beats a database that can go stale.
 - **Hooks are the fast path, never the only path.** Any state a hook reports must also be inferable by polling; a user with unwired or partially wired hooks still gets correct (if slower) state.
 - **Degrade loudly, never silently.** When a capability is unavailable — unsupported platform, missing prerequisite, absent permission — say so in words at the moment it is discovered, rather than running on with the feature quietly inert. A user who gets no notifications should never have to guess why.
-- **Local-only by default, and enforce it.** Prefer designs that assume loopback (plaintext key on disk with 0600 enforcement, loopback-gated WebSocket) over designs that try to be safely remote.
+- **Local-only by default, and enforce it.** Prefer designs that assume loopback (loopback default bind, plain HTTP, plaintext key on disk with 0600 enforcement) over designs that try to be safely remote.
 
 ## System Design
 
@@ -61,7 +61,7 @@ graph LR
 
     subgraph "botsignal daemon (axum)"
         A[Auth middleware<br/>Bearer token]
-        R[Routes<br/>REST + /ws]
+        R[Routes<br/>REST + /events]
         S[(In-memory State<br/>Arc&lt;Mutex&gt; sessions +<br/>broadcast StateEvent)]
         SP[State poller<br/>pane, transcript fallback]
         RP[Reaper]
@@ -80,7 +80,7 @@ graph LR
     P --> RP --> S
     R --> N
     N -->|click| TM
-    Client[API / WS clients] -->|Bearer / token| A
+    Client[API / event-stream clients] -->|Bearer| A
 ```
 
 The design tree (`docs/intent/`) is flat: fourteen leaf segments under this HLD, each owning its EARS specs. Segment → source mapping:
@@ -100,7 +100,7 @@ The design tree (`docs/intent/`) is flat: fourteen leaf segments under this HLD,
 | `reaper` (REAP) | liveness sweeps, grace period | `reaper.rs` |
 | `notifications` (NOTIF) | /notify contract, notifying on pane-detected changes, dedup policy, sound resolution, suppression policy | `routes.rs`, `notify.rs` |
 | `platform` (PLAT) | Platform trait, macOS and Noop implementations, click-to-focus, tmux utilities | `platform/`, `tmux.rs`, `icon.rs` |
-| `websocket` (WS) | broadcast events, /ws endpoint, snapshot, streaming, lag recovery | `routes.rs`, `models.rs` |
+| `event-stream` (STREAM) | broadcast events, /events endpoint, snapshot, streaming, lag recovery | `event_stream.rs`, `models.rs` |
 
 Configuration lives in a `settings.toml` (port, terminal, sound, `api_key`) with per-setting precedence chains and a 0600 permission gate that blocks startup; the file's location is resolved at runtime (`BOTSIGNAL_CONFIG` > `~/.config/botsignal/settings.toml`) — see the settings segment for the exact rules.
 
@@ -113,7 +113,7 @@ Configuration lives in a `settings.toml` (port, terminal, sound, `api_key`) with
 | Pane output is the primary source of current state; transcript inference is the fallback for sessions without a readable pane | Transcript inference as primary; pane output only; trust hooks exclusively | See [`decisions/pane-output-drives-session-state.md`](decisions/pane-output-drives-session-state.md). The pane shows Claude Code's user-facing spinner and dialogs, which change rarely and visibly. The transcript's internal shape changes often and silently breaks inference. Hooks can be unwired or missed, so polling has to converge state regardless. |
 | Changes the pane detects notify too, unless Notification Center already shows that notification | Only hooks notify | A session whose hooks missed an event, or are not wired up, still produces a notification. Asking the platform which notifications are still on screen avoids a second notification for an event a hook already announced, without keeping a separate record of what was sent. |
 | Bearer key in `settings.toml`, 0600 enforced, generated by `keygen` | No auth (loopback-only trust); OS keychain | Loopback alone doesn't protect against other local users/processes; a plaintext key with enforced owner-only perms is the simplest guard that works headless. |
-| WebSocket only on loopback binds, token as query param | Allow any bind; header auth | Browser WS clients cannot set headers, so the token rides the URL; restricting to loopback keeps that token off the network. |
+| Live updates are Server-Sent Events, behind the same Bearer check as every other endpoint; browser clients read them with `fetch` | WebSocket with the key in the URL, on loopback binds only; clients polling `GET /status` | See [`docs/intent/event-stream/decisions/live-updates-over-server-sent-events.md`](intent/event-stream/decisions/live-updates-over-server-sent-events.md). Updates only flow from daemon to client, so a two-way socket adds nothing. Browsers cannot set headers on a `WebSocket` or an `EventSource`, which would put the key in the URL; `fetch` can, so the key stays in a header and the stream needs no admission rules of its own. |
 | A native notification backend behind one `platform` interface | Calling a cross-platform notification crate directly | Click-to-focus (activate terminal, focus pane) needs AppKit and the Accessibility API, beyond what portable crates offer; the trait also keeps a side-effect-free `NoopPlatform` available to integration tests and to unsupported targets. |
 | macOS is the only supported platform; other targets get the API and a startup warning | Ship a second native backend; refuse to build off macOS | See [`docs/intent/platform/decisions/macos-only-platform-support.md`](intent/platform/decisions/macos-only-platform-support.md). A notification backend nobody can exercise against a real desktop is asserted, not verified; refusing to build would take the OS-neutral majority of the system down with it. |
 
@@ -124,6 +124,6 @@ Configuration lives in a `settings.toml` (port, terminal, sound, `api_key`) with
 
 ## References
 
-- `docs/intent/` — the design tree: one folder per segment, each holding `<segment>-design.md` and `<segment>-specs.md`. Endpoint schemas live in the owning segment's design doc (registry, notifications, activity-window, websocket).
+- `docs/intent/` — the design tree: one folder per segment, each holding `<segment>-design.md` and `<segment>-specs.md`. Endpoint schemas live in the owning segment's design doc (registry, notifications, activity-window, event-stream).
 - `AGENTS.md` — LID workflow directives and the navigation table.
 - `README.md` — installation, quick start, hook wiring, configuration.

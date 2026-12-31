@@ -29,7 +29,7 @@ The `Session` record and its wire format, plus the add / remove / status / pin /
 - `tests/session_replacement_tests.rs` — replacing an ended session on the same pane, overlapping registrations, held pins, and what a session keeps when it registers again
 - `tests/claude_ancestor_tests.rs` — replacement driven by real process trees (`REG-037`, `REG-038`)
 - `tests/cli_tests.rs`, `tests/daemon_tests.rs`, `tests/session_state_tests.rs` — registration, removal, `/status`, and the record from other segments' tests (`REG-002`, `REG-005`, `REG-013`, `REG-017`)
-- `tests/ws_streaming_tests.rs` — `SessionAdded` on registration (`REG-012`)
+- `tests/stream_events_tests.rs` — `SessionAdded` on registration (`REG-012`)
 - `tests/reaper_integration_tests.rs` — a session leaving through the reaper (`REG-015`)
 - `tests/removal_notification_tests.rs` — every removal reported to notifications, with its time, without waiting on the platform (`REG-049`, `REG-014`)
 - `tests/common/mod.rs` — the shared `Session` and `SessionAddRequest` builders this segment owns

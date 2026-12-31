@@ -157,6 +157,30 @@ async fn unpin_session_sets_pinned_false_returns_200() {
     );
 }
 
+// @spec REG-021
+#[tokio::test]
+async fn pinning_leaves_last_updated_as_it_was() {
+    let base = start_server().await;
+    let client = reqwest::Client::new();
+    register_session(&client, &base, "a").await;
+    let last_updated = || async {
+        let status = client.get(format!("{base}/status")).send().await.unwrap();
+        let status: serde_json::Value = status.json().await.unwrap();
+        status["claudes"][0]["last_updated"].clone()
+    };
+    let before = last_updated().await;
+    assert!(before.is_string());
+
+    client
+        .post(format!("{base}/pin"))
+        .json(&serde_json::json!({"session_id": "a", "pinned": true}))
+        .send()
+        .await
+        .unwrap();
+
+    assert_eq!(last_updated().await, before);
+}
+
 // ---------------------------------------------------------------------------
 // Test 4: POST /pin for unknown session returns 404
 // ---------------------------------------------------------------------------

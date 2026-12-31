@@ -1,27 +1,23 @@
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex};
-use tokio::sync::broadcast;
+use tokio::sync::{broadcast, watch};
 
 use crate::platform::Platform;
 
-/// Events broadcast to WebSocket clients when state changes.
-// @spec WS-002
+/// A change to the registered sessions, announced to every event stream.
+// @spec STREAM-002
 #[derive(Clone, Debug)]
 pub enum StateEvent {
     SessionAdded {
         session: Session,
     },
-    SessionRemoved {
-        session_id: String,
-    },
-    StateChanged {
-        session_id: String,
-        state: String,
-    },
-    /// Full session update (e.g. from state poller) — includes all details.
+    /// A registered session changed: its state, permission mode or pin.
     SessionUpdated {
         session: Session,
+    },
+    SessionRemoved {
+        session_id: String,
     },
 }
 
@@ -69,7 +65,7 @@ impl StateSource {
 }
 
 /// Session-state's own bookkeeping. Lives on `State`, never on `Session`, so
-/// none of it reaches `/status` or the WebSocket payloads.
+/// none of it reaches `/status` or an event stream.
 // @spec SESS-032
 #[derive(Debug, Default)]
 pub struct SessionTracking {
@@ -174,7 +170,7 @@ pub struct Arrival {
 /// Shared application state
 pub type AppState = Arc<Mutex<State>>;
 
-// @spec PLAT-004, WS-001
+// @spec PLAT-004, STREAM-001
 pub struct State {
     pub sessions: HashMap<String, Session>,
     pub stale_candidates: HashSet<String>,
@@ -195,6 +191,8 @@ pub struct State {
     pub process_alive: ProcessAlive,
     pub tracking: SessionTracking,
     pub broadcast_tx: broadcast::Sender<StateEvent>,
+    /// Whether event streams are to end. Set once, when the daemon stops.
+    pub streams_ending: watch::Sender<bool>,
 }
 
 // @spec PLAT-006
@@ -233,6 +231,7 @@ impl Default for State {
             process_alive: Arc::new(process_is_running),
             tracking: SessionTracking::default(),
             broadcast_tx,
+            streams_ending: watch::Sender::new(false),
         }
     }
 }
@@ -255,6 +254,7 @@ impl State {
             process_alive: Arc::new(|_| false),
             tracking: SessionTracking::default(),
             broadcast_tx,
+            streams_ending: watch::Sender::new(false),
         }
     }
 
@@ -275,7 +275,9 @@ impl State {
         Some(removed)
     }
 
-    /// Broadcast a state event. Ignores errors when there are no active receivers.
+    /// Announce a change. Call it under the lock that made the change, so that
+    /// clients hear of changes in order. Does nothing when no client is connected.
+    // @spec STREAM-031
     pub fn broadcast(&self, event: StateEvent) {
         let _ = self.broadcast_tx.send(event);
     }
