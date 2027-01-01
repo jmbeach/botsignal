@@ -322,7 +322,8 @@ fn evaluate_poll(
 struct SendTimes {
     /// When the latest send for each session began.
     began: HashMap<String, Instant>,
-    /// The latest `before` of a `dismiss_notification_sent_before` that dismissed.
+    /// The latest `before` given to `dismiss_notification_sent_before`,
+    /// whether or not it dismissed.
     late_dismissed: HashMap<String, Instant>,
 }
 
@@ -333,13 +334,14 @@ impl SendTimes {
     }
 
     /// A late dismissal observed at `before`: run `dismiss` unless a send for
-    /// the session began at or after `before`, and record it when it runs.
+    /// the session began at or after `before`. Record it either way: when it
+    /// spares a newer send, an older one may still be setting up.
     // @spec PLAT-MAC-033, PLAT-MAC-034
     fn dismiss_late(&mut self, session_id: &str, before: Instant, dismiss: impl FnOnce()) {
         if may_dismiss(self.began.get(session_id).copied(), before) {
             dismiss();
-            record_late_dismissal(&mut self.late_dismissed, session_id, before);
         }
+        record_late_dismissal(&mut self.late_dismissed, session_id, before);
     }
 
     /// Whether a late dismissal covers the session's send that began at
@@ -1868,15 +1870,41 @@ mod tests {
         );
     }
 
-    // @spec PLAT-MAC-033, PLAT-MAC-043
+    // @spec PLAT-MAC-034, PLAT-MAC-043
     #[test]
-    fn a_late_dismissal_that_spares_a_newer_send_stops_no_send() {
+    fn a_late_dismissal_that_spares_a_newer_send_still_stops_an_older_one() {
         let mut run = SendRun::new();
         run.begin(0);
         run.begin(20);
         run.late_dismissal(10);
-        assert!(run.may_spawn(0));
-        assert!(run.may_spawn(20));
+        assert!(!run.may_spawn(0));
+    }
+
+    // @spec PLAT-MAC-033, PLAT-MAC-034, PLAT-MAC-035, PLAT-MAC-043
+    #[test]
+    fn a_newer_send_spared_by_a_late_dismissal_still_shows() {
+        // 20 is the boundary: a send begun at the dismissal's time is spared.
+        for before in [10, 20] {
+            let mut run = SendRun::new();
+            run.begin(0);
+            run.begin(20);
+            run.late_dismissal(before);
+            assert!(run.may_spawn(20), "dismissed at {before}");
+            run.finish("b");
+            assert_eq!(run.shown, Some("b"), "dismissed at {before}");
+        }
+    }
+
+    // @spec PLAT-MAC-034
+    #[test]
+    fn a_late_dismissal_that_spares_a_send_never_moves_the_recorded_time_back() {
+        let mut run = SendRun::new();
+        run.begin(0);
+        run.late_dismissal(20);
+        run.begin(30);
+        run.late_dismissal(10);
+        assert!(!run.may_spawn(15), "still covered by the dismissal at 20");
+        assert!(run.may_spawn(30));
     }
 
     // @spec PLAT-MAC-034, PLAT-MAC-035

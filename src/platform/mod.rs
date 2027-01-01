@@ -23,7 +23,7 @@ pub trait Platform: Send + Sync + 'static {
     /// Dismiss as `dismiss_notification` does, unless a send for the session
     /// began at or after `before`. A send that began earlier and is still
     /// under way does not hand its notification to the OS, or has it taken
-    /// down if it already did. The default keeps no send times, dismisses
+    /// down if it already did, unless that would take down a newer send's. The default keeps no send times, dismisses
     /// unconditionally, and cannot cover a send under way.
     fn dismiss_notification_sent_before(&self, session_id: &str, before: std::time::Instant) {
         let _ = before;
