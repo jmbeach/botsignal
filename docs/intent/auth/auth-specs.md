@@ -36,7 +36,7 @@ prefix: AUTH
 - [x] **AUTH-014**: If a request to an authenticated HTTP endpoint carries no `Authorization` header, then the system shall respond `401` with the JSON body `{"error": "missing authorization header"}`.
 - [x] **AUTH-015**: If a request to an authenticated HTTP endpoint carries an `Authorization` header that does not begin with `Bearer ` or is not valid UTF-8, then the system shall respond `401` with the JSON body `{"error": "invalid authorization format"}`.
 - [x] **AUTH-016**: If a request to an authenticated HTTP endpoint carries an `Authorization: Bearer` header whose token does not equal the daemon's API key, then the system shall respond `401` with the JSON body `{"error": "invalid api key"}`.
-- [x] **AUTH-017**: When the Bearer middleware rejects a request, the system shall log a warning naming the request method, URI, and rejection reason.
+- [x] **AUTH-017**: When the Bearer middleware rejects a request, the system shall log a warning naming the request method, path, and rejection reason, and never the query string.
 - [x] **AUTH-018**: When the Bearer middleware compares a presented token against the daemon's API key, it shall use a constant-time comparison.
 
 ## Client key resolution

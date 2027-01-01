@@ -59,7 +59,7 @@ arrows:
     blockedBy:
       - settings
     detail: auth.md
-    next: "No open gap specs. Make a failed settings write exit 1 instead of panicking, then test what is still untested: startup key generation (AUTH-008), the permission gate's exit (AUTH-010), the rejection log (AUTH-017), and the leftover clauses of AUTH-009 and AUTH-019."
+    next: "No open gap specs. Make a failed settings write exit 1 instead of panicking, then test what is still untested: startup key generation (AUTH-008), the permission gate's exit (AUTH-010), and the leftover clauses of AUTH-009 and AUTH-019."
     drift: null
 
   settings:

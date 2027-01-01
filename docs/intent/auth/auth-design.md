@@ -32,7 +32,7 @@ Daemon startup calls, in order: load the settings to record whether a key was al
 
 ## Bearer middleware
 
-`auth_middleware` wraps every REST route: `/session-add`, `/session-remove`, `/notify`, `/state-update`, `/navigate`, `/pin`, `/status`, and `/sessions/{session_id}/messages-since-state-change`. It reads `Authorization`, requires the literal prefix `Bearer `, and compares the remainder to the key the router was built with using a constant-time comparison, so that a local attacker who can time requests cannot use response latency to narrow down the key byte by byte. Every rejection is a `401` with a JSON body naming the failure, and is logged at warn level with the request method and URI.
+`auth_middleware` wraps every REST route: `/session-add`, `/session-remove`, `/notify`, `/state-update`, `/navigate`, `/pin`, `/status`, and `/sessions/{session_id}/messages-since-state-change`. It reads `Authorization`, requires the literal prefix `Bearer `, and compares the remainder to the key the router was built with using a constant-time comparison, so that a local attacker who can time requests cannot use response latency to narrow down the key byte by byte. Every rejection is a `401` with a JSON body naming the failure, and is logged at warn level with the request method and path. The query string is never logged, because a client may have put the key there.
 
 | Condition | Status | Body |
 |---|---|---|

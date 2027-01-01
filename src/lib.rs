@@ -160,13 +160,14 @@ async fn auth_middleware(
     let auth_header = request.headers().get(header::AUTHORIZATION);
 
     let method = request.method().clone();
-    let uri = request.uri().clone();
+    // Not the whole URI: its query string may hold the key.
+    let path = request.uri().path().to_string();
 
     let auth_value = match auth_header {
         Some(v) => match v.to_str() {
             Ok(s) => s.to_string(),
             Err(_) => {
-                tracing::warn!(%method, %uri, "rejected request: invalid authorization format");
+                tracing::warn!(%method, %path, "rejected request: invalid authorization format");
                 return (
                     StatusCode::UNAUTHORIZED,
                     Json(serde_json::json!({"error": "invalid authorization format"})),
@@ -175,7 +176,7 @@ async fn auth_middleware(
             }
         },
         None => {
-            tracing::warn!(%method, %uri, "rejected request: missing authorization header");
+            tracing::warn!(%method, %path, "rejected request: missing authorization header");
             return (
                 StatusCode::UNAUTHORIZED,
                 Json(serde_json::json!({"error": "missing authorization header"})),
@@ -185,7 +186,7 @@ async fn auth_middleware(
     };
 
     if !auth_value.starts_with("Bearer ") {
-        tracing::warn!(%method, %uri, "rejected request: invalid authorization format");
+        tracing::warn!(%method, %path, "rejected request: invalid authorization format");
         return (
             StatusCode::UNAUTHORIZED,
             Json(serde_json::json!({"error": "invalid authorization format"})),
@@ -196,7 +197,7 @@ async fn auth_middleware(
     let token = &auth_value[7..];
     let matches: bool = token.as_bytes().ct_eq(api_key.as_bytes()).into();
     if !matches {
-        tracing::warn!(%method, %uri, "rejected request: invalid api key");
+        tracing::warn!(%method, %path, "rejected request: invalid api key");
         return (
             StatusCode::UNAUTHORIZED,
             Json(serde_json::json!({"error": "invalid api key"})),

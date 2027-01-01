@@ -155,3 +155,70 @@ async fn accepts_valid_bearer_token() {
 
     assert_eq!(resp.status(), 200);
 }
+
+#[derive(Clone, Default)]
+struct LogCapture(Arc<Mutex<Vec<u8>>>);
+
+impl std::io::Write for LogCapture {
+    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        self.0.lock().unwrap().extend_from_slice(buf);
+        Ok(buf.len())
+    }
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Scenario: What a rejection logs
+// WHEN a request with an API key in its query string is rejected, for any reason
+// THEN a warning names the method, path, and reason, and no log line at any
+//      level holds the query string
+// ---------------------------------------------------------------------------
+// @spec AUTH-017
+#[tokio::test]
+async fn a_rejection_logs_the_path_but_never_the_query_string() {
+    let log = LogCapture::default();
+    let writer = log.clone();
+    let subscriber = tracing_subscriber::fmt()
+        .with_ansi(false)
+        .with_max_level(tracing::Level::TRACE)
+        .with_writer(move || writer.clone())
+        .finish();
+    // The server runs on this thread too, so its log lines are captured.
+    let _guard = tracing::subscriber::set_default(subscriber);
+
+    let (base_url, _handle) =
+        spawn_authenticated_server(empty_state(), "test-api-key-1234".to_string()).await;
+    let client = reqwest::Client::new();
+
+    let rejections: [(Option<&[u8]>, &str); 4] = [
+        (None, "missing authorization header"),
+        (Some(b"Basic abc123"), "invalid authorization format"),
+        (Some(b"Bearer \xff"), "invalid authorization format"),
+        (Some(b"Bearer wrong-key"), "invalid api key"),
+    ];
+    for (authorization, reason) in rejections {
+        log.0.lock().unwrap().clear();
+
+        let mut request = client.get(format!("{base_url}/ws?token=test-api-key-1234"));
+        if let Some(value) = authorization {
+            request = request.header(
+                "Authorization",
+                reqwest::header::HeaderValue::from_bytes(value).unwrap(),
+            );
+        }
+        let response = request.send().await.expect("request should complete");
+        assert_eq!(response.status(), 401, "{reason}");
+
+        let logged = String::from_utf8(log.0.lock().unwrap().clone()).unwrap();
+        let warnings: Vec<&str> = logged.lines().filter(|l| l.contains("WARN")).collect();
+        assert_eq!(warnings.len(), 1, "one warning for {reason}: {logged}");
+        for part in ["GET", "/ws", reason] {
+            assert!(warnings[0].contains(part), "{part} missing: {logged}");
+        }
+        for leaked in ["token=", "test-api-key-1234"] {
+            assert!(!logged.contains(leaked), "{leaked} was logged: {logged}");
+        }
+    }
+}
