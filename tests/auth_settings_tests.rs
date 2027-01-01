@@ -427,3 +427,114 @@ fn ensure_api_key_recovers_from_unparseable_existing_content() {
         "the key must still be persisted and loadable even though the prior content was unparseable"
     );
 }
+
+// ---------------------------------------------------------------------------
+// Atomic write tests (AUTH-022, AUTH-023): the writer must stage the new
+// content in a temp file and rename it over the target, resolving symlinks
+// first and leaving no trace on failure.
+// ---------------------------------------------------------------------------
+
+// @spec AUTH-022
+#[cfg(unix)]
+#[test]
+fn regenerate_api_key_replaces_a_symlinked_settings_file_at_its_real_target() {
+    let dir = tempfile::tempdir().unwrap();
+    let real_dir = dir.path().join("real");
+    std::fs::create_dir(&real_dir).expect("failed to create real dir");
+    let real_path = real_dir.join("settings.toml");
+    std::fs::write(
+        &real_path,
+        "api_key = \"old-key\"\nterminal = \"Ghostty\"\n",
+    )
+    .expect("failed to write config");
+
+    let link_path = dir.path().join("settings.toml");
+    std::os::unix::fs::symlink(&real_path, &link_path).expect("failed to create symlink");
+
+    let new_key = regenerate_api_key(&link_path);
+
+    assert!(
+        std::fs::symlink_metadata(&link_path)
+            .expect("settings.toml should still exist")
+            .file_type()
+            .is_symlink(),
+        "the symlink itself must not be replaced by a plain file"
+    );
+    let target = std::fs::read_link(&link_path).expect("failed to read symlink target");
+    assert_eq!(
+        target, real_path,
+        "the symlink must still point at the real settings file"
+    );
+
+    let settings = load_settings(&real_path);
+    assert_eq!(
+        settings.api_key.as_deref(),
+        Some(new_key.as_str()),
+        "the new key must be written to the symlink's real target"
+    );
+    assert_eq!(
+        settings.terminal, "Ghostty",
+        "unrelated keys in the real target must survive rotation"
+    );
+}
+
+// @spec AUTH-022
+#[test]
+fn ensure_api_key_leaves_no_temporary_file_behind_after_a_successful_write() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("settings.toml");
+
+    ensure_api_key(&path);
+
+    let entries: Vec<_> = std::fs::read_dir(dir.path())
+        .expect("failed to read temp dir")
+        .map(|e| e.expect("dir entry").file_name())
+        .collect();
+    assert_eq!(
+        entries,
+        vec![std::ffi::OsString::from("settings.toml")],
+        "no staging file should remain next to the settings file after a successful write"
+    );
+}
+
+// @spec AUTH-023
+#[cfg(unix)]
+#[test]
+fn a_write_that_cannot_be_completed_leaves_the_existing_settings_untouched() {
+    let dir = tempfile::tempdir().unwrap();
+    // A directory in place of the settings file makes the final rename fail
+    // (renaming a plain file onto a directory is rejected by the OS) without
+    // relying on permission checks, which root bypasses.
+    let path = dir.path().join("settings.toml");
+    std::fs::create_dir(&path).expect("failed to create directory stand-in");
+
+    let result = std::panic::catch_unwind(|| regenerate_api_key(&path));
+
+    assert!(
+        result.is_err(),
+        "a write that cannot complete must not silently succeed"
+    );
+    let panic_msg = result
+        .unwrap_err()
+        .downcast_ref::<String>()
+        .cloned()
+        .unwrap_or_default();
+    assert!(
+        panic_msg.contains("not modified"),
+        "the error should say the existing file was left untouched, got: {panic_msg}"
+    );
+
+    assert!(
+        path.is_dir(),
+        "the original (the directory stand-in) must be left exactly as it was"
+    );
+    let entries: Vec<_> = std::fs::read_dir(dir.path())
+        .expect("failed to read temp dir")
+        .map(|e| e.expect("dir entry").file_name())
+        .collect();
+    assert_eq!(
+        entries,
+        vec![std::ffi::OsString::from("settings.toml")],
+        "no staging file should be left behind after a failed write"
+    );
+}
