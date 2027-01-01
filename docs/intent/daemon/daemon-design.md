@@ -24,7 +24,7 @@ The steps run in this fixed order. The ordering is load-bearing in places and in
 | 3 | `platform.check_prerequisites()` | warnings only; never blocks startup |
 | 4 | `spawn_reaper(state)` | — |
 | 5 | `spawn_state_poller(state)` | — |
-| 6 | `ensure_api_key(config_path)`; print the key to stderr when the config had none | — |
+| 6 | `ensure_api_key(config_path)`; print the key to stderr when the config had none | when the config can't be read, parsed or written, prints the error and `exit(1)` (AUTH-026) |
 | 7 | `check_config_permissions(config_path)` | prints the error and `exit(1)` |
 | 8 | resolve bind address and port; print `botsignal listening on <addr>` to stderr | — |
 | 9 | install the SIGINT and SIGTERM handlers | prints the error and `exit(1)` |
@@ -64,7 +64,7 @@ Work already handed to a blocking thread, such as a transcript read, cannot be c
 
 Wrapping the stop signal and applying the limit are one function, `serve_until` in `src/daemon.rs`, which returns what `serve` returned, or success when the limit passed.
 
-Once serving ends, whether with success, with an error, or because the limit passed, the daemon prints `Taking down notifications...` to stderr and calls `platform.end_notifications()` before it exits, so no `alerter` process it started outlives it and no notification it is tracking stays on screen (platform § *Ending notifications at exit*). The `exit(1)` paths of steps 7, 9 and 10 make the same call first, since the state poller is already running by then and could have sent a notification. The call goes through a clone of the platform taken from `State` at startup, so it holds no state lock. A daemon that dies by SIGKILL, by a signal it has no handler for, or by a panic skips it; the platform's notification timeout bounds what that leaves behind.
+Once serving ends, whether with success, with an error, or because the limit passed, the daemon prints `Taking down notifications...` to stderr and calls `platform.end_notifications()` before it exits, so no `alerter` process it started outlives it and no notification it is tracking stays on screen (platform § *Ending notifications at exit*). The `exit(1)` paths of steps 6, 7, 9 and 10 make the same call first, since the state poller is already running by then and could have sent a notification. The call goes through a clone of the platform taken from `State` at startup, so it holds no state lock. A daemon that dies by SIGKILL, by a signal it has no handler for, or by a panic skips it; the platform's notification timeout bounds what that leaves behind.
 
 Nothing else is torn down. The reaper task, the poller task, and the platform poll thread are detached and die with the process. Since no state is persisted, there is nothing to flush — the next start rediscovers everything.
 
@@ -83,7 +83,7 @@ If `serve` returns an error, the daemon prints it to stderr and exits 1. axum 0.
 ## Relies on
 
 - The listen address and port come from the settings resolvers (`settings` § Precedence resolvers, CFG-012, CFG-022 to CFG-024). The port from the environment is pinned by the tests in `tests/daemon_shutdown_tests.rs`, which start the daemon on a port they choose; the rest is unpinned.
-- Startup obtains the API key, stops when the settings file's permissions are too open, and serves behind the Bearer middleware (`auth` § Key lifecycle, § Bearer middleware, AUTH-008 to AUTH-010, AUTH-012). Use of a stored key is pinned by `sigterm_completes_in_flight_request_and_exits_zero` in `tests/daemon_shutdown_tests.rs`; the rest is unpinned.
+- Startup obtains the API key, stops when the settings file can't be used, stops when the settings file's permissions are too open, and serves behind the Bearer middleware (`auth` § Key lifecycle, § Bearer middleware, AUTH-008 to AUTH-010, AUTH-012, AUTH-026). Stopping on an unusable file is pinned by `the_daemon_stops_before_serving_and_leaves_the_file_alone` in `tests/unusable_settings_tests.rs`. Use of a stored key is pinned by `sigterm_completes_in_flight_request_and_exits_zero` in `tests/daemon_shutdown_tests.rs`; the rest is unpinned.
 - The session map is seeded with the sessions discovery builds (`discovery` § Enrichment of a discovered session, DISC-013). Unpinned.
 - Startup goes on when discovery's process listing fails, because discovery then returns an empty result (`discovery` § When the process table cannot be read, DISC-033, DISC-034). Pinned by `daemon_starts_empty_and_says_so_after_a_failed_listing` in `tests/failed_listing_tests.rs`.
 - Startup runs the platform's prerequisite check, which reports problems without failing (`platform` § The Platform trait and compile-time selection, PLAT-007). Unpinned.

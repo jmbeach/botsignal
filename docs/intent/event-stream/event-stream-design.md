@@ -20,10 +20,10 @@ The endpoint is in `src/event_stream.rs`. It is one of the routes behind the Bea
 | Variant | Payload | Announced when |
 |---|---|---|
 | `SessionAdded` | the session | `POST /session-add` stores a session, whether or not its id was already registered |
-| `SessionUpdated` | the session | a registered session changes in any other way: its state, permission mode or pin |
+| `SessionUpdated` | the session | a registered session changes in any other way: its state, permission mode, git branch or pin |
 | `SessionRemoved` | the session's id | a registered session is removed, by `POST /session-remove`, by a new session replacing it on its pane, or by the reaper |
 
-**One shape for every change.** `SessionUpdated` carries the whole session whatever changed and whoever noticed. A state change reported by a hook, a state change read from the pane, a new permission mode and a pin toggle all look the same to a client, which replaces its copy.
+**One shape for every change.** `SessionUpdated` carries the whole session whatever changed and whoever noticed. A state change reported by a hook, a state change read from the pane, a new permission mode, a new git branch and a pin toggle all look the same to a client, which replaces its copy.
 
 **Only changes are announced.** A request that leaves a session's state and pin as they were announces nothing: a hook repeating the state the session is already in, or a pin set to the value it already has. `last_updated` moving on its own is not a change. A repeated hook still refreshes it on the record, so the value a client holds can be older than the one `GET /status` returns, until the session's next announcement.
 

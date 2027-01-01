@@ -30,7 +30,7 @@ Registration is an upsert with enrichment: the request carries only `session_id`
 | `prev_state_change_message_uuid` | `Option<String>` | transcript anchor (`SESS-001`) | emit null |
 | `pinned` | `bool` | `POST /pin`; at registration, kept from the session's own record or carried from the session it follows, else `false` | always present |
 | `last_lines` | `Option<Vec<Value>>` | populated per-response in `/status` | omit when none |
-| `branch` | `Option<String>` | `resolve_git_branch(cwd)` | omit when none |
+| `branch` | `Option<String>` | `resolve_git_branch(cwd)` at registration; kept current by the state poller for a session that owns its pane | omit when none |
 | `tmux_session_name` | `Option<String>` | tmux pane resolution | omit when none |
 | `tmux_window_name` | `Option<String>` | tmux pane resolution | omit when none |
 
@@ -60,7 +60,7 @@ The response is `200 OK` with an empty body, unconditionally — there is no fai
 Registration first records the session as its pane's owner in `State` (SESS-028), then takes one pane reading for both state and permission mode, as discovery does (SESS-011); the rest of the enrichment happens before the lock is taken again. The pane reading and the tmux lookups run subprocesses, so registration waits on them with the pane already claimed; it runs as its own task that the request handler awaits, so a client that disconnects during that wait (a hook cancelled by Claude Code, or a CLI timeout) cannot leave the pane owned by a session that was never saved:
 
 - **`permission_mode`** — the body value wins; when absent, it comes from a pane reading of the session's tmux pane (pane-reading segment), and stays null when there is no pane or the reading shows no mode. After registration the state poller keeps it current from the pane (session-state segment, SESS-031), and later hooks that report a mode set it too; the most recent wins.
-- **`branch`** — `resolve_git_branch(cwd)`, which shells out to git; `None` outside a repo or when `cwd` is absent.
+- **`branch`** — `resolve_git_branch(cwd)`, which shells out to git; `None` outside a repo or when `cwd` is absent. After registration the state poller updates it from the status line in the session's pane (`session-state` § Choosing a session's state source, *Git branch*).
 - **`tmux_session_name` / `tmux_window_name`** — resolved from `tmux_pane`; both `None` together when the pane is absent or unresolvable.
 - **`current_state`** — from the pane reading when it is readable, else from transcript inference, else `active` (`SESS-003`), unless the registration keeps the record's value (`SESS-049`, *Registering a session again*).
 - **`last_state_change_message_uuid`** — seeded from the transcript (`null` when it has no uuid or the read does not complete), with `prev_state_change_message_uuid` `null`, when the session has no record yet; otherwise both anchors keep the record's values (`SESS-001`).

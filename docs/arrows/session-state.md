@@ -15,7 +15,7 @@ The `current_state` values, the hook and poller transitions that write them, cho
 - `docs/intent/session-state/session-state-design.md`
 
 ### EARS
-- `docs/intent/session-state/session-state-specs.md` (47 specs)
+- `docs/intent/session-state/session-state-specs.md` (51 specs)
 
 ### Tests
 - `tests/infer_session_state_tests.rs` — the inference rules, the largest test file in the segment
@@ -57,10 +57,11 @@ The `current_state` values, the hook and poller transitions that write them, cho
 | State source selection | SESS-023 to SESS-027, SESS-034, SESS-036 to SESS-038, SESS-046, SESS-047 | 11 | 0 | 0 |
 | Pane ownership | SESS-028 to SESS-030, SESS-039, SESS-045, SESS-048 | 6 | 0 | 0 |
 | Permission mode from the pane | SESS-031, SESS-035 | 2 | 0 | 0 |
+| Git branch from the pane | SESS-051 to SESS-054 | 4 | 0 | 0 |
 | Bookkeeping | SESS-032 | 1 | 0 | 0 |
 | State-change anchors | SESS-001, SESS-050 | 2 | 0 | 0 |
 
-**Summary:** 47 of 47 specs implemented; no open gaps.
+**Summary:** 51 of 51 specs implemented; no open gaps.
 
 ## Key Findings
 

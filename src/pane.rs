@@ -1,12 +1,15 @@
 //! Pane reading: capture a session's tmux pane and classify what Claude Code
-//! shows there into a state and a permission mode.
+//! shows there into a state, a permission mode and a git branch.
 //!
 //! Classification is a pure function over captured text, so it is tested
 //! directly against real captures (`tests/fixtures/pane/`). The rules key on
 //! fixed strings and shapes Claude Code draws for the user: dialog footers,
 //! the `esc to interrupt` hint, and the spinner line.
 
+use std::path::Path;
 use std::time::Duration;
+
+use regex::Regex;
 
 use crate::tmux::CommandRunner;
 
@@ -20,6 +23,9 @@ pub const WINDOW_LINES: usize = 40;
 
 const SPINNER_GLYPHS: [char; 6] = ['·', '✢', '✳', '✶', '✻', '✽'];
 
+/// Ends a line Claude Code cut to fit the pane.
+const ELLIPSIS: char = '…';
+
 /// Status-bar phrases and the `permission_mode` value hooks report for each.
 const MODE_PHRASES: [(&str, &str); 5] = [
     ("manual mode on", "default"),
@@ -30,13 +36,15 @@ const MODE_PHRASES: [(&str, &str); 5] = [
 ];
 
 /// What a readable pane shows.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Classification {
     /// One of the four session states, or `None` when the screen matches no
     /// rule (unrecognised, PANE-018).
     pub state: Option<&'static str>,
     /// The permission mode the status bar shows, when it shows one.
     pub permission_mode: Option<&'static str>,
+    /// The git branch the status line shows, when it shows a whole one.
+    pub branch: Option<String>,
 }
 
 /// Why a pane reading is unreadable (PANE-005).
@@ -65,7 +73,7 @@ impl UnreadableReason {
 }
 
 /// The result of reading a pane.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PaneReading {
     Readable(Classification),
     Unreadable(UnreadableReason),
@@ -85,11 +93,77 @@ impl PaneReading {
             PaneReading::Unreadable(_) => None,
         }
     }
+
+    pub fn branch(&self) -> Option<&str> {
+        match self {
+            PaneReading::Readable(c) => c.branch.as_deref(),
+            PaneReading::Unreadable(_) => None,
+        }
+    }
+}
+
+/// A branch symbol, whitespace, then a name that ends at whitespace or at a
+/// character git does not allow in a branch name.
+const DEFAULT_BRANCH_PATTERN: &str =
+    r"[\u{E0A0}\u{E725}\u{F418}\u{F126}\u{2387}]\s+([^\s~^:?*\[\\]+)";
+
+/// The regular expression that finds the git branch in a status line. Its
+/// first capture group is the branch name.
+#[derive(Debug, Clone)]
+pub struct BranchPattern(Regex);
+
+impl Default for BranchPattern {
+    fn default() -> Self {
+        Self(Regex::new(DEFAULT_BRANCH_PATTERN).expect("the default branch pattern is valid"))
+    }
+}
+
+impl BranchPattern {
+    /// The pattern the settings file at `config_path` sets, or the default when
+    /// it sets none. One that can't be used is reported on stderr.
+    // @spec PANE-025, PANE-026, PANE-027
+    pub fn load(config_path: &Path) -> Self {
+        let setting = crate::settings::load_settings(config_path).branch_pattern;
+        let Some(pattern) = setting.filter(|p| !p.is_empty()) else {
+            return Self::default();
+        };
+        Self::parse(&pattern).unwrap_or_else(|problem| {
+            eprintln!("Warning: ignoring the branch_pattern setting, using the default: {problem}");
+            Self::default()
+        })
+    }
+
+    fn parse(pattern: &str) -> Result<Self, String> {
+        let regex = Regex::new(pattern).map_err(|e| e.to_string())?;
+        // The whole match is always a group, so a pattern with one of its own has two.
+        if regex.captures_len() < 2 {
+            return Err(format!(
+                "{pattern:?} has no capture group for the branch name"
+            ));
+        }
+        Ok(Self(regex))
+    }
+
+    /// The branch name in the first match on `line`: `None` when nothing
+    /// matches, `Some(None)` when the match holds no whole name.
+    fn find_in<'a>(&self, line: &'a str) -> Option<Option<&'a str>> {
+        let found = self.0.captures(line)?;
+        let name = found.get(1).filter(|name| {
+            let cut_short =
+                name.as_str().contains(ELLIPSIS) || line[name.end()..].starts_with(ELLIPSIS);
+            !name.is_empty() && !cut_short
+        });
+        Some(name.map(|name| name.as_str()))
+    }
 }
 
 /// Capture a pane's visible screen and classify it.
 // @spec PANE-001, PANE-003, PANE-004, PANE-005
-pub fn read_pane(pane_id: &str, runner: &dyn CommandRunner) -> PaneReading {
+pub fn read_pane(
+    pane_id: &str,
+    runner: &dyn CommandRunner,
+    branch_pattern: &BranchPattern,
+) -> PaneReading {
     if crate::tmux::validate_pane_id(pane_id).is_err() {
         return PaneReading::Unreadable(UnreadableReason::InvalidPaneId);
     }
@@ -107,16 +181,20 @@ pub fn read_pane(pane_id: &str, runner: &dyn CommandRunner) -> PaneReading {
     if !output.status.success() {
         return PaneReading::Unreadable(UnreadableReason::ExitedNonZero);
     }
-    PaneReading::Readable(classify(&String::from_utf8_lossy(&output.stdout)))
+    PaneReading::Readable(classify(
+        &String::from_utf8_lossy(&output.stdout),
+        branch_pattern,
+    ))
 }
 
 /// Classify captured pane text.
-// @spec PANE-002, PANE-006, PANE-007, PANE-008, PANE-009, PANE-010, PANE-011, PANE-012, PANE-013, PANE-014, PANE-015, PANE-016, PANE-017, PANE-018, PANE-020, PANE-021
-pub fn classify(capture: &str) -> Classification {
+// @spec PANE-002, PANE-006, PANE-007, PANE-008, PANE-009, PANE-010, PANE-011, PANE-012, PANE-013, PANE-014, PANE-015, PANE-016, PANE-017, PANE-018, PANE-020, PANE-021, PANE-022, PANE-023, PANE-024
+pub fn classify(capture: &str, branch_pattern: &BranchPattern) -> Classification {
     let window = Window::new(capture);
     Classification {
         state: window.state(),
         permission_mode: window.permission_mode(),
+        branch: window.branch(branch_pattern),
     }
 }
 
@@ -227,6 +305,16 @@ impl<'a> Window<'a> {
                 .find(|(phrase, _)| line.contains(phrase))
                 .map(|(_, mode)| *mode)
         })
+    }
+
+    /// The branch in the status line, which is drawn first in the bottom
+    /// region. Without an input box that region is a dialog.
+    fn branch(&self, pattern: &BranchPattern) -> Option<String> {
+        self.input_box_top()?;
+        self.bottom_region()
+            .iter()
+            .find_map(|line| pattern.find_in(line))?
+            .map(str::to_string)
     }
 }
 

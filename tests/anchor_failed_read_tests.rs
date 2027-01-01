@@ -63,6 +63,7 @@ async fn go_idle(writer: Writer, state: &AppState) {
                 PaneReading::Readable(Classification {
                     state: Some("idle"),
                     permission_mode: None,
+                    branch: None,
                 })
             });
             poll_state_shared(state);

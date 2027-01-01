@@ -183,6 +183,7 @@ impl Readings {
             PaneReading::Readable(Classification {
                 state: Some(state),
                 permission_mode: None,
+                branch: None,
             }),
         );
     }
@@ -195,7 +196,7 @@ impl Readings {
             map.lock()
                 .unwrap()
                 .get(pane)
-                .copied()
+                .cloned()
                 .unwrap_or(PaneReading::Unreadable(UnreadableReason::CaptureFailed))
         })
     }
@@ -811,6 +812,7 @@ fn an_update_dropped_in_the_apply_phase_is_not_reported() {
         PaneReading::Readable(Classification {
             state: Some("idle"),
             permission_mode: None,
+            branch: None,
         })
     });
     poll_state_shared(&state);

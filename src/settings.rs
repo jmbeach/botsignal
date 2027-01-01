@@ -50,6 +50,9 @@ pub struct Settings {
     /// Per-notification-type sound overrides
     #[serde(default)]
     pub sound_overrides: Option<HashMap<String, String>>,
+    /// Regular expression that finds the git branch in a Claude Code status line
+    #[serde(default)]
+    pub branch_pattern: Option<String>,
 }
 
 fn default_terminal() -> String {
@@ -65,6 +68,7 @@ impl Default for Settings {
             bind: None,
             sound: None,
             sound_overrides: None,
+            branch_pattern: None,
         }
     }
 }
@@ -132,46 +136,43 @@ pub fn generate_api_key() -> String {
     bytes.iter().map(|b| format!("{:02x}", b)).collect()
 }
 
-/// Parse `path`'s existing content as a TOML document, set `api_key` on it, and write the
-/// result back atomically with permissions forced to owner-read/write only (0600), creating
-/// the parent directory and the file itself when absent. If the existing content is non-empty
-/// but does not parse as TOML (an already-corrupt file), a warning naming the path is printed
-/// to stderr and the write starts from an empty document — losing every other setting the
-/// file held — rather than failing outright. A file that exists but cannot be *read* (a
-/// permission error, or content that is not valid UTF-8) is a different case: the read error
-/// is propagated and nothing is written, rather than treating the unreadable content as empty
-/// and silently discarding whatever settings it held.
-// @spec AUTH-007, AUTH-021, AUTH-024
-fn write_api_key(path: &Path, key: &str) -> std::io::Result<()> {
-    if let Some(parent) = path.parent() {
-        std::fs::create_dir_all(parent)?;
-    }
-
-    let existing = match std::fs::read_to_string(path) {
+/// The settings file at `path` as both its values and an editable document,
+/// empty when there is no file. Any other file that can't be used is an error,
+/// so that a key is never written over settings the user could still repair.
+// @spec AUTH-024, AUTH-025
+fn read_for_key(path: &Path) -> Result<(Settings, DocumentMut), String> {
+    let unusable = |problem: &str, error: &dyn std::fmt::Display| {
+        format!(
+            "settings file {} could not be {problem}, so it was left unchanged. \
+             Fix it and try again: {error}",
+            path.display()
+        )
+    };
+    let content = match std::fs::read_to_string(path) {
         Ok(content) => content,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
-        Err(e) => {
-            return Err(std::io::Error::new(
-                e.kind(),
-                format!(
-                    "failed to read the existing settings file {}: {e}; it is unchanged by this attempt",
-                    path.display()
-                ),
-            ));
-        }
+        Err(e) => return Err(unusable("read", &e)),
     };
-    let mut doc = existing.parse::<DocumentMut>().unwrap_or_else(|e| {
-        if !existing.is_empty() {
-            eprintln!(
-                "Warning: malformed config file {:?}: {}. Other settings in this file will be lost when the API key is written.",
-                path, e
-            );
-        }
-        DocumentMut::new()
-    });
-    doc["api_key"] = value(key);
+    let settings = toml::from_str(&content).map_err(|e| unusable("parsed", &e))?;
+    let document = content.parse().map_err(|e| unusable("parsed", &e))?;
+    Ok((settings, document))
+}
 
-    write_secure(path, doc.to_string().as_bytes())
+/// Set `api_key` in `document`, keeping everything else, and write it to `path`
+/// atomically with owner-only permissions, creating the parent directory when
+/// absent.
+// @spec AUTH-007, AUTH-021, AUTH-023
+fn write_api_key(path: &Path, mut document: DocumentMut, key: &str) -> Result<(), String> {
+    document["api_key"] = value(key);
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent).map_err(|e| {
+            format!(
+                "failed to create the directory for {}: {e}; it is unchanged by this attempt",
+                path.display()
+            )
+        })?;
+    }
+    write_secure(path, document.to_string().as_bytes()).map_err(|e| e.to_string())
 }
 
 /// Resolve `path` to the real file it names, following every symlink `path` itself names —
@@ -180,7 +181,6 @@ fn write_api_key(path: &Path, key: &str) -> std::io::Result<()> {
 /// are resolved too where possible (e.g. a symlinked parent), without requiring the final
 /// component to exist. Bounded to a handful of hops so a symlink loop cannot hang the lookup;
 /// past that bound, or wherever nothing more can be resolved, the path found so far is used.
-// @spec AUTH-022
 fn resolve_symlinks(path: &Path) -> PathBuf {
     let mut current = path.to_path_buf();
     for _ in 0..8 {
@@ -327,28 +327,28 @@ fn write_secure(path: &Path, contents: &[u8]) -> std::io::Result<()> {
     Ok(())
 }
 
-/// Ensure an API key exists in the config file at the given path.
-/// If one is already present, return it. Otherwise generate a new one,
-/// write it to the config file, and return it.
+/// Return the API key in the settings file at `path`, generating and storing one
+/// when it has none. Fails, leaving the file alone, when it can't be used.
 // @spec AUTH-003, AUTH-004, AUTH-005
-pub fn ensure_api_key(path: &Path) -> String {
-    let settings = load_settings(path);
+pub fn ensure_api_key(path: &Path) -> Result<String, String> {
+    let (settings, document) = read_for_key(path)?;
     if let Some(key) = settings.api_key {
-        return key;
+        return Ok(key);
     }
-
     let key = generate_api_key();
-    write_api_key(path, &key).expect("failed to write config file");
-    key
+    write_api_key(path, document, &key)?;
+    Ok(key)
 }
 
-/// Always generate a new API key and write it to the config file, replacing any existing key.
-/// Used for key rotation via the `keygen` subcommand.
+/// Generate a new API key and store it in the settings file at `path`, replacing
+/// any existing key. Used for key rotation via the `keygen` subcommand. Fails,
+/// leaving the file alone, when it can't be used.
 // @spec AUTH-006
-pub fn regenerate_api_key(path: &Path) -> String {
+pub fn regenerate_api_key(path: &Path) -> Result<String, String> {
+    let (_, document) = read_for_key(path)?;
     let key = generate_api_key();
-    write_api_key(path, &key).expect("failed to write config file");
-    key
+    write_api_key(path, document, &key)?;
+    Ok(key)
 }
 
 /// Determine the bind address with precedence:

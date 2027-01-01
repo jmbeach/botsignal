@@ -38,7 +38,7 @@ The `settings.toml` schema, config-path resolution, and the per-setting preceden
 
 **Key Components:**
 1. `config_path()` — `BOTSIGNAL_CONFIG` → `~/.config/botsignal/settings.toml` → `./botsignal/settings.toml` when there is no home directory.
-2. `Settings` — all keys optional (`terminal`, `port`, `api_key`, `bind`, `sound`, `sound_overrides`), unknown keys ignored.
+2. `Settings` — all keys optional (`terminal`, `port`, `api_key`, `bind`, `sound`, `sound_overrides`, `branch_pattern`), unknown keys ignored.
 3. `load_settings` — warn-and-default on both unreadable and malformed files, re-read on every resolution.
 4. Precedence resolvers — `get_bind_address`, `get_terminal_app`, `get_sound_for_type`; port alone is resolved inline in `lib.rs::get_port`.
 
@@ -60,7 +60,7 @@ The `settings.toml` schema, config-path resolution, and the per-setting preceden
 
 1. **`Settings` has no `Serialize`** — auth's `ensure_api_key` and `regenerate_api_key` set `api_key` on the file's parsed TOML document instead (`AUTH-021`), which keeps comments, key order, and other settings. A writer for a field this segment owns would need the same approach.
 2. **No caching** — `load_settings` re-reads and re-parses on every resolver call, so `get_sound_for_type` costs a disk read and a TOML parse per notification. `CFG-011` records this as intentional (live edits without a restart), so the fix is a cache with invalidation, not simply a cache.
-3. **A malformed file is indistinguishable from an empty one** — the whole-file parse fallback yields defaults, so a daemon whose API key just vanished behaves exactly like a first-run daemon apart from one stderr line (`CFG-010`).
+3. **A malformed file is indistinguishable from an empty one** — the whole-file parse fallback yields defaults, so every resolver behaves as on a first run apart from one stderr line (`CFG-010`). Auth's key functions check the file themselves and stop (`AUTH-024`, `AUTH-025`).
 4. **File-set and unset `terminal` cannot be told apart** — `#[serde(default = "default_terminal")]` means a file containing `terminal = "Terminal"` and an empty file produce the same `Settings`, so no resolver can act on "the user chose this explicitly."
 5. **Port is the odd resolver out** — its precedence is implemented inline at the point of use (`lib.rs::get_port`), so it is absent from `settings.rs` and from the resolver test files, and it alone has the invalid-env-suppresses-file behaviour (`CFG-023`).
 6. **The sound chain is inverted relative to the others** — for bind and terminal, environment beats file; for sound, a per-type file entry beats the environment (`CFG-021`).

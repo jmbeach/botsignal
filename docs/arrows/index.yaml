@@ -59,7 +59,7 @@ arrows:
     blockedBy:
       - settings
     detail: auth.md
-    next: "No open gap specs. Make a failed settings write exit 1 instead of panicking, then test what is still untested: startup key generation (AUTH-008), the permission gate's exit (AUTH-010), and the leftover clauses of AUTH-009 and AUTH-019."
+    next: "No open gap specs. Test what is still untested: startup key generation (AUTH-008), the permission gate's exit (AUTH-010), and the leftover clauses of AUTH-009 and AUTH-019."
     drift: null
 
   settings:
@@ -71,6 +71,7 @@ arrows:
       - cli
       - daemon
       - notifications
+      - pane-reading
     blockedBy: []
     detail: settings.md
     next: "Add a resolver function for port in settings.rs, so that every setting resolves through the same shape and the same test files."
@@ -125,6 +126,7 @@ arrows:
       - session-state
     blockedBy:
       - platform
+      - settings
     detail: pane-reading.md
     next: "Settle the copy-mode open question with a capture taken while a pane is scrolled up."
     drift: null

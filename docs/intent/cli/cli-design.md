@@ -57,7 +57,7 @@ Every client subcommand starts with `load_client_config()`, which returns `(api_
 
 - **Port** — `BOTSIGNAL_PORT` if set, else `port` in `settings.toml`, else `3456`. An unparseable env value warns to stderr and yields the default; it does *not* fall through to the config file.
 - **Bind** — `BOTSIGNAL_BIND` if set and non-empty, else `bind` in `settings.toml`, else `127.0.0.1`.
-- **API key** — `BOTSIGNAL_API_KEY` if set and non-empty, else `ensure_api_key(config_path)`, which returns the stored key or generates and persists one.
+- **API key** — `BOTSIGNAL_API_KEY` if set and non-empty, else `ensure_api_key(config_path)`, which returns the stored key or generates and persists one, and fails rather than overwrite a config file it can't read or parse (`auth` § Key lifecycle).
 
 The request goes straight to that address. The daemon runs on the same machine as its clients, so the client ignores every proxy setting, whether from `HTTP_PROXY` and its relatives or from the operating system. Through a proxy, the API key would be handed to the proxy, and the proxy's own `502` or `403` would be reported as the daemon's answer.
 
@@ -73,7 +73,7 @@ It also passes on the payload's `source`, which says how the session started, ex
 
 ## Exit codes and error reporting
 
-All errors are written to stderr with an `Error: ` prefix; apart from log output, nothing diagnostic goes to stdout, which is reserved for `keygen`'s key and the debug dump. A client subcommand exits 1 when stdin cannot be read, when stdin is not valid JSON, when its API key cannot be sent as a header value, when it cannot connect to the daemon (daemon not running, or a configured bind address that does not form a valid URL), when the connection yields no valid HTTP response, when the daemon does not answer within the time limit, or when the daemon answers with any status outside 2xx. It exits 0 otherwise.
+All errors are written to stderr with an `Error: ` prefix; apart from log output, nothing diagnostic goes to stdout, which is reserved for `keygen`'s key and the debug dump. A client subcommand exits 1 when stdin cannot be read, when stdin is not valid JSON, when it needs the stored API key and the config file can't be used (AUTH-026), when its API key cannot be sent as a header value, when it cannot connect to the daemon (daemon not running, or a configured bind address that does not form a valid URL), when the connection yields no valid HTTP response, when the daemon does not answer within the time limit, or when the daemon answers with any status outside 2xx. It exits 0 otherwise.
 
 All five client subcommands send through one function, `post_to_daemon`, so they treat the response alike. A rejected request prints `Error: {subcommand} failed with status {status}`, for example `Error: state-active failed with status 404 Not Found`, and nothing else about the response: the status alone tells a wrong key from an unknown session. On 2xx the four hook subcommands print nothing about the response, and their stdout stays empty because Claude Code can add a hook's stdout to the conversation. Debug logging is the exception: when `RUST_LOG` enables it, every subcommand writes its log lines to stdout. `navigate` prints `Navigated to session {id}`.
 

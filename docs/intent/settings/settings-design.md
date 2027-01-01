@@ -7,13 +7,13 @@ prefix: CFG
 
 ## Context and Current State
 
-botsignal has exactly one piece of persistent state: `settings.toml`. Per the HLD's "zero external infrastructure" goal, everything else is rebuilt from the machine on each start, so this file carries the whole of what the user gets to decide — which port and address the daemon binds, which terminal app a notification click should activate, which sound a notification plays, and the API key the CLI and the daemon share.
+botsignal has exactly one piece of persistent state: `settings.toml`. Per the HLD's "zero external infrastructure" goal, everything else is rebuilt from the machine on each start, so this file carries the whole of what the user gets to decide — which port and address the daemon binds, which terminal app a notification click should activate, which sound a notification plays, how a git branch is recognised in a Claude Code status line, and the API key the CLI and the daemon share.
 
 This segment owns three things: **where** that file lives, **what** it may contain, and **how** a configured value competes with an environment variable, a caller-supplied argument, and a built-in default. It does not own what any of those values are used *for*.
 
 Implementation lives in `src/settings.rs`, with one outlier: port resolution sits in `src/lib.rs::get_port` alongside `DEFAULT_PORT`, because the port is read by the daemon builder rather than by a settings resolver.
 
-Two properties shape everything below. First, **loading never fails** — a missing file, an unreadable file, and a syntactically broken file all produce `Settings::default()`, the last two after a stderr warning. A user who typos their config gets a daemon running on defaults, not a daemon that refuses to start. Second, **there is no in-memory settings cache**: every resolver call re-reads and re-parses the file from disk, so a config edit takes effect on the next call with no restart, at the cost of a disk read per notification.
+Two properties shape everything below. First, **loading never fails** — a missing file, an unreadable file, and a syntactically broken file all produce `Settings::default()`, the last two after a stderr warning. That is the rule for `load_settings` and every resolver built on it. It does not extend to the API key, which has no default: a command that needs the stored key stops when the file can't be used, the daemon included (`auth` § Key lifecycle). Second, **there is no in-memory settings cache**: every resolver call re-reads and re-parses the file from disk, so a config edit takes effect on the next call with no restart, at the cost of a disk read per notification. A value the daemon resolves once, at startup, still needs a restart: the port, the bind address, the daemon's own terminal app and `branch_pattern`.
 
 ## Config file location
 
@@ -45,6 +45,9 @@ The path is the same on every OS. The platform's own config directory (`~/Librar
 | `bind` | `Option<String>` | `None` → `"127.0.0.1"` | **daemon** (applied at startup) |
 | `sound` | `Option<String>` | `None` | **notifications** (value semantics) |
 | `sound_overrides` | `Option<HashMap<String, String>>` | `None` | **notifications** (value semantics) |
+| `branch_pattern` | `Option<String>` | `None` → pane-reading's default pattern | **pane-reading** (value semantics, validation) |
+
+`branch_pattern` is an opaque string here: pane-reading decides what it means, validates it and supplies the default. It has no environment variable, since it describes a status line and not one run of the daemon.
 
 `sound_overrides` keys are notification type names (`stop`, `permission_prompt`, …) and values take the same forms as `sound`. Neither is validated here — a sound value is an opaque string until the platform layer interprets it.
 
@@ -71,9 +74,10 @@ The consequence is that the same setting resolves differently depending on which
 
 ## Segment boundaries
 
-- **auth** owns the `api_key` field's meaning, generation, rotation, and the 0600 permission gate. This segment owns only that `api_key` is a settings key and that `load_settings` will return it (or lose it, when the file is malformed).
+- **auth** owns the `api_key` field's meaning, generation, rotation, and the 0600 permission gate. This segment owns only that `api_key` is a settings key and that `load_settings` will return it (or none, when the file is malformed).
 - **discovery** owns terminal auto-detection itself — the environment sniffing and process-tree walking that produce the value passed to `get_terminal_app`. This segment owns only where that value sits in the precedence chain.
 - **notifications** owns what a resolved sound value means and how it reaches the platform, including the `"none"` and sound-name forms. This segment owns which of the configured values wins.
+- **pane-reading** owns the default for `branch_pattern`, what a pattern matches, and what happens when it is invalid. This segment owns only that it is a settings key.
 - **daemon** owns applying the resolved bind address and port at startup, including bind failures.
 - **cli** owns reading the daemon's address in client subcommands; it calls the same resolvers.
 
@@ -81,12 +85,13 @@ The consequence is that the same setting resolves differently depending on which
 
 | Decision | Chosen | Alternatives Considered | Rationale |
 |---|---|---|---|
-| Load failure handling | Infallible: defaults + stderr warning | Return `Result`, refuse to start on malformed config | A monitoring daemon that will not start because of a config typo is worse than one running on defaults; the warning is on the path the user is already watching. [inferred] |
+| Load failure handling | Infallible: defaults + stderr warning | Return `Result` to every caller | Each resolver has a sensible default, so its callers need no error path; the warning is on stderr. Only the API key has no default, and auth handles that case itself. |
 | Config location | `~/.config/botsignal/settings.toml` on every OS | The platform config directory (`dirs::config_dir()`); `~/.config` only when a file already exists there, else the platform directory; honoring `XDG_CONFIG_HOME` | One fixed path is one the README can name and a user can `chmod` without first finding out which file the daemon reads. Choosing by existence makes the answer depend on what is on disk, and the platform directory differs per OS. `BOTSIGNAL_CONFIG` already covers anyone who wants the file elsewhere. |
 | Settings files in the platform config directory | Ignored and left untouched, with no message | Move the file to `~/.config`; copy it there; warn at startup that it is ignored | Earlier versions created the file there on a fresh install, but the maintainer is the only user and has no file there, so any handling would be code and tests for a case nobody has. |
 | `BOTSIGNAL_CONFIG` existence unchecked | Return the path as given | Fall through when the file is missing | The variable is also used to name a file that is about to be *written* (keygen, tests); requiring existence would make it useless for that. [inferred] |
 | Unknown keys | Silently accepted | `deny_unknown_fields` | Version skew between a running daemon and a hand-edited config should not be fatal; the cost is unreported typos. [inferred] |
 | Reload strategy | Re-read on every resolver call | Load once at startup into `AppState` | [inferred] Config edits apply without restarting the daemon, and the resolvers stay pure functions of `(path, argument, environment)`. |
+| When `branch_pattern` is read | Once, at daemon startup | On every poll | The poller runs every 2 seconds. Reading the file each time would add a disk read and a TOML parse per cycle, and would print the malformed-file warning just as often. |
 | Resolver takes `config_path` as a parameter | Explicit path argument | Each resolver calls `config_path()` | Makes precedence testable against a temp file without mutating process-global environment variables — the one env-dependency tests cannot safely parallelize. |
 | Terminal precedence | Auto-detection above config file | Config file above detection; config as an opt-out flag | Written intent: detection only speaks when it is confident, and the config value exists for the case it cannot speak (tmux). A user who fixed their terminal in config and then runs outside tmux is overridden. |
 | Sound precedence | Per-type file override above `BOTSIGNAL_SOUND` | Uniform env-above-file, matching bind/terminal | Written intent: the env var is a session-wide blunt override, per-type entries are specific user decisions, and specificity beats breadth even across the env/file line. |
@@ -104,14 +109,14 @@ The consequence is that the same setting resolves differently depending on which
 - **No caching.** `load_settings` re-reads and re-parses on every resolver call; `get_sound_for_type` runs on every notification, so each notification costs a disk read and a TOML parse.
 - **`Settings` has no `Serialize`.** Writers that need to persist a field (auth's `ensure_api_key` / `regenerate_api_key`) edit the settings file's parsed TOML document (`toml_edit::DocumentMut`) directly rather than round-tripping the typed struct — see `AUTH-021`. A future writer for a field this segment owns (e.g. `bind`, `sound`) would need the same document-level approach, or `Serialize` on `Settings`, since the struct alone still cannot be written back without losing comments and key order.
 - **The hand-written `Default` impl duplicates the serde defaults.** Two sources of truth for the same values; a field added to one and not the other diverges silently.
-- **Whole-file parse fallback is indistinguishable from an empty config.** A malformed file yields defaults, so a daemon whose API key just vanished behaves exactly like a first-run daemon apart from one stderr line.
+- **Whole-file parse fallback is indistinguishable from an empty config.** A malformed file yields defaults to every resolver, apart from one stderr line. Auth's key functions check the file themselves for this reason.
 - **File-set and unset `terminal` cannot be told apart.** `#[serde(default = "default_terminal")]` means a file containing `terminal = "Terminal"` and a file containing nothing produce the same `Settings`, so no resolver can act on "the user chose this explicitly."
 - **Port has no resolver function.** It is the only setting whose precedence is implemented inline at the point of use (`lib.rs::get_port`), so it is absent from `settings.rs` and from the resolver test files, and it alone has the invalid-env-suppresses-file behavior.
 - **`config_path()`'s last-resort fallback is relative.** When no home directory can be determined, the path becomes `./botsignal/settings.toml`, making config resolution depend on the daemon's working directory.
 
 ## Behavioral Quirks
 
-- **`BOTSIGNAL_CONFIG` is not validated.** It may point at a nonexistent file (loads defaults), a directory (read fails, warning, defaults), or an unwritable path (keygen panics — auth's territory).
+- **`BOTSIGNAL_CONFIG` is not validated.** It may point at a nonexistent file (loads defaults), a directory (read fails, warning, defaults), or an unwritable path (`keygen` exits 1 with an error — auth's territory).
 - **Empty string means "unset" everywhere.** `BOTSIGNAL_BIND=`, `BOTSIGNAL_TERMINAL=`, `BOTSIGNAL_SOUND=`, and an empty resolver argument are all skipped rather than honored as empty values.
 - **Auto-detection outranks the config file for `terminal`** — the only place in this segment where a runtime signal beats written user configuration.
 - **The sound chain is inverted.** For bind and terminal, environment beats file. For sound, a per-type file entry beats the environment; only the general `sound` key sits below it.

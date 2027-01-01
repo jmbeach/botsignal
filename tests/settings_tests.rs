@@ -6,7 +6,7 @@ use std::sync::{Arc, Mutex};
 
 use botsignal::models::{AppState, NotifyRequest, State};
 use botsignal::platform::Platform;
-use botsignal::settings::{get_terminal_app, load_settings, resolve_config_path};
+use botsignal::settings::{Settings, get_terminal_app, load_settings, resolve_config_path};
 
 // ---------------------------------------------------------------------------
 // Config file location
@@ -334,4 +334,17 @@ async fn notify_without_pane_passes_none_pane_id_to_platform() {
         call.terminal_app, "Terminal",
         "platform should default to 'Terminal' when no config is set"
     );
+}
+
+// @spec CFG-005
+#[test]
+fn settings_accept_a_branch_pattern_and_leave_it_uninterpreted() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("settings.toml");
+    std::fs::write(&path, "branch_pattern = 'not ( valid'\n").unwrap();
+    assert_eq!(
+        load_settings(&path).branch_pattern.as_deref(),
+        Some("not ( valid")
+    );
+    assert_eq!(Settings::default().branch_pattern, None);
 }

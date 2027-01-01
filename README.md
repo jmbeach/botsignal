@@ -213,6 +213,8 @@ port = 9000
 
 Precedence: environment variable > config file > default.
 
+If the file has a mistake that makes it unreadable, commands that need the API key in it (`start`, `keygen` and the hook commands) stop with an error and leave the file as it is.
+
 When you click a botsignal notification, it will:
 1. Activate your terminal app (bring it to the foreground)
 2. Focus the tmux pane where the Claude session is running (if applicable)
@@ -225,6 +227,26 @@ Examples:
 BOTSIGNAL_PORT=9000 botsignal start
 BOTSIGNAL_TERMINAL=Ghostty botsignal start
 ```
+
+### Git branch
+
+Each session's `branch` is read from git when the session registers. For a session in tmux, botsignal then keeps it current from your [Claude Code status line](https://code.claude.com/docs/en/statusline). By default it looks for a branch symbol (``, ``, ``, `` or `⎇`; U+E0A0, U+E725, U+F418, U+F126 and U+2387), then a space, then the branch name. If your status line shows the branch another way, set a [regular expression](https://docs.rs/regex/latest/regex/#syntax) whose first group is the name, and restart the daemon:
+
+```toml
+branch_pattern = 'git:\(([^)]+)\)'   # matches git:(main)
+```
+
+The default pattern reads up to the next space, so a bracket or separator touching the name becomes part of it: `(⎇ main)` gives `main)`, and `⎇ main|Opus` gives `main|Opus`. A status line like that needs its own pattern:
+
+```toml
+branch_pattern = '⎇ ([^\s)|]+)'   # matches (⎇ main) and ⎇ main|Opus
+```
+
+Use single quotes. In double quotes, TOML treats each backslash as an escape, and `\(` makes the whole file unreadable.
+
+- Claude Code redraws the status line on events such as a new message, so a branch you switch by hand while Claude is idle shows up at the next one. To see it sooner, set `refreshInterval` in Claude Code's `statusLine` setting.
+- When the status line shows no branch, or the pane is too narrow to show the whole name, the session keeps the last branch read.
+- A session outside tmux keeps the branch it registered with.
 
 ## Authentication
 

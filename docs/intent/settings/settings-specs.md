@@ -13,7 +13,7 @@ prefix: CFG
 
 ## Settings schema
 
-- [x] **CFG-005**: The settings file shall accept the keys `terminal` (string), `port` (integer), `api_key` (string), `bind` (string), `sound` (string), and `sound_overrides` (table of notification-type name to sound value), each of which shall be optional.
+- [x] **CFG-005**: The settings file shall accept the keys `terminal` (string), `port` (integer), `api_key` (string), `bind` (string), `sound` (string), `branch_pattern` (string), and `sound_overrides` (table of notification-type name to sound value), each of which shall be optional.
 - [x] **CFG-006**: When the settings file omits the `terminal` key, the system shall use the value `"Terminal"` for it.
 - [x] **CFG-007**: When the settings file contains keys the system does not recognize, the system shall parse the file successfully and ignore those keys.
 

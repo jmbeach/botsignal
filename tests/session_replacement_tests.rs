@@ -401,6 +401,7 @@ impl Gate {
                 Some(shown) => PaneReading::Readable(Classification {
                     state: Some(*shown),
                     permission_mode: None,
+                    branch: None,
                 }),
                 None => PaneReading::Unreadable(UnreadableReason::CaptureFailed),
             }
@@ -1057,6 +1058,7 @@ async fn a_hook_handled_during_registration_shifts_the_anchors_once() {
             PaneReading::Readable(Classification {
                 state: Some("waiting_for_user"),
                 permission_mode: None,
+                branch: None,
             })
         });
     }

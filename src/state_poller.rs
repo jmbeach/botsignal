@@ -110,6 +110,10 @@ struct Decision {
     fallback: Option<Fallback>,
     new_state: Option<String>,
     new_mode: Option<String>,
+    /// The branch the pane shows, whether or not it is new.
+    shown_branch: Option<String>,
+    /// The pane reads `active` or `idle` but shows no whole branch name.
+    branch_missing: bool,
     /// Transcript mtime, written as `last_updated` on a state change (REG-025).
     mtime_rfc3339: Option<String>,
     /// The newest transcript uuid, read only for a state change.
@@ -232,6 +236,8 @@ fn decide(info: PollInfo, reading: Option<PaneReading>) -> Decision {
         fallback: None,
         new_state: None,
         new_mode: None,
+        shown_branch: None,
+        branch_missing: false,
         mtime_rfc3339: mtime.map(|m| m.to_rfc3339()),
         newest_uuid: Err(ReadNotCompleted),
         had_owned_pane: info.owned_pane.is_some(),
@@ -258,6 +264,9 @@ fn decide(info: PollInfo, reading: Option<PaneReading>) -> Decision {
             {
                 decision.new_mode = Some(mode.to_string());
             }
+            decision.branch_missing =
+                c.branch.is_none() && matches!(c.state, Some("active" | "idle"));
+            decision.shown_branch = c.branch;
         }
         // A few unreadable readings in a row keep the state on the pane
         // (SESS-036).
@@ -443,6 +452,19 @@ fn apply_decisions(
             session.permission_mode = Some(mode);
             changed = true;
         }
+        if d.shown_branch.is_some() && session.branch != d.shown_branch {
+            session.branch = d.shown_branch;
+            changed = true;
+        }
+        if d.branch_missing
+            && session.branch.is_some()
+            && guard.tracking.logged_no_branch.insert(d.session_id.clone())
+        {
+            tracing::info!(
+                session_id = %d.session_id,
+                "no whole branch name can be read from the session's pane; keeping the last known one"
+            );
+        }
         if changed {
             let snapshot = session.clone();
             guard.broadcast(StateEvent::SessionUpdated { session: snapshot });
@@ -453,7 +475,7 @@ fn apply_decisions(
 
 /// One poll cycle: collect → read panes and transcripts → apply → report.
 /// The lock is never held across a capture, a file read or a report.
-// @spec SESS-040, SESS-041, SESS-043, SESS-044, SESS-001, SESS-019, SESS-023, SESS-024, SESS-025, SESS-026, SESS-027, SESS-029, SESS-031, SESS-033, SESS-034, SESS-035, SESS-036, SESS-037, SESS-038, SESS-039, REG-025, STREAM-009
+// @spec SESS-040, SESS-041, SESS-043, SESS-044, SESS-001, SESS-019, SESS-023, SESS-024, SESS-025, SESS-026, SESS-027, SESS-029, SESS-031, SESS-033, SESS-034, SESS-035, SESS-036, SESS-037, SESS-038, SESS-039, SESS-051, SESS-052, SESS-053, SESS-054, REG-025, STREAM-009
 pub fn poll_state_shared(state: &AppState) {
     let infos = collect_poll_infos(state);
     if infos.is_empty() {
@@ -572,6 +594,8 @@ pub mod testing {
                 fallback: Some(Fallback::NoPane),
                 new_state: Some(new_state),
                 new_mode: None,
+                shown_branch: None,
+                branch_missing: false,
                 mtime_rfc3339: Some(mtime),
                 newest_uuid: Err(ReadNotCompleted),
                 had_owned_pane: false,
