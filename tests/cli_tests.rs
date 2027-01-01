@@ -201,15 +201,27 @@ async fn run_with_stdin(mut cmd: Command, stdin_data: &str) -> std::process::Out
 
         {
             let stdin_handle = child.stdin.as_mut().expect("failed to open stdin");
-            stdin_handle
-                .write_all(data.as_bytes())
-                .expect("failed to write to stdin");
+            match stdin_handle.write_all(data.as_bytes()) {
+                // The command exited before reading all of its input.
+                Err(e) if e.kind() == std::io::ErrorKind::BrokenPipe => {}
+                result => result.expect("failed to write to stdin"),
+            }
         }
 
         child.wait_with_output().expect("failed to wait on child")
     })
     .await
     .expect("blocking task panicked")
+}
+
+/// `--help` never reads stdin, and the input is larger than a pipe buffer, so
+/// the write is always cut short by the command's exit.
+#[tokio::test]
+async fn run_with_stdin_returns_the_output_of_a_command_that_exits_without_reading() {
+    let input = "x".repeat(1024 * 1024);
+    let output = run_with_stdin(cli_command(&["--help"], 0), &input).await;
+    assert_eq!(output.status.code(), Some(0));
+    assert!(!output.stdout.is_empty());
 }
 
 // ---------------------------------------------------------------------------
