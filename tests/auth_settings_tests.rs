@@ -437,6 +437,35 @@ fn ensure_api_key_recovers_from_unparseable_existing_content() {
 // @spec AUTH-022
 #[cfg(unix)]
 #[test]
+fn regenerate_api_key_follows_a_dangling_symlink_to_create_its_target() {
+    let dir = tempfile::tempdir().unwrap();
+    // The symlink's target does not exist yet: this is the case the old `open(O_CREAT)`
+    // handled for free (it follows a symlink and creates the target), and that
+    // `resolve_symlinks` must keep handling rather than replacing the symlink itself.
+    let real_path = dir.path().join("real-settings.toml");
+    let link_path = dir.path().join("settings.toml");
+    std::os::unix::fs::symlink(&real_path, &link_path).expect("failed to create symlink");
+
+    let new_key = regenerate_api_key(&link_path);
+
+    assert!(
+        std::fs::symlink_metadata(&link_path)
+            .expect("settings.toml should still exist")
+            .file_type()
+            .is_symlink(),
+        "a dangling symlink must not be replaced by a plain file"
+    );
+    assert!(
+        real_path.is_file() && !real_path.is_symlink(),
+        "the symlink's target must be created as a real file"
+    );
+    let settings = load_settings(&real_path);
+    assert_eq!(settings.api_key.as_deref(), Some(new_key.as_str()));
+}
+
+// @spec AUTH-022
+#[cfg(unix)]
+#[test]
 fn regenerate_api_key_replaces_a_symlinked_settings_file_at_its_real_target() {
     let dir = tempfile::tempdir().unwrap();
     let real_dir = dir.path().join("real");
@@ -475,6 +504,35 @@ fn regenerate_api_key_replaces_a_symlinked_settings_file_at_its_real_target() {
     assert_eq!(
         settings.terminal, "Ghostty",
         "unrelated keys in the real target must survive rotation"
+    );
+}
+
+// @spec AUTH-022
+#[cfg(unix)]
+#[test]
+fn regenerate_api_key_replaces_via_rename_rather_than_truncating_in_place() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("settings.toml");
+    std::fs::write(&path, "api_key = \"old-key\"\n").expect("failed to write config");
+
+    // A handle opened before the write stays pointed at the pre-write inode. A rename-based
+    // replace leaves that inode (now unlinked from the directory) with its original bytes
+    // intact; an in-place truncate-then-write would instead surface the new bytes through
+    // this same handle, since it would be the same inode being modified.
+    let mut old_handle = std::fs::File::open(&path).expect("failed to open existing file");
+
+    let new_key = regenerate_api_key(&path);
+    assert_ne!(new_key, "old-key");
+
+    use std::io::Read;
+    let mut seen_through_old_handle = String::new();
+    old_handle
+        .read_to_string(&mut seen_through_old_handle)
+        .expect("failed to read through the pre-write handle");
+    assert_eq!(
+        seen_through_old_handle, "api_key = \"old-key\"\n",
+        "a rename-based replace must leave a handle opened before the write seeing the \
+         complete old content, not the new one"
     );
 }
 
@@ -520,7 +578,7 @@ fn a_write_that_cannot_be_completed_leaves_the_existing_settings_untouched() {
         .cloned()
         .unwrap_or_default();
     assert!(
-        panic_msg.contains("not modified"),
+        panic_msg.contains("unchanged"),
         "the error should say the existing file was left untouched, got: {panic_msg}"
     );
 
@@ -536,5 +594,69 @@ fn a_write_that_cannot_be_completed_leaves_the_existing_settings_untouched() {
         entries,
         vec![std::ffi::OsString::from("settings.toml")],
         "no staging file should be left behind after a failed write"
+    );
+}
+
+// @spec AUTH-023
+#[cfg(unix)]
+#[test]
+fn a_staging_failure_leaves_the_real_settings_content_untouched() {
+    let dir = tempfile::tempdir().unwrap();
+    // The staging name (`.{name}.tmp-<pid>-<suffix>`) is always longer than `name`. A name
+    // within NAME_MAX (255 bytes on the filesystems this runs on) whose staging name is not
+    // forces the *staging* open (the disk-full case this PR exists for) to fail with
+    // ENAMETOOLONG, deterministically and without relying on permission checks that root
+    // bypasses, while the real settings file's own (shorter) name stays valid.
+    let long_name = "a".repeat(250);
+    let path = dir.path().join(&long_name);
+    std::fs::write(&path, "api_key = \"old-key\"\nterminal = \"Ghostty\"\n")
+        .expect("failed to write config");
+
+    let result = std::panic::catch_unwind(|| regenerate_api_key(&path));
+
+    assert!(
+        result.is_err(),
+        "a write whose staging file cannot even be created must not silently succeed"
+    );
+    let panic_msg = result
+        .unwrap_err()
+        .downcast_ref::<String>()
+        .cloned()
+        .unwrap_or_default();
+    assert!(
+        panic_msg.contains("unchanged"),
+        "the error should say the existing file was left untouched, got: {panic_msg}"
+    );
+
+    let settings = load_settings(&path);
+    assert_eq!(
+        settings.api_key.as_deref(),
+        Some("old-key"),
+        "the real settings content must survive a staging failure, not just the rename failure"
+    );
+    assert_eq!(settings.terminal, "Ghostty");
+}
+
+// @spec AUTH-024
+#[test]
+fn write_api_key_does_not_silently_discard_a_settings_file_it_cannot_read() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("settings.toml");
+    // Invalid UTF-8 makes `read_to_string` fail with something other than `NotFound`,
+    // exercising the same "existing content could not be read" branch a permission error
+    // would, without depending on permission checks that root bypasses.
+    std::fs::write(&path, [0xFF, 0xFE, b'x']).expect("failed to write config");
+
+    let result = std::panic::catch_unwind(|| regenerate_api_key(&path));
+
+    assert!(
+        result.is_err(),
+        "a settings file that cannot be read must not be silently replaced"
+    );
+    let on_disk = std::fs::read(&path).expect("failed to read config file");
+    assert_eq!(
+        on_disk,
+        vec![0xFF, 0xFE, b'x'],
+        "the unreadable file's bytes must be left exactly as they were"
     );
 }
