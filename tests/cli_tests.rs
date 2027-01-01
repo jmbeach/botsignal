@@ -737,14 +737,8 @@ async fn accepted_hook_requests_exit_zero_and_print_nothing() {
 // @spec CLI-021
 #[tokio::test]
 async fn navigate_names_the_session_it_navigated_to() {
-    let (port, state, server_handle) = spawn_authenticated_server(TEST_KEY).await;
-    track_session(
-        &state,
-        Session {
-            tmux_pane: Some("%42".to_string()),
-            ..common::session("nav")
-        },
-    );
+    let app = axum::Router::new().fallback(|| async { axum::http::StatusCode::OK });
+    let (port, server_handle) = serve(app).await;
 
     let output = run_with_stdin(cli_command(&["navigate", "--session-id", "nav"], port), "").await;
 
@@ -757,15 +751,80 @@ async fn navigate_names_the_session_it_navigated_to() {
     server_handle.abort();
 }
 
+/// Pins reliance on how session-registry reports a failed navigation
+/// (session-registry § Navigation: `POST /navigate`): the daemon here runs on
+/// `NoopPlatform`, which cannot navigate, and the expected status and reason
+/// come from its own answer.
+// @spec CLI-040
+#[tokio::test]
+async fn navigate_shows_why_the_daemon_could_not_navigate() {
+    let (port, state, server_handle) = spawn_authenticated_server(TEST_KEY).await;
+    track_session(
+        &state,
+        Session {
+            tmux_pane: Some("%42".to_string()),
+            ..common::session("nav")
+        },
+    );
+    let answer = reqwest::Client::new()
+        .post(format!("http://127.0.0.1:{port}/navigate"))
+        .bearer_auth(TEST_KEY)
+        .json(&serde_json::json!({"session_id": "nav"}))
+        .send()
+        .await
+        .expect("daemon should answer");
+    let status = answer.status();
+    assert!(!status.is_success(), "NoopPlatform cannot navigate");
+    let body: serde_json::Value = answer.json().await.unwrap();
+    let reason = body["error"].as_str().expect("the daemon gives a reason");
+
+    let output = run_with_stdin(cli_command(&["navigate", "--session-id", "nav"], port), "").await;
+    assert_reports_status(&output, "navigate", &format!("{status}: {reason}"));
+
+    server_handle.abort();
+}
+
 // @spec CLI-022
 #[tokio::test]
-async fn navigate_reports_a_non_2xx_status() {
-    let app = axum::Router::new()
-        .fallback(|| async { (axum::http::StatusCode::NOT_FOUND, "response body") });
+async fn navigate_reports_only_the_status_when_the_body_gives_no_reason() {
+    for body in [
+        "",
+        "response body",
+        r#""a string""#,
+        r#"{"error": ""}"#,
+        r#"{"error": 5}"#,
+        r#"{"message": "m"}"#,
+    ] {
+        let app = axum::Router::new()
+            .fallback(move || async move { (axum::http::StatusCode::NOT_FOUND, body) });
+        let (port, server_handle) = serve(app).await;
+
+        let output =
+            run_with_stdin(cli_command(&["navigate", "--session-id", "nav"], port), "").await;
+        assert_reports_status(&output, "navigate", "404 Not Found");
+
+        server_handle.abort();
+    }
+}
+
+/// The stub sends the start of a reason and then nothing for 10 seconds, so a
+/// client that waits for the rest too long fails this test.
+// @spec CLI-022
+#[tokio::test]
+async fn navigate_reports_the_status_when_the_reason_does_not_arrive_in_time() {
+    let app = axum::Router::new().fallback(|| async {
+        let start = futures_util::stream::iter([Ok::<_, std::io::Error>(r#"{"error": "#)]);
+        let rest = futures_util::stream::once(async {
+            tokio::time::sleep(std::time::Duration::from_secs(10)).await;
+            Ok(r#""late"}"#)
+        });
+        let body = axum::body::Body::from_stream(futures_util::StreamExt::chain(start, rest));
+        (axum::http::StatusCode::INTERNAL_SERVER_ERROR, body)
+    });
     let (port, server_handle) = serve(app).await;
 
     let output = run_with_stdin(cli_command(&["navigate", "--session-id", "nav"], port), "").await;
-    assert_reports_status(&output, "navigate", "404 Not Found");
+    assert_reports_status(&output, "navigate", "500 Internal Server Error");
 
     server_handle.abort();
 }

@@ -93,10 +93,10 @@ fn exit_with_transport_failure(summary: &str, error: &reqwest::Error) -> ! {
     std::process::exit(1);
 }
 
-/// POST `body` to the daemon at `path` on behalf of `subcommand`, returning
-/// only if the daemon accepts it. Otherwise report why to stderr and exit 1:
-/// Claude Code would take exit 2 from a hook as a request to block.
-// @spec CLI-022, CLI-023, CLI-024, CLI-027, CLI-028, CLI-031, CLI-032, CLI-033, CLI-034, CLI-036, CLI-037, CLI-039
+/// POST `body` to the daemon at `path` on behalf of a hook `subcommand`,
+/// returning only if the daemon accepts it. Otherwise report why to stderr and
+/// exit 1: Claude Code would take exit 2 from a hook as a request to block.
+// @spec CLI-028, CLI-031
 async fn post_to_daemon(
     subcommand: &str,
     path: &str,
@@ -104,6 +104,46 @@ async fn post_to_daemon(
     api_key: &str,
     bind_addr: &str,
 ) {
+    let resp = send_to_daemon(subcommand, path, body, api_key, bind_addr).await;
+    if !resp.status().is_success() {
+        eprintln!("Error: {} failed with status {}", subcommand, resp.status());
+        std::process::exit(1);
+    }
+}
+
+/// Ask the daemon to navigate to the session, returning only if it did.
+/// Otherwise report the status, and the daemon's reason if it gave one, to
+/// stderr and exit 1.
+// @spec CLI-021, CLI-022, CLI-040
+async fn navigate(session_id: &str, api_key: &str, bind_addr: &str) {
+    let body = serde_json::json!({"session_id": session_id});
+    let resp = send_to_daemon("navigate", "/navigate", &body, api_key, bind_addr).await;
+    let status = resp.status();
+    if status.is_success() {
+        return;
+    }
+    // A body that is not JSON, or is not complete in time, gives no reason.
+    let answer: serde_json::Value = resp.json().await.unwrap_or_default();
+    match answer["error"].as_str() {
+        Some(reason) if !reason.is_empty() => {
+            eprintln!("Error: navigate failed with status {status}: {reason}");
+        }
+        _ => eprintln!("Error: navigate failed with status {status}"),
+    }
+    std::process::exit(1);
+}
+
+/// POST `body` to the daemon at `path` on behalf of `subcommand` and return
+/// its response, whatever the status. If there is none, report why to stderr
+/// and exit 1.
+// @spec CLI-023, CLI-024, CLI-027, CLI-032, CLI-033, CLI-034, CLI-036, CLI-037, CLI-039
+async fn send_to_daemon(
+    subcommand: &str,
+    path: &str,
+    body: &impl serde::Serialize,
+    api_key: &str,
+    bind_addr: &str,
+) -> reqwest::Response {
     const TIME_LIMIT: std::time::Duration = std::time::Duration::from_secs(5);
 
     let address = format!("{}:{}", bind_addr, botsignal::get_port());
@@ -130,11 +170,7 @@ async fn post_to_daemon(
         .send()
         .await;
     match result {
-        Ok(resp) if resp.status().is_success() => {}
-        Ok(resp) => {
-            eprintln!("Error: {} failed with status {}", subcommand, resp.status());
-            std::process::exit(1);
-        }
+        Ok(resp) => resp,
         Err(e) if e.is_timeout() => {
             eprintln!(
                 "Error: {} timed out after {} seconds waiting for the botsignal daemon",
@@ -361,14 +397,7 @@ async fn main() {
         Commands::Navigate { session_id } => {
             let (api_key, bind_addr) = load_client_config();
 
-            post_to_daemon(
-                "navigate",
-                "/navigate",
-                &serde_json::json!({"session_id": session_id}),
-                &api_key,
-                &bind_addr,
-            )
-            .await;
+            navigate(&session_id, &api_key, &bind_addr).await;
             eprintln!("Navigated to session {}", session_id);
         }
         Commands::Keygen => {

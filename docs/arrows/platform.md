@@ -56,16 +56,16 @@ OS-specific mechanics for desktop notifications, terminal activation, tmux pane 
 
 | Category | Spec IDs | Implemented | Deferred | Gaps |
 |----------|----------|-------------|----------|------|
-| Platform abstraction and selection | PLAT-001 to PLAT-011 | 11 | 0 | 0 |
+| Platform abstraction and selection | PLAT-001 to PLAT-012 | 12 | 0 | 0 |
 | macOS — notification dispatch, ending notifications at exit, poll loop, activation, suppression, prerequisites | PLAT-MAC-001 to PLAT-MAC-042 | 39 | 0 | 0 |
 | tmux utilities | PLAT-TMUX-001 to PLAT-TMUX-009 | 9 | 0 | 0 |
 
-**Summary:** 59 of 59 specs implemented; no open gaps.
+**Summary:** 60 of 60 specs implemented; no open gaps.
 
 ## Key Findings
 
 1. **The Accessibility-denied warning can be filtered out** — it goes through `tracing::warn!`, so a strict `RUST_LOG` hides it, unlike the unsupported-platform warning, which writes unconditionally to stderr.
-2. **A failed navigation looks like success** — `POST /navigate` responds `200` when `navigate_to_pane` errors (`REG-029`), and `NoopPlatform` returns `Ok(())` without navigating.
+2. **A terminal that stays in the background can look like a successful navigation** — when the terminal is already running, a failed `open -a` is only logged at debug level, so `navigate_to_pane` still returns `Ok`.
 3. **The poll loop thread is unstoppable** — `State::default()` spawns `run_poll_loop` detached with no shutdown handle; constructing `State` twice leaks a second loop, and the macOS loop has no exit condition.
 4. **No FFI is tested** — the `MacPlatform` unit tests target only its pure functions (the suppression decision and poll-result evaluation), not `run_poll_loop` itself; NSWorkspace and AX calls bypass `CommandRunner` and are not fakeable.
 

@@ -86,19 +86,19 @@ fn noop_platform_run_poll_loop_returns_immediately() {
 }
 
 // ---------------------------------------------------------------------------
-// navigate_to_pane: NoopPlatform must return Ok(()).
+// navigate_to_pane: NoopPlatform must say that it cannot navigate.
 // ---------------------------------------------------------------------------
 
-// @spec PLAT-005
+// @spec PLAT-005, PLAT-012
 #[test]
-fn noop_platform_navigate_to_pane_returns_ok() {
+fn noop_platform_navigate_to_pane_says_it_cannot_navigate() {
     let platform = NoopPlatform;
-    let result = platform.navigate_to_pane("Ghostty", "%42");
-    assert!(
-        result.is_ok(),
-        "NoopPlatform::navigate_to_pane should return Ok(()), got: {:?}",
-        result
-    );
+    let error = platform.navigate_to_pane("Ghostty", "%42").unwrap_err();
+    assert_eq!(error.kind(), std::io::ErrorKind::Unsupported);
+
+    let text = error.to_string();
+    assert!(text.contains("cannot focus terminal panes"), "{text}");
+    assert!(text.contains("only on macOS"), "{text}");
 }
 
 // ---------------------------------------------------------------------------

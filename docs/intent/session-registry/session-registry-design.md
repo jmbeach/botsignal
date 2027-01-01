@@ -139,7 +139,19 @@ A pin toggle is announced like any other change to a session (`event-stream` § 
 
 ## Navigation: `POST /navigate`
 
-Body is `{"session_id": "..."}`. The route validates against the registry — `404 Not Found` for an unknown session, `422 Unprocessable Entity` for a session without a tmux pane — and otherwise hands the session's pane and effective terminal application (the session's own `terminal_app`, unless absent or the `"tmux"` sentinel, then the daemon default) to the platform's navigate-to-pane operation. The response is `200 OK` even when that platform operation fails; the failure is logged at warn level, so the CLI's success message is not a delivery guarantee. The platform mechanics — window activation and pane focus per OS — belong to the platform segment; the `botsignal navigate` subcommand belongs to cli.
+Body is `{"session_id": "..."}`. The route validates against the registry — `404 Not Found` for an unknown session, `422 Unprocessable Entity` for a session without a tmux pane — and otherwise hands the session's pane and effective terminal application (the session's own `terminal_app`, unless absent or the `"tmux"` sentinel, then the daemon default) to the platform's navigate-to-pane operation. The platform mechanics — window activation and pane focus per OS — belong to the platform segment; the `botsignal navigate` subcommand belongs to cli.
+
+The response says what the platform reported:
+
+| Platform result | Response |
+|---|---|
+| Success | `200 OK`, empty body |
+| The platform cannot navigate at all, as on an unsupported OS | `501 Not Implemented`, body `{"error": "<reason>"}` |
+| Any other error | `500 Internal Server Error`, body `{"error": "<reason>"}` |
+
+`<reason>` is the text of the platform's error. Both failures are also logged at warn level. The two statuses differ because the remedies do: a `500` may succeed on another try, for example once a tmux client is attached, and a `501` never will on that daemon.
+
+Navigation has two steps, activating the terminal and focusing the pane, and an error from either is a failure. A `500` can therefore arrive after the terminal has already come forward.
 
 ## `last_updated` semantics
 
@@ -168,6 +180,7 @@ Mixing wall-clock and file-mtime into one field is intentional and load-bearing:
 - Registering a session again keeps the record's `current_state` when a hook-driven request was handled during the registration (`session-state` § Choosing a session's state source, *Hooks during a registration*, SESS-049). Pinned by `a_hook_handled_while_the_session_registers_again_keeps_its_state` in `tests/session_replacement_tests.rs`.
 - A removal reports itself to notifications from inside the critical section that deletes the record, without waiting on the platform (`notifications` § When a session leaves the registry, NOTIF-035 to NOTIF-037). Pinned by the tests in `tests/removal_notification_tests.rs`, which remove sessions through `/session-remove`, a reaper sweep, and a replacement on the pane against a recording platform.
 - Two session ids that ran in one Claude process report one pid, and so does a Claude started directly by that process, while one started from its shell reports its own (`discovery` § Process identity, DISC-026). Pinned by `a_resumed_session_replaces_the_one_its_process_ran_before` and `a_claude_started_directly_by_another_does_not_replace_it` in `tests/claude_ancestor_tests.rs`.
+- `POST /navigate` tells a platform that cannot navigate from a navigation that failed by the kind of error the platform returns, and passes on that error's text (`platform` § The Platform trait and compile-time selection, PLAT-005, PLAT-012, PLAT-MAC-016). Pinned by `navigating_on_a_platform_that_cannot_answers_501_with_its_reason` in `tests/navigate_tests.rs`, which navigates on `NoopPlatform`.
 - `last_lines` in `GET /status` is the transcript preview read, and is left out when that read reports a missing file (`transcripts` § The transcript readers, TRANS-001, TRANS-005, TRANS-019). Pinned by the tests in `tests/status_last_lines_tests.rs`.
 
 ## Segment boundaries
@@ -179,7 +192,7 @@ Mixing wall-clock and file-mtime into one field is intentional and load-bearing:
 - **event-stream** owns event types, which changes are announced, payload encoding, and delivery (`STREAM-*`); `SessionAdded`, `SessionRemoved`, and the `SessionUpdated` for a pin toggle are emitted from here.
 - **cli** owns hook payload parsing, the client-side `terminal_app` resolution that produces the `"tmux"` sentinel, and sending the session's pid (`CLI-*`); this segment stores what it sends.
 - **auth** owns the Bearer requirement in front of all five endpoints (`AUTH-*`).
-- **platform** owns the navigate-to-pane mechanics behind `POST /navigate` (`PLAT-MAC-016`); this segment owns the route's contract (`REG-029`–`REG-031`).
+- **platform** owns the navigate-to-pane mechanics behind `POST /navigate` (`PLAT-MAC-016`); this segment owns the route's contract (`REG-029` to `REG-031`, `REG-050`, `REG-051`).
 - **activity-window** owns the endpoint that consumes `prev_state_change_message_uuid` (`MSGS-*`).
 
 ## Decisions & Alternatives
@@ -190,6 +203,8 @@ Mixing wall-clock and file-mtime into one field is intentional and load-bearing:
 | Registry storage | In-memory `HashMap` behind one mutex, rebuilt by discovery | SQLite; file-backed map | Per the HLD tenet, sessions are OS processes and persisted rows outlive them. Restart-and-rediscover is self-healing; nothing needs migration. |
 | `session-add` on an existing id | Rebuild the record from the request, keeping only `pinned`, the anchor pair, and a `current_state` that a hook set during the registration | Overwrite the whole record; merge every non-null field into the existing record | The payload is authoritative for what it describes, so rebuilding guarantees that stale enrichment never survives. It says nothing about the pin or the anchors, and compaction re-fires the hook routinely, so overwriting them would discard the user's pin and the activity window mid-session. A full merge would need a rule per field for "omitted" versus "cleared", which the request shape cannot express. |
 | Anchors when a session registers again with a different transcript path | Kept | Seed them again from the new transcript | The same session id is the same conversation, and a moved or copied transcript carries the same entry uuids. If the new file lacks the anchor, the activity window is empty with `anchor_found: false` until transitions replace it. |
+| Reporting a failed navigation | An error status with the reason in the body | `200 OK` with a result field in the body; `200 OK` with the failure only logged | A client that checks only the status, as the CLI and the claude-garden dashboard do, would take any `200` for success. |
+| A platform that cannot navigate | `501`, apart from the `500` for a failed attempt | `500` for both; refuse to register the route on such a platform | Retrying is pointless on an unsupported OS, and a client can tell that from the status without reading the reason. A missing route would answer `404`, which already means an unknown session. |
 | Two serde policies on one struct | Omit context/enrichment fields; emit identity/lifecycle fields as null | One policy for all fields | Absence of `branch`/`tmux_*` is itself the information ("no repo", "no tmux"), while consumers of the anchors and `current_state` need those keys unconditionally to distinguish "not set" from "not supported". |
 | `last_lines` populated per-response | Read transcripts after cloning and dropping the lock | Store `last_lines` on the record and refresh it on write | Keeps file I/O out of the critical section on the hottest endpoint, and keeps the stored record small — the tail would otherwise be duplicated in memory per session and go stale between reads. |
 | `session-remove` for unknown ids | `200 OK` | `404` like `/pin` and `/state-update` | The `SessionEnd` hook legitimately fires for sessions the daemon never registered, and the CLI reports any non-2xx status as a hook error (`CLI-028`); a `404` would be noise no one can act on. |

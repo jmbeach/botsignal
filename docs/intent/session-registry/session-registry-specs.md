@@ -77,6 +77,8 @@ prefix: REG
 
 ## Navigation: `POST /navigate`
 
-- [x] **REG-029**: When a `POST /navigate` request names a known session that has a tmux pane, the system shall invoke the platform's navigate-to-pane operation with that pane and the session's effective terminal application (the session's own `terminal_app` unless absent or the `"tmux"` sentinel, in which case the daemon's configured default) and respond `200 OK`, including when the platform operation fails (the failure is logged at warn level).
+- [x] **REG-029**: When a `POST /navigate` request names a known session that has a tmux pane, the system shall invoke the platform's navigate-to-pane operation with that pane and the session's effective terminal application (the session's own `terminal_app` unless absent or the `"tmux"` sentinel, in which case the daemon's configured default) and, when that operation succeeds, respond `200 OK`.
 - [x] **REG-030**: If a `POST /navigate` request names a session that does not exist, then the system shall respond `404` without invoking the platform.
 - [x] **REG-031**: If a `POST /navigate` request names a session that has no tmux pane, then the system shall respond `422` without invoking the platform.
+- [x] **REG-050**: If the navigate-to-pane operation that a `POST /navigate` request invokes returns an error of a kind other than `Unsupported`, then the system shall respond `500` with the JSON body `{"error": "<reason>"}`, where `<reason>` is that error's text, and log the error at warn level.
+- [x] **REG-051**: If the navigate-to-pane operation that a `POST /navigate` request invokes returns an error of kind `Unsupported`, then the system shall respond `501` with the JSON body `{"error": "<reason>"}`, where `<reason>` is that error's text, and log the error at warn level.

@@ -30,13 +30,18 @@ async fn start_authenticated_server_with_state(state: AppState, api_key: String)
 }
 
 // ---------------------------------------------------------------------------
-// cla-17pk: POST /navigate returns 200 and focuses tmux pane for valid session
+// POST /navigate on a platform that cannot navigate
 // ---------------------------------------------------------------------------
 
-// @spec REG-029
+/// Pins reliance on how platform reports that it cannot navigate (platform
+/// § The Platform trait and compile-time selection): the expected reason is
+/// taken from `NoopPlatform` itself.
+// @spec REG-051
 #[tokio::test]
-async fn navigate_returns_200_for_valid_session_with_tmux_pane() {
-    let mut state_inner = State::with_platform(botsignal::platform::NoopPlatform);
+async fn navigating_on_a_platform_that_cannot_answers_501_with_its_reason() {
+    use botsignal::platform::{NoopPlatform, Platform};
+
+    let mut state_inner = State::with_platform(NoopPlatform);
     state_inner.sessions.insert(
         "abc123".into(),
         Session {
@@ -56,10 +61,14 @@ async fn navigate_returns_200_for_valid_session_with_tmux_pane() {
         .await
         .unwrap();
 
+    let reason = NoopPlatform
+        .navigate_to_pane("Ghostty", "%42")
+        .expect_err("NoopPlatform cannot navigate")
+        .to_string();
+    assert_eq!(resp.status(), 501);
     assert_eq!(
-        resp.status(),
-        200,
-        "POST /navigate should return 200 for a valid session with a tmux pane"
+        resp.json::<serde_json::Value>().await.unwrap(),
+        serde_json::json!({ "error": reason })
     );
 }
 

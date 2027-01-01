@@ -17,6 +17,9 @@ pub trait Platform: Send + Sync + 'static {
         state: &str,
     );
     fn run_poll_loop(&self);
+    /// Activate the terminal and focus the pane. An implementation that cannot
+    /// navigate returns an error of kind `Unsupported`; any other error means
+    /// the attempt failed.
     fn navigate_to_pane(&self, app_name: &str, pane_id: &str) -> Result<(), std::io::Error>;
     fn should_suppress_notification(&self, tmux_pane: Option<&str>, terminal_app: &str) -> bool;
     fn dismiss_notification(&self, session_id: &str);
@@ -86,8 +89,13 @@ impl Platform for NoopPlatform {
 
     fn run_poll_loop(&self) {}
 
+    // @spec PLAT-012
     fn navigate_to_pane(&self, _app_name: &str, _pane_id: &str) -> Result<(), std::io::Error> {
-        Ok(())
+        // Worded to be true in a macOS test as well as on an unsupported OS.
+        Err(std::io::Error::new(
+            std::io::ErrorKind::Unsupported,
+            "this daemon cannot focus terminal panes; that works only on macOS",
+        ))
     }
 
     fn should_suppress_notification(&self, _tmux_pane: Option<&str>, _terminal_app: &str) -> bool {

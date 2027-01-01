@@ -64,9 +64,9 @@ The `Session` record and its wire format, plus the add / remove / status / pin /
 | Reading (`GET /status`) | REG-016 to REG-020 | 5 | 0 | 0 |
 | Pinning (`POST /pin`) | REG-021 to REG-023 | 3 | 0 | 0 |
 | `last_updated` | REG-024 to REG-027 | 4 | 0 | 0 |
-| Navigation (`POST /navigate`) | REG-029 to REG-031 | 3 | 0 | 0 |
+| Navigation (`POST /navigate`) | REG-029 to REG-031, REG-050, REG-051 | 5 | 0 | 0 |
 
-**Summary:** 48 of 48 specs implemented; no open gaps.
+**Summary:** 50 of 50 specs implemented; no open gaps.
 
 ## Key Findings
 

@@ -3,6 +3,7 @@ use std::io::{self, BufRead, BufReader};
 use axum::Json;
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
+use axum::response::{IntoResponse, Response};
 use tracing::{debug, info};
 
 use crate::models::*;
@@ -384,22 +385,19 @@ pub struct NavigateRequest {
     pub session_id: String,
 }
 
-// @spec REG-029, REG-030, REG-031
-pub async fn navigate(
-    State(state): State<AppState>,
-    Json(req): Json<NavigateRequest>,
-) -> StatusCode {
+// @spec REG-029, REG-030, REG-031, REG-050, REG-051
+pub async fn navigate(State(state): State<AppState>, Json(req): Json<NavigateRequest>) -> Response {
     info!(session_id = %req.session_id, "POST /navigate");
 
     let (terminal_app, tmux_pane, platform) = {
         let s = lock_state(&state);
         let session = match s.sessions.get(&req.session_id) {
             Some(session) => session,
-            None => return StatusCode::NOT_FOUND,
+            None => return StatusCode::NOT_FOUND.into_response(),
         };
         let pane = match session.tmux_pane.clone() {
             Some(p) => p,
-            None => return StatusCode::UNPROCESSABLE_ENTITY,
+            None => return StatusCode::UNPROCESSABLE_ENTITY.into_response(),
         };
         let app = session
             .terminal_app
@@ -412,9 +410,15 @@ pub async fn navigate(
 
     if let Err(e) = platform.navigate_to_pane(&terminal_app, &tmux_pane) {
         tracing::warn!(terminal_app = %terminal_app, tmux_pane = %tmux_pane, error = %e, "navigate_to_pane failed");
+        let status = match e.kind() {
+            io::ErrorKind::Unsupported => StatusCode::NOT_IMPLEMENTED,
+            _ => StatusCode::INTERNAL_SERVER_ERROR,
+        };
+        let body = Json(serde_json::json!({"error": e.to_string()}));
+        return (status, body).into_response();
     }
 
-    StatusCode::OK
+    StatusCode::OK.into_response()
 }
 
 /// The state a `POST /notify` of the given `notification_type` moves its
