@@ -7,7 +7,7 @@ prefix: MSGS
 
 ## Context and Current State
 
-A client watching the WebSocket learns *that* a session went idle, but not *what happened* to make it go idle. `GET /status` carries only a few trailing transcript lines. This segment closes that gap with a single read-only endpoint — `GET /sessions/:session_id/messages-since-state-change` — that hands back the raw transcript entries of the session's most recent activity window: the user prompts, tool calls, tool results, and assistant output produced from the previous state transition through the current end of the transcript.
+A client watching the event stream learns *that* a session went idle, but not *what happened* to make it go idle. `GET /status` carries only a few trailing transcript lines. This segment closes that gap with a single read-only endpoint — `GET /sessions/:session_id/messages-since-state-change` — that hands back the raw transcript entries of the session's most recent activity window: the user prompts, tool calls, tool results, and assistant output produced from the previous state transition through the current end of the transcript.
 
 The design principle is deliberately blunt: **the daemon delimits the window, the client decides what matters inside it.** No entry type is filtered out, no shape is normalized, nothing is summarized. Entries are returned as parsed JSON values exactly as they appear in the transcript JSONL, in file order. A caller that only wants assistant text filters for it; a caller building a replay view wants the sidechain and system entries too, and gets them.
 
@@ -90,7 +90,7 @@ Only the anchor line itself is excluded, and only lines that are empty or not va
 - **session-state** owns the anchor pair — both fields, their shift rule (`prev ← last` on every real transition), their initialization at registration, and their appearance in `GET /status` (`SESS-001`). This segment only *reads* `prev_state_change_message_uuid` and specifies what the endpoint does with it.
 - **transcripts** owns the general-purpose JSONL utilities (message preview, last-uuid scan, inference's tail window) and the report of a failed read. The full-file `read_jsonl_entries` helper used here is private to the endpoint and does not belong to that shared toolkit.
 - **session-registry** owns the `Session` model and `transcript_path`; this segment treats a missing path as an unreadable transcript.
-- **websocket** owns the real-time state feed this endpoint is designed to pair with: a client subscribes to `/ws` for transition events and calls this endpoint to fetch the window each event closed.
+- **event-stream** owns the live updates this endpoint is designed to pair with: a client reads `/events` to see state changes and calls this endpoint to fetch the window each event closed.
 - **auth** owns the Bearer requirement that gates this route along with every other.
 
 ## Relies on
@@ -141,6 +141,6 @@ Only the anchor line itself is excluded, and only lines that are empty or not va
 
 - `activity-window-specs.md` — this segment's EARS specs (`MSGS-*`).
 - `docs/intent/session-state/` — the anchor pair and its shift rules (`SESS-001`).
-- `docs/intent/websocket/` — the real-time transition feed this endpoint pairs with.
+- `docs/intent/event-stream/` — the live updates this endpoint pairs with.
 - `docs/high-level-design.md` — the goal this segment serves: "retrieve the transcript window since the previous state change without parsing whole transcripts".
 - `src/routes.rs` (`messages_since_state_change`, `read_jsonl_entries`, `parse_entries`), `src/lib.rs` (route registration).

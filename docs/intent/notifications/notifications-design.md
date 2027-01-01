@@ -105,7 +105,7 @@ The same suppression question is asked a second time when a notification is clic
 - **settings** owns the sound configuration schema and the per-type/env/default resolver (`CFG-*`); this segment owns that dispatch consults it and forwards the result.
 - **cli** owns payload normalization upstream of the request — synthesizing the `stop` type and title from `Stop` hook payloads, formatting `AskUserQuestion` prompts, truncation, and attaching the pane ID (`CLI-*`).
 - **session-registry** owns the `terminal_app` field and the `"tmux"` sentinel written at registration; this segment owns how that value is interpreted at dispatch. It also owns when a session is removed and reports each removal; this segment owns what a removal does to the session's notification.
-- **websocket** owns broadcast events; state changes triggered by `/notify` surface there.
+- **event-stream** owns broadcast events; state changes triggered by `/notify` surface there.
 
 ## Decisions & Alternatives
 

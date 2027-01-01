@@ -1,6 +1,6 @@
 mod common;
 
-use botsignal::models::{AppState, SessionAddRequest, State, StatusResponse};
+use botsignal::models::{AppState, SessionAddRequest, State, StateEvent, StatusResponse};
 use botsignal::process_discovery::ProcessInfo;
 use botsignal::reaper::{run_sweep_shared, sweep_listing};
 use std::sync::{Arc, Mutex};
@@ -19,7 +19,7 @@ async fn start_server() -> (String, AppState) {
     (format!("http://{addr}"), state)
 }
 
-// @spec REAP-004,REAP-008,REAP-009, REG-015
+// @spec REAP-004, REAP-008, REAP-009, REG-015, STREAM-005
 #[tokio::test]
 async fn stale_session_reaped_after_grace_period() {
     let (base, state) = start_server().await;
@@ -67,6 +67,7 @@ async fn stale_session_reaped_after_grace_period() {
     );
 
     // Second sweep with no matching processes — session was stale candidate, now should be removed
+    let mut events = state.lock().unwrap().broadcast_tx.subscribe();
     run_sweep_shared(&state, &no_processes);
 
     let status: StatusResponse = client
@@ -81,6 +82,11 @@ async fn stale_session_reaped_after_grace_period() {
         status.claudes.is_empty(),
         "session should be removed after two consecutive stale sweeps"
     );
+    match events.try_recv() {
+        Ok(StateEvent::SessionRemoved { session_id }) => assert_eq!(session_id, "sess-stale"),
+        other => panic!("the removal should be announced, got {other:?}"),
+    }
+    assert!(events.try_recv().is_err(), "it should be announced once");
 }
 
 /// Pins the registry's decision that `/session-add` clears a session's strike

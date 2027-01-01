@@ -37,9 +37,9 @@ Daemon startup calls, in order: load the settings to record whether a key was al
 | Correct prefix, wrong token | 401 | `{"error": "invalid api key"}` |
 | Correct prefix, matching token | — | request proceeds to the handler |
 
-The key reaches the middleware as an `Extension(Arc<String>)` layered onto the whole router rather than only onto the authenticated sub-router, so the WebSocket handler — which sits deliberately outside this middleware — can read the same value for its own query-parameter check.
+The key reaches the middleware as an `Extension(Arc<String>)` layered onto the router. The middleware wraps every route, the event stream included, so no endpoint accepts the key any other way.
 
-`build_router` (no auth, no CORS, no `/ws`) also exists and is used by the integration tests, which is why most route-level test files exercise handlers without ever presenting a token.
+`build_router` (no auth, no CORS) also exists and is used by the integration tests, which is why most route-level test files exercise handlers without ever presenting a token.
 
 ## Client-side key resolution
 
@@ -51,7 +51,7 @@ Because the fallback is `ensure_api_key` and not a read-only lookup, any hook su
 
 - **cli** owns the `keygen` subcommand's user-facing behavior (invocation, stdout printing, exit codes); this segment owns the `regenerate_api_key` rotation semantics it calls.
 - **settings** owns config file location (`config_path`), the `Settings` schema, malformed-file tolerance, and the generic write/precedence mechanics; this segment owns only the `api_key` field's lifecycle and the permission gate that exists because of it.
-- **websocket** owns `/ws` authentication — the `?token=` query parameter and the loopback-bind refusal (`WS-*`). `/ws` is mounted outside `auth_middleware`; nothing in this segment applies to it.
+- **event-stream** owns `GET /events` and which browser pages may call the daemon (`STREAM-*`). It adds no check of its own to this middleware.
 - **daemon** owns the startup sequence's ordering and shutdown; this segment specifies what the key and permission steps do, not where they sit relative to discovery or the background tasks.
 
 ## Relies on
@@ -70,7 +70,6 @@ Because the fallback is `ensure_api_key` and not a read-only lookup, any hook su
 | Auto-generate on client paths too | `ensure_api_key` in `load_client_config` | Read-only lookup, fail if absent | [inferred] Keeps hooks working regardless of which side ran first; the two sides converge on whatever key exists. |
 | Env var beats config for clients | `BOTSIGNAL_API_KEY` > config file | Config only; config beats env | [inferred] Matches the env-first precedence the other settings resolvers use, and lets a script talk to a daemon whose config it cannot read. |
 | Rotation is explicit | `keygen` → `regenerate_api_key` | Time-based expiry; rotate on every start | [inferred] Rotating invalidates every already-running hook process's cached key; making it a deliberate user action keeps the failure mode predictable. |
-| `/ws` outside the middleware | Query-parameter token checked in the handler | Header auth for WS too | Browser WebSocket clients cannot set request headers, so the token must ride the URL; that path is gated on a loopback bind instead (see websocket segment). |
 | Token comparison | Constant-time (`subtle::ConstantTimeEq`) | Plain `!=` on `&str`; a hand-rolled XOR-fold loop | A hand-rolled loop risks being optimized away by the compiler; `subtle` is the audited, widely-used primitive for exactly this comparison and needs no `unsafe`. |
 | Settings-file write mechanism | Parse-edit-write on a `toml_edit::DocumentMut` | Line-based textual append/replace (original); add `Serialize` to `Settings` and round-trip the whole struct | Editing the parsed document sets only the `api_key` field and cannot land inside another table or match an unrelated key; round-tripping the whole struct would also work but discards comments, key order, and any field this segment does not own. |
 | Secrets-file permissions | Open with `O_CREAT` mode 0600, then `set_permissions(0600)` unconditionally | Rely on process umask; `chmod` only after first creation | The mode argument to `open()` is ignored when the file already exists, so only an unconditional `set_permissions` after every write guarantees 0600 regardless of prior file state or umask. |
@@ -95,14 +94,13 @@ Because the fallback is `ensure_api_key` and not a read-only lookup, any hook su
 - **Rotation breaks hooks until the daemon restarts.** `keygen` replaces the key while a daemon is running with the old one in memory; the daemon keeps accepting only the old key until restarted, while newly spawned hook processes read the new one and get 401, which each one reports to stderr with a non-zero exit (`CLI-028`).
 - **A non-UTF-8 `Authorization` header reports "invalid authorization format"**, the same body as a header with the wrong scheme.
 - **The permission gate is Unix-only.** On non-Unix targets it compiles to an unconditional `Ok`.
-- **`/ws` is unaffected by the middleware.** A valid Bearer header does not authenticate a WebSocket upgrade, and a missing one does not block it.
 
 ## References
 
 - `auth-specs.md` — this segment's EARS specs (`AUTH-*`).
 - `docs/intent/settings/` — config path, schema, and write mechanics (`CFG-*`).
 - `docs/intent/cli/` — the `keygen` subcommand surface (`CLI-*`).
-- `docs/intent/websocket/` — `/ws` token and loopback rules (`WS-*`).
+- `docs/intent/event-stream/` — the stream behind this middleware, and why its clients must send the header (`STREAM-*`).
 - `docs/high-level-design.md` — the local-only-and-enforce-it tenet.
 - `src/settings.rs`, `src/lib.rs` (`auth_middleware`), `src/main.rs` (`load_client_config`, `start`).
 - `README.md` — Authentication section.

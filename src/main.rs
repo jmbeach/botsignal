@@ -172,8 +172,8 @@ async fn main() {
     match cli.command {
         Commands::Start => {
             let state: AppState = Arc::new(Mutex::new(State::default()));
-            // Kept outside the state, which moves into the router, so the
-            // exits below can end notifications without the state lock.
+            // Kept outside the state, so the exits below can end notifications
+            // without the state lock.
             let platform = state.lock().unwrap().platform.clone();
 
             // Discover pre-existing Claude sessions via process scanning
@@ -204,7 +204,7 @@ async fn main() {
             }
 
             let bind_addr = botsignal::settings::get_bind_address(&config_path, None);
-            let app = botsignal::build_authenticated_router(state, &api_key);
+            let app = botsignal::build_authenticated_router(state.clone(), &api_key);
             let port = botsignal::get_port();
             let addr = format!("{}:{}", bind_addr, port);
             eprintln!("botsignal listening on {}", addr);
@@ -226,17 +226,19 @@ async fn main() {
                     exit_ending_notifications(&*platform, 1);
                 }
             };
+            if let Ok(bound) = listener.local_addr() {
+                botsignal::daemon::warn_if_exposed(bound, &mut std::io::stderr());
+            }
 
-            // @spec DAEMON-013, DAEMON-014, DAEMON-015, DAEMON-018, DAEMON-019
-            let served = axum::serve(listener, app)
-                .with_graceful_shutdown(stop_signals.received())
-                .await;
+            // @spec DAEMON-013, DAEMON-014, DAEMON-015, DAEMON-018, DAEMON-019, DAEMON-022
+            let served =
+                botsignal::daemon::serve_until(stop_signals.received(), listener, app, state).await;
             let served =
                 botsignal::daemon::report_failure("server failed", served, &mut std::io::stderr());
             botsignal::daemon::end_notifications(&*platform, &mut std::io::stderr());
-            if let Err(status) = served {
-                std::process::exit(status);
-            }
+            // Returning would wait for work still running on blocking threads.
+            // @spec DAEMON-023
+            std::process::exit(served.err().unwrap_or(0));
         }
         Commands::SessionAdd { tmux_pane } => {
             let (api_key, bind_addr) = load_client_config();

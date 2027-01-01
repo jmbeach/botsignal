@@ -824,7 +824,7 @@ fn a_reading_with_no_mode_leaves_the_mode_alone() {
     assert_eq!(mode(&state, "a").as_deref(), Some("auto"));
 }
 
-// @spec WS-009
+// @spec STREAM-009
 #[test]
 fn one_session_updated_per_session_per_cycle() {
     let readings = Readings::default();

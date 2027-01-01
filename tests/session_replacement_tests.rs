@@ -297,7 +297,7 @@ async fn replacing_a_session_forgets_everything_held_for_it() {
     assert!(!state.tracking.last_write.contains_key("old"));
 }
 
-// @spec REG-040, WS-029
+// @spec REG-040, STREAM-029
 #[tokio::test(flavor = "multi_thread")]
 async fn clients_hear_of_the_removal_then_the_new_session() {
     let d = Daemon::with_running(&[100]).await;
@@ -310,7 +310,7 @@ async fn clients_hear_of_the_removal_then_the_new_session() {
 /// Every event is sent under the lock that made the change, so a client woken by
 /// the removal can never read a list that still has the old session or lacks the
 /// new one.
-// @spec REG-037, REG-040, WS-029
+// @spec REG-037, REG-040, STREAM-029, STREAM-031
 #[tokio::test(flavor = "multi_thread")]
 async fn whoever_hears_of_the_removal_already_finds_the_new_session() {
     let d = Daemon::with_running(&[100]).await;

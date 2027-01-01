@@ -69,8 +69,7 @@ The `current_state` values, the hook and poller transitions that write them, cho
 3. **The compare-and-retry anchor blocks are duplicated and ABA-blind** — roughly 50 near-identical lines in `notify` and `state_update` (`routes.rs`), and a value that changed away and back between snapshot and re-check is invisible to the race re-check.
 4. **Poller failures are silent** — `stat()`/mtime errors and sessions vanishing between phases are swallowed with no logging, so a permanently unreadable transcript is invisible.
 5. **A dropped apply also drops its mtime**, so `last_updated` stays behind and the next tick redoes the inference.
-6. **`last_updated` means "last hook or poll touched me", not "last state change"** — idempotent same-state calls refresh it and still broadcast a `StateChanged` (`SESS-010`), and the poller writes the transcript mtime for a change it took from the transcript but the current time for one it took from the pane (`REG-025`).
-7. **Two producers, two event types** — hook transitions broadcast `StateChanged`, poller transitions broadcast `SessionUpdated` with the full session. A client must handle both shapes.
+6. **`last_updated` means "last hook or poll touched me", not "last state change"** — idempotent same-state calls refresh it without announcing anything (`SESS-010`, `STREAM-030`), and the poller writes the transcript mtime for a change it took from the transcript but the current time for one it took from the pane (`REG-025`).
 
 ## Work Required
 

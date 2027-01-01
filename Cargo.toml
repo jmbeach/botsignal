@@ -5,7 +5,7 @@ edition = "2024"
 
 [dependencies]
 libc = "0.2"
-axum = { version = "0.8", features = ["ws"] }
+axum = "0.8"
 tokio = { version = "1", features = ["full"] }
 tower-http = { version = "0.6", features = ["cors"] }
 serde = { version = "1", features = ["derive"] }
@@ -21,6 +21,7 @@ rand = "0.8"
 chrono = "0.4"
 toml_edit = "0.22"
 subtle = "2.5"
+futures-util = "0.3"
 
 [target.'cfg(target_os = "macos")'.dependencies]
 alerter_rs = "26.5.1"
@@ -33,8 +34,6 @@ core-foundation = "0.10"
 [dev-dependencies]
 reqwest = { version = "0.12", features = ["json"] }
 tokio-test = "0.4"
-tokio-tungstenite = "0.26"
-futures-util = "0.3"
 tempfile = "3.27.0"
 
 # Lets tests point alerter_rs at a stand-in alerter binary.

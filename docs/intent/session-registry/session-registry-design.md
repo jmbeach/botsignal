@@ -7,7 +7,7 @@ prefix: REG
 
 ## Context and Current State
 
-This segment owns the registry itself: the `Session` record, the map it lives in, and the five endpoints that create, delete, read, pin, and navigate to entries — `POST /session-add`, `POST /session-remove`, `GET /status`, `POST /pin`, and `POST /navigate`. Everything else in the daemon is either a producer that mutates records the registry holds (hooks, the state poller, discovery, the reaper) or a consumer that reads them (`/ws`, the activity-window endpoint). The registry is the vocabulary those parts share.
+This segment owns the registry itself: the `Session` record, the map it lives in, and the five endpoints that create, delete, read, pin, and navigate to entries — `POST /session-add`, `POST /session-remove`, `GET /status`, `POST /pin`, and `POST /navigate`. Everything else in the daemon is either a producer that mutates records the registry holds (hooks, the state poller, discovery, the reaper) or a consumer that reads them (`/events`, the activity-window endpoint). The registry is the vocabulary those parts share.
 
 Storage is a `HashMap<String, Session>` keyed by `session_id`, inside `Arc<Mutex<State>>` (`src/models.rs`). Nothing is persisted; per the HLD's rebuild-don't-persist tenet, a daemon restart repopulates the map from process/pane discovery rather than from disk. The handlers live in `src/routes.rs`.
 
@@ -129,13 +129,13 @@ Response is `200 OK` with `{"claudes": [ <session>, … ]}` — an empty array w
 
 The handler clones every session, **drops the lock**, and only then reads transcripts to populate `last_lines` with the preview of recent messages (`transcripts` § The transcript readers). `last_lines` always comes from the transcript, even for a session whose state is read from its tmux pane; pane text never appears in it. This ordering is the point: transcript reads scale with session count and can block on cold cache or a slow filesystem, and `/status` is the most frequently polled endpoint in the system. Holding the session mutex across those reads would stall every hook request and both background loops.
 
-Because `last_lines` is populated onto a clone, it is never stored in the map — its resting value is always `None` — and it is not part of any WebSocket payload derived from stored state except where that path populates it itself.
+Because `last_lines` is populated onto a clone, it is never stored in the map — its resting value is always `None` — and the event stream reads it again for each event it sends.
 
 ## Pinning: `POST /pin`
 
-Body is `{"session_id": "...", "pinned": true|false}`. Known session: set the flag, respond `200 OK`, broadcast. Unknown session: `404 Not Found`. Setting the flag to its existing value is accepted and still broadcasts.
+Body is `{"session_id": "...", "pinned": true|false}`. Known session: set the flag, respond `200 OK`, and broadcast `SessionUpdated` if the flag changed. Unknown session: `404 Not Found`. Setting the flag to its existing value is accepted and broadcasts nothing.
 
-Pinning has no event type of its own — it piggybacks on `StateChanged`, carrying the session's *current* state (rendered `"unknown"` when `current_state` is `None`). A client therefore cannot tell a pin toggle from a genuine state transition without diffing its own copy. Pin also does not touch `last_updated`: pinning is a client-side annotation, not activity on the session.
+A pin toggle is announced like any other change to a session (`event-stream` § The event bus). It does not touch `last_updated`: pinning is a client-side annotation, not activity on the session.
 
 ## Navigation: `POST /navigate`
 
@@ -176,7 +176,7 @@ Mixing wall-clock and file-mtime into one field is intentional and load-bearing:
 - **discovery** owns how sessions found at startup are constructed and matched (`DISC-*`); they land in this registry through the same map, with `last_updated` on the mtime clock.
 - **reaper** owns removal of sessions whose process has exited, and its grace period (`REAP-*`), including when a stale-candidate record is added; this segment holds the records on `State` and clears a session's on registration and removal.
 - **transcripts** owns the JSONL reading utilities — the preview read behind `last_lines` and the last-uuid scan (`TRANS-*`). This segment owns where their results land.
-- **websocket** owns event types, payload encoding, and delivery guarantees (`WS-*`); `SessionAdded`, `SessionRemoved`, and the `StateChanged` that pinning reuses are emitted from here.
+- **event-stream** owns event types, which changes are announced, payload encoding, and delivery (`STREAM-*`); `SessionAdded`, `SessionRemoved`, and the `SessionUpdated` for a pin toggle are emitted from here.
 - **cli** owns hook payload parsing, the client-side `terminal_app` resolution that produces the `"tmux"` sentinel, and sending the session's pid (`CLI-*`); this segment stores what it sends.
 - **auth** owns the Bearer requirement in front of all five endpoints (`AUTH-*`).
 - **platform** owns the navigate-to-pane mechanics behind `POST /navigate` (`PLAT-MAC-016`); this segment owns the route's contract (`REG-029`–`REG-031`).
@@ -200,16 +200,14 @@ Mixing wall-clock and file-mtime into one field is intentional and load-bearing:
 | Scope of replacement | Sessions naming the same tmux pane | Any session with the same pid, tmux or not | The reported pid is that of the topmost of a run of Claude processes (DISC-026), so sessions that one Claude process launches directly all report the same pid while running at once. Outside tmux nothing else ties the two sessions together, and resuming one of them would remove its siblings. |
 | Session whose transcript never appears | Not a sign that it ended | Remove it after N sweeps without a transcript file | A session waiting for its first prompt has no transcript either and can wait for hours, so no N separates the two. |
 | Pin after `/resume` or `/clear` | Follows the pane and process, whether or not the `SessionEnd` hook arrived | Start every new session unpinned; copy the pin only when the old record is still there; key the pin by pane alone | The user pinned the Claude in that pane, which is still running. Copying only from a leftover record would make the pin survive or not depending on whether Claude Code cancelled a hook. Keyed by pane alone, a pin would pass to an unrelated Claude started there later. |
-| Pin as a `Session` field | Boolean on the record, set by a dedicated endpoint | Separate pinned-ids set in `State` | [inferred] Every consumer that reads a session wants the flag with it; a side table would need joining in `/status`, `/ws` snapshots, and every event payload. |
-| Pin broadcast | Reuse `StateChanged` with the session's current state | New `SessionPinned` event | [inferred] Reuse let clients pick the change up with no new event handling. The trade is that pin toggles are indistinguishable from real transitions. |
+| Pin as a `Session` field | Boolean on the record, set by a dedicated endpoint | Separate pinned-ids set in `State` | [inferred] Every consumer that reads a session wants the flag with it; a side table would need joining in `/status`, `/events` snapshots, and every event payload. |
 | `last_updated` clock | Wall clock for hook writes and pane-driven poller changes, transcript mtime for transcript-driven poller writes and discovery | Wall clock everywhere; transcript mtime for every poller write | The poller's mtime-vs-`last_updated` skip (`SESS-019`) is the mechanism that keeps polling cheap; it requires poller writes on the mtime clock. |
 
 ## Open Questions & Future Decisions
 
 1. **Should `session-remove` align with `/pin` and `/state-update` on `404`?** Aligning would make the status codes predictable at the cost of the hook-fires-for-unknown-session case, where the CLI would report the `404` as a hook error (`CLI-028`).
-2. **Should pinning have its own event type?** Related to the `StateChanged` reuse above; the answer depends on whether any client actually wants to react differently to the two.
-3. **Should a leftover session outside tmux be removed too?** After `/resume` or `/clear` with a cancelled `SessionEnd` hook, a session with no pane stays listed until its Claude process exits. Matching on `source` and pid would cover it once a session's own process can be told apart from a Claude process that launched it.
-4. **Should `last_lines` be a query-parameter opt-in on `/status`?** Every caller pays for N transcript preview reads whether or not it renders them.
+2. **Should a leftover session outside tmux be removed too?** After `/resume` or `/clear` with a cancelled `SessionEnd` hook, a session with no pane stays listed until its Claude process exits. Matching on `source` and pid would cover it once a session's own process can be told apart from a Claude process that launched it.
+3. **Should `last_lines` be a query-parameter opt-in on `/status`?** Every caller pays for N transcript preview reads whether or not it renders them.
 
 ## Technical Debt & Inconsistencies
 
@@ -224,7 +222,6 @@ Mixing wall-clock and file-mtime into one field is intentional and load-bearing:
 - **`terminal_app` holds a sentinel, not always an application.** The literal `"tmux"` means "route focus through tmux"; every consumer filters it before treating the value as an app name. A client rendering `terminal_app` verbatim will show `tmux` as the terminal.
 - **`last_lines` never lives in the registry.** It is `None` in the map at all times and is populated onto a clone for the duration of a `/status` response, so a debugger or a direct-state test will never observe it set.
 - **Pin does not refresh `last_updated`.** Pinning is the one registry mutation that leaves the timestamp alone.
-- **Pin broadcasts state `"unknown"`** for sessions whose `current_state` is `None` — a value no endpoint can set and that is not in the valid state set. It is a rendering of absence, produced only on this path.
 - **`session-add` always returns `200`,** including for a `session_id` that is not a valid session, a `transcript_path` that does not exist, and a `tmux_pane` that no longer resolves. The registry accepts what the hook reports and enriches best-effort.
 - **A discovered session's `last_updated` can be `null`** when its transcript mtime is unreadable, so consumers must not assume the field is set on every record in `/status`.
 
@@ -233,7 +230,7 @@ Mixing wall-clock and file-mtime into one field is intentional and load-bearing:
 - `session-registry-specs.md` — this segment's EARS specs (`REG-*`).
 - `docs/intent/session-state/` — `current_state` and the anchor pair (`SESS-*`).
 - `docs/intent/discovery/`, `docs/intent/reaper/` — the other two writers of the session map.
-- `docs/intent/websocket/` — the events this segment emits.
+- `docs/intent/event-stream/` — the events this segment emits.
 - `docs/high-level-design.md` — the rebuild-don't-persist tenet this registry implements.
 - `tests/common/mod.rs` — the shared test builders.
 - `src/models.rs` (`Session`, `State`, request/response types), `src/routes.rs` (`session_add`, `session_remove`, `status`, `pin`, `navigate`).

@@ -28,7 +28,7 @@ Not every session has a pane. Claude Code can run in a terminal outside tmux, an
 
 **Degrading visibly: moderate.** This comes from the *degrade loudly, never silently* tenet. When the preferred source is unavailable for a session, the user should be able to tell that state came from somewhere weaker.
 
-**Latency of state changes: moderate.** How quickly a change shows up in `/status`, on the WebSocket and in notifications. Hooks set the bar; polling adds up to one interval.
+**Latency of state changes: moderate.** How quickly a change shows up in `/status`, on the event stream and in notifications. Hooks set the bar; polling adds up to one interval.
 
 **Polling cost with many sessions: minor.** Each source costs something per session on every poll interval. A transcript read can skip unchanged files by modification time. A pane capture is one `tmux capture-pane` call per pane per interval, with no cheap "unchanged" check.
 

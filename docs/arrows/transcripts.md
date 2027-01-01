@@ -21,7 +21,7 @@ The JSONL reading utilities every other segment builds on — the message previe
 - `tests/transcript_tail_tests.rs` — what the preview and uuid readers return
 - `tests/transcript_blocks_tests.rs` — which bytes they read, lines that cross blocks, and failed reads
 - `tests/transcript_memory_tests.rs` — how much memory they hold
-- `tests/status_last_lines_tests.rs`, `tests/ws_last_lines_tests.rs` — the preview as `/status` and `/ws` serve it
+- `tests/status_last_lines_tests.rs`, `tests/stream_last_lines_tests.rs` — the preview as `/status` and `/events` serve it
 - `tests/infer_session_state_tests.rs` — covers the bounded-tail read indirectly, via the session-state segment
 - `tests/anchor_discovery_tests.rs` — the newest uuid, none, and a read that does not complete, all through discovery (`TRANS-006`, `TRANS-007`, `TRANS-019`)
 
@@ -53,7 +53,7 @@ The JSONL reading utilities every other segment builds on — the message previe
 
 ## Key Findings
 
-1. **A transcript that holds no full answer is read back to its start every time** — fewer than 5 messages, or no uuid. There is no cap on bytes read, so a long transcript with few messages costs a full read on every `GET /status` and session-bearing `/ws` frame.
+1. **A transcript that holds no full answer is read back to its start every time** — fewer than 5 messages, or no uuid. There is no cap on bytes read, so a long transcript with few messages costs a full read on every `GET /status` and session-bearing `/events` event.
 2. **A truncated final line is skipped with no signal** — correct for a transcript being appended to right now, but indistinguishable from a genuinely corrupt file. A transcript whose every line is garbage reads as "empty" to two readers and as `active` to the third (`SESS-017` in the session-state segment).
 3. **A tail seek that splits a multi-byte character aborts the whole inference read** — reading the tail as a `String` fails and inference takes its `active` fallback rather than scanning the lines it could have read. Rare, transient, and invisible.
 4. **The large-file test for inference asserts only the returned verdict, not that the read was bounded**, so a regression to a full-file read would pass it.

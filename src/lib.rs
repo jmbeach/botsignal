@@ -1,4 +1,5 @@
 pub mod daemon;
+pub mod event_stream;
 pub mod icon;
 pub mod models;
 pub mod notify;
@@ -11,7 +12,6 @@ pub mod settings;
 pub mod state_poller;
 pub mod tmux;
 
-use std::net::{IpAddr, Ipv4Addr};
 use std::sync::Arc;
 
 use axum::{
@@ -138,6 +138,7 @@ fn routes() -> axum::Router<AppState> {
         .route("/navigate", post(routes::navigate))
         .route("/pin", post(routes::pin))
         .route("/status", get(routes::status))
+        .route("/events", get(event_stream::events))
         .route(
             "/sessions/{session_id}/messages-since-state-change",
             get(routes::messages_since_state_change),
@@ -206,26 +207,14 @@ async fn auth_middleware(
     next.run(request).await
 }
 
-/// Build the axum router with auth middleware layer.
-/// Defaults to loopback bind address for WebSocket access.
+/// Build the axum router that the daemon serves: every endpoint behind the
+/// Bearer check, and open to web pages served from this machine.
+// @spec AUTH-012, STREAM-033, STREAM-034, STREAM-041, STREAM-042, STREAM-044
 pub fn build_authenticated_router(state: AppState, api_key: impl Into<String>) -> axum::Router {
-    build_authenticated_router_with_bind_addr(state, api_key, IpAddr::V4(Ipv4Addr::LOCALHOST))
-}
-
-/// Build the axum router with auth middleware layer and explicit bind address.
-/// The bind_addr controls whether the WebSocket endpoint is accessible.
-// @spec AUTH-012, WS-014
-pub fn build_authenticated_router_with_bind_addr(
-    state: AppState,
-    api_key: impl Into<String>,
-    bind_addr: IpAddr,
-) -> axum::Router {
     use axum::http::HeaderValue;
-    use axum::routing::get;
-    use tower_http::cors::{AllowOrigin, Any, CorsLayer};
+    use tower_http::cors::{AllowHeaders, AllowOrigin, Any, CorsLayer};
 
     let api_key: Arc<String> = Arc::new(api_key.into());
-    let bind_addr: Arc<IpAddr> = Arc::new(bind_addr);
 
     let cors = CorsLayer::new()
         .allow_origin(AllowOrigin::predicate(|origin: &HeaderValue, _| {
@@ -234,13 +223,12 @@ pub fn build_authenticated_router_with_bind_addr(
             })
         }))
         .allow_methods(Any)
-        .allow_headers(Any);
+        // Not `Any`: browsers don't take `*` to cover `Authorization`.
+        .allow_headers(AllowHeaders::mirror_request());
 
-    axum::Router::new()
-        .route("/ws", get(routes::ws_handler))
-        .merge(routes().layer(middleware::from_fn(auth_middleware)))
+    routes()
+        .layer(middleware::from_fn(auth_middleware))
         .layer(Extension(api_key))
-        .layer(Extension(bind_addr))
         .with_state(state)
         .layer(cors)
 }

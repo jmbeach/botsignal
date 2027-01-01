@@ -1,14 +1,8 @@
-use std::collections::HashMap;
 use std::io::{self, BufRead, BufReader};
-use std::net::IpAddr;
-use std::sync::Arc;
 
-use axum::Extension;
 use axum::Json;
-use axum::extract::ws::WebSocketUpgrade;
-use axum::extract::{FromRequest, Path, Query, State};
+use axum::extract::{Path, State};
 use axum::http::StatusCode;
-use axum::response::{IntoResponse, Response};
 use tracing::{debug, info};
 
 use crate::models::*;
@@ -24,13 +18,13 @@ fn populate_last_lines(session: &mut Session) {
     }
 }
 
-fn populate_last_lines_vec(sessions: &mut [Session]) {
+pub(crate) fn populate_last_lines_vec(sessions: &mut [Session]) {
     for session in sessions.iter_mut() {
         populate_last_lines(session);
     }
 }
 
-fn lock_state(state: &AppState) -> std::sync::MutexGuard<'_, crate::models::State> {
+pub(crate) fn lock_state(state: &AppState) -> std::sync::MutexGuard<'_, crate::models::State> {
     state.lock().unwrap_or_else(|e| {
         eprintln!("[botsignal] Recovered poisoned mutex in route handler");
         e.into_inner()
@@ -50,7 +44,7 @@ pub async fn session_add(
         .unwrap_or(StatusCode::INTERNAL_SERVER_ERROR)
 }
 
-// @spec REG-005, REG-006, REG-007, REG-008, REG-009, REG-010, REG-011, REG-012, REG-024, REG-032, REG-033, SESS-003, SESS-028, WS-003
+// @spec REG-005, REG-006, REG-007, REG-008, REG-009, REG-010, REG-011, REG-012, REG-024, REG-032, REG-033, SESS-003, SESS-028, STREAM-003
 async fn register_session(state: AppState, req: SessionAddRequest) -> StatusCode {
     info!(session_id = %req.session_id, "POST /session-add");
     debug!(?req, "session-add request details");
@@ -137,7 +131,7 @@ async fn register_session(state: AppState, req: SessionAddRequest) -> StatusCode
 /// must also say that it continues one. A session that has changed panes gives
 /// up the one it left. The caller holds the lock throughout, so no reader sees
 /// both sessions.
-// @spec REG-028, REG-037, REG-038, REG-039, REG-040, REG-041, REG-042, REG-043, REG-044, REG-046, SESS-001, SESS-037, SESS-045, SESS-046, SESS-047, SESS-048, SESS-049, WS-029
+// @spec REG-028, REG-037, REG-038, REG-039, REG-040, REG-041, REG-042, REG-043, REG-044, REG-046, SESS-001, SESS-037, SESS-045, SESS-046, SESS-047, SESS-048, SESS-049, STREAM-029
 fn store_registered(s: &mut crate::models::State, mut session: Session, arrival: Arrival) {
     if let Some(pane) = session.tmux_pane.clone() {
         let newer = s.sessions.values().find(|other| {
@@ -236,7 +230,7 @@ fn store_registered(s: &mut crate::models::State, mut session: Session, arrival:
     s.broadcast(StateEvent::SessionAdded { session });
 }
 
-// @spec REG-013, REG-014, REG-034, REG-045, SESS-030, WS-004
+// @spec REG-013, REG-014, REG-034, REG-045, SESS-030, STREAM-004
 pub async fn session_remove(
     State(state): State<AppState>,
     Json(req): Json<SessionRemoveRequest>,
@@ -272,7 +266,7 @@ pub struct NotifyResponse {
     pub subtitle: Option<String>,
 }
 
-// @spec NOTIF-002, NOTIF-003, NOTIF-004, NOTIF-005, NOTIF-006, NOTIF-007, NOTIF-008, NOTIF-009, NOTIF-010, NOTIF-011, NOTIF-014, NOTIF-018, NOTIF-019, NOTIF-020, NOTIF-022, NOTIF-023, NOTIF-024, SESS-001, SESS-010, REG-024, WS-007, SESS-025
+// @spec NOTIF-002, NOTIF-003, NOTIF-004, NOTIF-005, NOTIF-006, NOTIF-007, NOTIF-008, NOTIF-009, NOTIF-010, NOTIF-011, NOTIF-014, NOTIF-018, NOTIF-019, NOTIF-020, NOTIF-022, NOTIF-023, NOTIF-024, SESS-001, SESS-010, REG-024, STREAM-007, STREAM-030, SESS-025
 pub async fn notify(
     State(state): State<AppState>,
     Json(req): Json<NotifyRequest>,
@@ -351,12 +345,7 @@ pub async fn notify(
             let mut s = lock_state(&state);
             match s.sessions.get_mut(&req.session_id) {
                 Some(session) if session.current_state == observed_state => {
-                    session.current_state = Some(new_state.to_string());
                     session.last_updated = Some(chrono::Utc::now().to_rfc3339());
-                    s.broadcast(StateEvent::StateChanged {
-                        session_id: req.session_id.clone(),
-                        state: new_state.to_string(),
-                    });
                     s.tracking.record_hook(&req.session_id);
                     break;
                 }
@@ -375,10 +364,8 @@ pub async fn notify(
                 shift_anchors(session, newest_uuid);
                 session.current_state = Some(new_state.to_string());
                 session.last_updated = Some(chrono::Utc::now().to_rfc3339());
-                s.broadcast(StateEvent::StateChanged {
-                    session_id: req.session_id.clone(),
-                    state: new_state.to_string(),
-                });
+                let session = session.clone();
+                s.broadcast(StateEvent::SessionUpdated { session });
                 // Under the same lock as the write, so the poller cannot
                 // overwrite the hook's state before the window starts.
                 s.tracking.record_hook(&req.session_id);
@@ -449,7 +436,7 @@ pub const VALID_STATES: &[&str] = &[
     "waiting_for_permission",
 ];
 
-// @spec SESS-001, SESS-008, SESS-009, SESS-010, SESS-042, REG-024, WS-006, SESS-025
+// @spec SESS-001, SESS-008, SESS-009, SESS-010, SESS-042, REG-024, STREAM-006, STREAM-030, SESS-025
 pub async fn state_update(
     State(state): State<AppState>,
     Json(req): Json<StateUpdateRequest>,
@@ -490,12 +477,7 @@ pub async fn state_update(
             let mut s = lock_state(&state);
             match s.sessions.get_mut(&req.session_id) {
                 Some(session) if session.current_state == observed_state => {
-                    session.current_state = Some(req.state.clone());
                     session.last_updated = Some(chrono::Utc::now().to_rfc3339());
-                    s.broadcast(StateEvent::StateChanged {
-                        session_id: req.session_id.clone(),
-                        state: req.state.clone(),
-                    });
                     s.tracking.record_hook(&req.session_id);
                     return StatusCode::OK;
                 }
@@ -516,10 +498,8 @@ pub async fn state_update(
                     shift_anchors(session, newest_uuid);
                     session.current_state = Some(req.state.clone());
                     session.last_updated = Some(chrono::Utc::now().to_rfc3339());
-                    s.broadcast(StateEvent::StateChanged {
-                        session_id: req.session_id.clone(),
-                        state: req.state.clone(),
-                    });
+                    let session = session.clone();
+                    s.broadcast(StateEvent::SessionUpdated { session });
                     s.tracking.record_hook(&req.session_id);
                     written_at = std::time::Instant::now();
                 }
@@ -541,21 +521,17 @@ pub async fn state_update(
     }
 }
 
-// @spec REG-021, REG-022, REG-023, REG-027, WS-008
+// @spec REG-021, REG-022, REG-023, REG-027, STREAM-008, STREAM-030
 pub async fn pin(State(state): State<AppState>, Json(req): Json<PinRequest>) -> StatusCode {
     info!(session_id = %req.session_id, pinned = %req.pinned, "POST /pin");
     let mut s = lock_state(&state);
     match s.sessions.get_mut(&req.session_id) {
         Some(session) => {
-            session.pinned = req.pinned;
-            let current_state = session
-                .current_state
-                .clone()
-                .unwrap_or_else(|| "unknown".to_string());
-            s.broadcast(StateEvent::StateChanged {
-                session_id: req.session_id,
-                state: current_state,
-            });
+            if session.pinned != req.pinned {
+                session.pinned = req.pinned;
+                let session = session.clone();
+                s.broadcast(StateEvent::SessionUpdated { session });
+            }
             StatusCode::OK
         }
         None => StatusCode::NOT_FOUND,
@@ -684,130 +660,4 @@ pub fn parse_entries<R: BufRead>(mut source: R) -> io::Result<Vec<serde_json::Va
         line.clear();
     }
     Ok(entries)
-}
-
-// @spec WS-010, WS-011, WS-012, WS-013, WS-015, WS-016, WS-017, WS-018, WS-019, WS-020, WS-021, WS-022, WS-023, WS-024, WS-025, WS-026
-pub async fn ws_handler(
-    State(state): State<AppState>,
-    Extension(api_key): Extension<Arc<String>>,
-    Extension(bind_addr): Extension<Arc<IpAddr>>,
-    Query(params): Query<HashMap<String, String>>,
-    req: axum::extract::Request,
-) -> Response {
-    // Check loopback
-    if !bind_addr.is_loopback() {
-        return (
-            StatusCode::FORBIDDEN,
-            Json(serde_json::json!({"error": "WebSocket endpoint is only available on loopback addresses"})),
-        )
-            .into_response();
-    }
-
-    // Validate token
-    let token = params.get("token").map(|s| s.as_str()).unwrap_or("");
-    if token != api_key.as_str() {
-        return (
-            StatusCode::UNAUTHORIZED,
-            Json(serde_json::json!({"error": "invalid or missing token"})),
-        )
-            .into_response();
-    }
-
-    // Extract WebSocket upgrade from request
-    let ws = match WebSocketUpgrade::from_request(req, &()).await {
-        Ok(ws) => ws,
-        Err(rejection) => return rejection.into_response(),
-    };
-
-    ws.on_upgrade(move |mut socket| async move {
-        use axum::extract::ws::Message;
-        use tokio::sync::broadcast::error::RecvError;
-
-        // Send initial snapshot
-        let (snapshot_json, mut rx) = {
-            let s = lock_state(&state);
-            let mut claudes: Vec<Session> = s.sessions.values().cloned().collect();
-            let rx = s.broadcast_tx.subscribe();
-            drop(s);
-            populate_last_lines_vec(&mut claudes);
-            let snapshot = serde_json::json!({
-                "event": "snapshot",
-                "data": { "claudes": claudes }
-            });
-            (snapshot.to_string(), rx)
-        };
-
-        if socket
-            .send(Message::Text(snapshot_json.into()))
-            .await
-            .is_err()
-        {
-            return;
-        }
-
-        // Forward broadcast events
-        loop {
-            match rx.recv().await {
-                Ok(event) => {
-                    let json = match event {
-                        StateEvent::SessionAdded { mut session } => {
-                            populate_last_lines(&mut session);
-                            serde_json::json!({
-                                "event": "session_added",
-                                "data": { "session": session }
-                            })
-                        }
-                        StateEvent::SessionRemoved { session_id } => {
-                            serde_json::json!({
-                                "event": "session_removed",
-                                "data": { "session_id": session_id }
-                            })
-                        }
-                        StateEvent::StateChanged { session_id, state } => {
-                            serde_json::json!({
-                                "event": "state_changed",
-                                "data": { "session_id": session_id, "state": state }
-                            })
-                        }
-                        StateEvent::SessionUpdated { mut session } => {
-                            populate_last_lines(&mut session);
-                            serde_json::json!({
-                                "event": "session_updated",
-                                "data": { "session": session }
-                            })
-                        }
-                    };
-                    if socket
-                        .send(Message::Text(json.to_string().into()))
-                        .await
-                        .is_err()
-                    {
-                        break;
-                    }
-                }
-                Err(RecvError::Lagged(_)) => {
-                    // Send fresh snapshot on lag
-                    let snapshot_json = {
-                        let s = lock_state(&state);
-                        let mut claudes: Vec<Session> = s.sessions.values().cloned().collect();
-                        drop(s);
-                        populate_last_lines_vec(&mut claudes);
-                        serde_json::json!({
-                            "event": "snapshot",
-                            "data": { "claudes": claudes }
-                        })
-                        .to_string()
-                    };
-                    if socket
-                        .send(Message::Text(snapshot_json.into()))
-                        .await
-                        .is_err()
-                    {
-                        break;
-                    }
-                }
-                Err(RecvError::Closed) => break,
-            }
-        }
-    })
 }

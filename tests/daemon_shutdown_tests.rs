@@ -1,18 +1,18 @@
-//! Stops a real `botsignal start` process with real signals.
+//! Starts a real `botsignal start` process and stops it with real signals.
 //!
 //! Nothing here has a deadline, since a busy machine can take any time to get
-//! there: nextest stops a test that hangs.
+//! there: nextest stops a test that hangs. The daemon has one of its own, which
+//! a slow exit could hide behind, so tests check whether it says it gave up.
 #![cfg(unix)]
 
 use std::io::{self, BufRead, BufReader, Read, Write};
-use std::net::TcpStream;
+use std::net::{IpAddr, TcpStream};
 use std::process::{Child, Command, ExitStatus, Stdio};
 use std::sync::mpsc::{self, Receiver};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
-use botsignal::daemon::{end_notifications, report_failure};
+use botsignal::daemon::{end_notifications, report_failure, warn_if_exposed};
 use botsignal::platform::Platform;
-use futures_util::StreamExt;
 
 const API_KEY: &str = "shutdown-test-key";
 
@@ -37,8 +37,15 @@ struct Daemon {
 impl Daemon {
     /// Start the daemon and return as soon as its port accepts a connection.
     fn start() -> Self {
+        Self::start_on("127.0.0.1")
+    }
+
+    /// The same, bound to `address`, which must be reachable at `127.0.0.1`.
+    fn start_on(address: &str) -> Self {
         let port = free_port();
-        let mut daemon = Self::spawn(0o600, port);
+        let mut daemon = Self::spawn_on(address, 0o600, port);
+        // Over IPv4: dialling an unused port on `::1` again and again can
+        // connect the socket to itself.
         while TcpStream::connect(("127.0.0.1", port)).is_err() {
             let exited = daemon.child.try_wait().unwrap();
             assert!(exited.is_none(), "daemon exited before listening");
@@ -49,6 +56,11 @@ impl Daemon {
 
     /// Start the daemon with a config file of the given mode, on `port`.
     fn spawn(config_mode: u32, port: u16) -> Self {
+        Self::spawn_on("127.0.0.1", config_mode, port)
+    }
+
+    /// The same, bound to `address`.
+    fn spawn_on(address: &str, config_mode: u32, port: u16) -> Self {
         use std::os::unix::fs::PermissionsExt;
 
         let config_dir = tempfile::tempdir().unwrap();
@@ -59,7 +71,7 @@ impl Daemon {
             .arg("start")
             .env("BOTSIGNAL_CONFIG", &config)
             .env("BOTSIGNAL_PORT", port.to_string())
-            .env("BOTSIGNAL_BIND", "127.0.0.1")
+            .env("BOTSIGNAL_BIND", address)
             .env_remove("TMUX")
             .stdout(Stdio::null())
             .stderr(Stdio::piped())
@@ -115,6 +127,29 @@ impl Daemon {
     fn wait_for_exit(&mut self) -> ExitStatus {
         self.child.wait().unwrap()
     }
+
+    /// Wait for the exit, require status 0 with notifications taken down, and
+    /// return whether the daemon said that it gave up on unfinished requests.
+    fn gave_up_before_exiting(&mut self) -> bool {
+        let (status, lines) = self.exit_and_rest_of_stderr();
+        assert_eq!(status.code(), Some(0));
+        let last = lines.last().map(String::as_str);
+        assert_eq!(last, Some(TAKING_DOWN), "all of stderr: {lines:?}");
+        lines.iter().any(|line| line.contains("gave up"))
+    }
+
+    /// Send a request with the API key and leave its connection open.
+    fn send(&self, method_and_path: &str, body: &str) -> TcpStream {
+        let mut conn = TcpStream::connect(("127.0.0.1", self.port)).unwrap();
+        write!(
+            conn,
+            "{method_and_path} HTTP/1.1\r\nHost: localhost\r\nAuthorization: Bearer {API_KEY}\r\n\
+             Content-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}",
+            body.len()
+        )
+        .unwrap();
+        conn
+    }
 }
 
 impl Drop for Daemon {
@@ -164,7 +199,7 @@ fn assert_signal_drains_in_flight_request(signal: &str) {
         response.starts_with("HTTP/1.1 200"),
         "in-flight request should complete, got: {response}"
     );
-    assert_eq!(daemon.wait_for_exit().code(), Some(0));
+    assert!(!daemon.gave_up_before_exiting());
 }
 
 // @spec DAEMON-013
@@ -189,19 +224,111 @@ fn stop_signal_sent_as_soon_as_port_opens_is_graceful() {
     }
 }
 
-// @spec DAEMON-018
-#[tokio::test]
-async fn open_websocket_does_not_delay_exit() {
+// @spec DAEMON-024
+#[test]
+fn the_daemon_warns_at_startup_only_when_bound_beyond_loopback() {
+    for (address, warns) in [("127.0.0.1", false), ("0.0.0.0", true)] {
+        let mut daemon = Daemon::start_on(address);
+        daemon.signal("TERM");
+        let (status, lines) = daemon.exit_and_rest_of_stderr();
+        assert_eq!(status.code(), Some(0), "{address}");
+        let warnings = lines
+            .iter()
+            .filter(|line| line.contains("not a loopback address"))
+            .count();
+        assert_eq!(warnings, usize::from(warns), "{address}: {lines:?}");
+    }
+}
+
+// @spec DAEMON-024
+#[test]
+fn only_an_address_beyond_loopback_is_warned_about_by_name() {
+    let warning = |ip: &str| {
+        let mut stderr = Vec::new();
+        warn_if_exposed((ip.parse::<IpAddr>().unwrap(), 3456).into(), &mut stderr);
+        String::from_utf8(stderr).unwrap()
+    };
+    for ip in ["127.0.0.1", "127.0.0.2", "::1", "::ffff:127.0.0.1"] {
+        assert_eq!(warning(ip), "", "{ip}");
+    }
+    for ip in ["0.0.0.0", "192.168.1.20", "::", "fe80::1"] {
+        let text = warning(ip);
+        assert!(
+            text.starts_with(&format!("Warning: {ip} is not a loopback address")),
+            "{ip}: {text:?}"
+        );
+        assert_eq!(text.lines().count(), 1, "{ip}: {text:?}");
+    }
+}
+
+/// Read from `conn` until `text` has arrived.
+fn read_until(conn: &mut TcpStream, text: &str) {
+    let mut received = Vec::new();
+    let mut byte = [0];
+    while !received.ends_with(text.as_bytes()) {
+        conn.read_exact(&mut byte).unwrap();
+        received.push(byte[0]);
+    }
+}
+
+// Pins that the daemon ends streams through `end_streams_after`.
+// @spec DAEMON-018, STREAM-038
+#[test]
+fn open_event_stream_does_not_delay_exit() {
+    for signal in ["INT", "TERM"] {
+        let mut daemon = Daemon::start();
+        let mut stream = daemon.send("GET /events", "");
+        read_until(&mut stream, "event: snapshot");
+
+        daemon.signal(signal);
+
+        assert!(!daemon.gave_up_before_exiting(), "SIG{signal}");
+        // The client sees the response end, not a broken connection.
+        let mut rest = String::new();
+        stream.read_to_string(&mut rest).unwrap();
+        assert!(rest.ends_with("0\r\n\r\n"), "got: {rest:?}");
+    }
+}
+
+// @spec DAEMON-019, DAEMON-022
+#[test]
+fn a_request_that_never_finishes_is_given_up_after_five_seconds() {
     let mut daemon = Daemon::start();
-    let url = format!("ws://127.0.0.1:{}/ws?token={API_KEY}", daemon.port);
-    let (mut socket, _) = tokio_tungstenite::connect_async(url).await.unwrap();
-    socket.next().await.expect("snapshot frame").unwrap();
+    let mut conn = TcpStream::connect(("127.0.0.1", daemon.port)).unwrap();
+    write!(
+        conn,
+        "POST /session-add HTTP/1.1\r\nHost: localhost\r\nAuthorization: Bearer {API_KEY}\r\n\
+         Content-Type: application/json\r\nContent-Length: 10\r\nExpect: 100-continue\r\n\r\n"
+    )
+    .unwrap();
+    read_until(&mut conn, "100 Continue\r\n\r\n");
 
-    daemon.signal("INT");
+    let signalled = Instant::now();
+    daemon.signal("TERM");
 
-    // `socket` stays open until after the daemon has gone.
-    assert_eq!(daemon.wait_for_exit().code(), Some(0));
-    drop(socket);
+    assert!(daemon.gave_up_before_exiting());
+    assert!(signalled.elapsed() >= Duration::from_secs(5));
+}
+
+// Opening a named pipe that nobody writes to never returns, so neither does the
+// stream's first transcript read. The stream is unfinished when the limit
+// passes, and its read is still running after that.
+// @spec DAEMON-018, DAEMON-019, DAEMON-022, DAEMON-023
+#[test]
+fn a_transcript_read_that_never_ends_does_not_prevent_exit() {
+    let mut daemon = Daemon::start();
+    let dir = tempfile::tempdir().unwrap();
+    let transcript = dir.path().join("transcript.jsonl");
+    let body = serde_json::json!({"session_id": "a", "transcript_path": transcript}).to_string();
+    read_until(&mut daemon.send("POST /session-add", &body), " 200 OK");
+    let made = Command::new("mkfifo").arg(&transcript).status().unwrap();
+    assert!(made.success());
+    let mut stream = daemon.send("GET /events", "");
+    read_until(&mut stream, " 200 OK");
+
+    daemon.signal("TERM");
+
+    assert!(daemon.gave_up_before_exiting());
 }
 
 // @spec DAEMON-015, DAEMON-016
