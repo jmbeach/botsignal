@@ -133,18 +133,33 @@ pub fn generate_api_key() -> String {
 }
 
 /// Parse `path`'s existing content as a TOML document, set `api_key` on it, and write the
-/// result back with permissions forced to owner-read/write only (0600), creating the parent
-/// directory and the file itself when absent. If the existing content is non-empty but does
-/// not parse as TOML (an already-corrupt file), a warning naming the path is printed to
-/// stderr and the write starts from an empty document — losing every other setting the file
-/// held — rather than failing outright.
-// @spec AUTH-007, AUTH-021
+/// result back atomically with permissions forced to owner-read/write only (0600), creating
+/// the parent directory and the file itself when absent. If the existing content is non-empty
+/// but does not parse as TOML (an already-corrupt file), a warning naming the path is printed
+/// to stderr and the write starts from an empty document — losing every other setting the
+/// file held — rather than failing outright. A file that exists but cannot be *read* (a
+/// permission error, or content that is not valid UTF-8) is a different case: the read error
+/// is propagated and nothing is written, rather than treating the unreadable content as empty
+/// and silently discarding whatever settings it held.
+// @spec AUTH-007, AUTH-021, AUTH-024
 fn write_api_key(path: &Path, key: &str) -> std::io::Result<()> {
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent)?;
     }
 
-    let existing = std::fs::read_to_string(path).unwrap_or_default();
+    let existing = match std::fs::read_to_string(path) {
+        Ok(content) => content,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
+        Err(e) => {
+            return Err(std::io::Error::new(
+                e.kind(),
+                format!(
+                    "failed to read the existing settings file {}: {e}; it is unchanged by this attempt",
+                    path.display()
+                ),
+            ));
+        }
+    };
     let mut doc = existing.parse::<DocumentMut>().unwrap_or_else(|e| {
         if !existing.is_empty() {
             eprintln!(
@@ -159,29 +174,157 @@ fn write_api_key(path: &Path, key: &str) -> std::io::Result<()> {
     write_secure(path, doc.to_string().as_bytes())
 }
 
-/// Write `contents` to `path`, guaranteeing owner-read/write only (0600) permissions on the
-/// result regardless of the process umask or the file's prior permissions.
+/// Resolve `path` to the real file it names, following every symlink `path` itself names —
+/// including one whose target does not exist yet — so a writer replaces a symlinked dotfile at
+/// its real target instead of overwriting the symlink with a plain file. Ancestor directories
+/// are resolved too where possible (e.g. a symlinked parent), without requiring the final
+/// component to exist. Bounded to a handful of hops so a symlink loop cannot hang the lookup;
+/// past that bound, or wherever nothing more can be resolved, the path found so far is used.
+// @spec AUTH-022
+fn resolve_symlinks(path: &Path) -> PathBuf {
+    let mut current = path.to_path_buf();
+    for _ in 0..8 {
+        let meta = match std::fs::symlink_metadata(&current) {
+            Ok(meta) => meta,
+            Err(_) => break,
+        };
+        if !meta.file_type().is_symlink() {
+            break;
+        }
+        let Ok(target) = std::fs::read_link(&current) else {
+            break;
+        };
+        current = if target.is_absolute() {
+            target
+        } else {
+            current
+                .parent()
+                .map(|parent| parent.join(&target))
+                .unwrap_or(target)
+        };
+    }
+
+    match (current.parent(), current.file_name()) {
+        (Some(parent), Some(name)) => std::fs::canonicalize(parent)
+            .map(|real_parent| real_parent.join(name))
+            .unwrap_or(current),
+        _ => current,
+    }
+}
+
+/// Build the path of the temporary file `write_secure` stages its write in: the same
+/// directory as `real_path`, so the later rename stays on one filesystem and is atomic, with a
+/// random component so concurrent writers and repeated failed attempts cannot collide on one
+/// staging name.
+fn staging_path(real_path: &Path) -> PathBuf {
+    let dir = real_path
+        .parent()
+        .map(Path::to_path_buf)
+        .unwrap_or_else(|| PathBuf::from("."));
+    let name = real_path
+        .file_name()
+        .and_then(|n| n.to_str())
+        .unwrap_or("settings.toml");
+    let mut suffix = [0u8; 4];
+    rand::thread_rng().fill(&mut suffix);
+    let suffix = suffix
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect::<String>();
+    dir.join(format!(".{name}.tmp-{}-{suffix}", std::process::id()))
+}
+
+/// Create `tmp_path` exclusively (failing if anything — file, symlink, or directory — is
+/// already there) with owner-read/write only (0600) permissions, and write `contents` to it,
+/// flushed to disk before returning.
 #[cfg(unix)]
-fn write_secure(path: &Path, contents: &[u8]) -> std::io::Result<()> {
+fn write_staging_file(tmp_path: &Path, contents: &[u8]) -> std::io::Result<()> {
     use std::io::Write;
-    use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
+    use std::os::unix::fs::OpenOptionsExt;
 
     let mut file = std::fs::OpenOptions::new()
         .write(true)
-        .create(true)
-        .truncate(true)
+        .create_new(true)
         .mode(0o600)
-        .open(path)?;
-    // `mode()` only applies when the file is newly created; force it for the
-    // already-existed case too.
-    file.set_permissions(std::fs::Permissions::from_mode(0o600))?;
-    file.write_all(contents)
+        .open(tmp_path)?;
+    file.write_all(contents)?;
+    file.sync_all()
 }
 
-/// Write `contents` to `path`. Non-Unix targets have no POSIX permission model to enforce.
+/// Create `tmp_path` exclusively (failing if anything is already there) and write `contents`
+/// to it, flushed to disk before returning. Non-Unix targets have no POSIX permission model to
+/// enforce on the result.
 #[cfg(not(unix))]
+fn write_staging_file(tmp_path: &Path, contents: &[u8]) -> std::io::Result<()> {
+    use std::io::Write;
+
+    let mut file = std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(tmp_path)?;
+    file.write_all(contents)?;
+    file.sync_all()
+}
+
+/// Explain why `write_secure` could not finish `during` its attempt on `path`: `path` is left
+/// exactly as it was, because the failure happened while staging the new content or while
+/// renaming the stage file over it, never while touching `path` directly. Also attempts to
+/// remove `tmp_path`; if that removal itself fails for a reason other than the file already
+/// being gone, the leftover path is folded into the message too, since it may hold a copy of
+/// whatever secret was being written.
+fn write_secure_error(
+    path: &Path,
+    tmp_path: &Path,
+    during: &str,
+    cause: std::io::Error,
+) -> std::io::Error {
+    let leftover = match std::fs::remove_file(tmp_path) {
+        Ok(()) => String::new(),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
+        Err(e) => format!(
+            "; a leftover temporary file may remain at {}: {e}",
+            tmp_path.display()
+        ),
+    };
+    std::io::Error::new(
+        cause.kind(),
+        format!(
+            "failed to {during} for {}: {cause}; it is unchanged by this attempt{leftover}",
+            path.display()
+        ),
+    )
+}
+
+/// Write `contents` to `path` atomically: the new content is staged in a temporary file in the
+/// same directory as `path`'s real target (resolving symlinks first) with owner-read/write
+/// only (0600) permissions, and that temporary file is renamed over the target. A crash or a
+/// full disk during the write leaves either the old content or the new content intact — never
+/// an empty or partial file. On failure the temporary file is removed and the returned error
+/// names `path` and states that it is unchanged by the attempt.
+// @spec AUTH-022, AUTH-023
 fn write_secure(path: &Path, contents: &[u8]) -> std::io::Result<()> {
-    std::fs::write(path, contents)
+    let real_path = resolve_symlinks(path);
+    let tmp_path = staging_path(&real_path);
+
+    if let Err(e) = write_staging_file(&tmp_path, contents) {
+        return Err(write_secure_error(
+            path,
+            &tmp_path,
+            "stage the settings write",
+            e,
+        ));
+    }
+
+    if let Err(e) = std::fs::rename(&tmp_path, &real_path) {
+        return Err(write_secure_error(
+            path,
+            &tmp_path,
+            "replace the settings file",
+            e,
+        ));
+    }
+
+    Ok(())
 }
 
 /// Ensure an API key exists in the config file at the given path.
