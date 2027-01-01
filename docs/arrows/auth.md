@@ -19,7 +19,7 @@ API key lifecycle, the Bearer-token middleware guarding the REST routes, and the
 
 ### Tests
 - `tests/auth_tests.rs` — key generation shape and uniqueness
-- `tests/auth_middleware_tests.rs` — the four middleware outcomes
+- `tests/auth_middleware_tests.rs` — the four middleware outcomes, and what a rejection logs
 - `tests/auth_settings_tests.rs` — both key writers (persistence, TOML-safe edits, 0600 on write), the permission check, and the atomic write (symlink handling including a dangling target, rename-vs-in-place, staging and rename failures leaving the original untouched, and an unreadable existing file aborting rather than being silently discarded)
 - `tests/auth_daemon_tests.rs` — authenticated requests to a served router
 - `tests/cli_tests.rs` — client key resolution, the Bearer header the CLI sends, and the daemon using a stored key (`AUTH-009`, `AUTH-019`, `AUTH-020`)
@@ -63,7 +63,7 @@ API key lifecycle, the Bearer-token middleware guarding the REST routes, and the
 4. **Writing a key into a malformed settings file drops its other settings** — the write starts from an empty document after a warning on stderr. This is the documented fallback, and tests cover it for both writers.
 5. **`ensure_api_key` reads the file twice**, leaving a TOCTOU window between the two reads.
 6. **`build_router` is `pub` and unauthenticated** with nothing marking it test-only, so production code could build an unguarded app by mistake.
-7. **A few clauses have no test.** Generating, persisting, and printing a key at startup (`AUTH-008`), not reprinting an existing one (`AUTH-009`), the permission gate's error and exit status in `start` (`AUTH-010`, whose check is tested only as a function), the warning a rejected request logs (`AUTH-017`), and treating an empty `BOTSIGNAL_API_KEY` as unset (`AUTH-019`). The rest of `AUTH-009` and `AUTH-019` is tested.
+7. **A few clauses have no test.** Generating, persisting, and printing a key at startup (`AUTH-008`), not reprinting an existing one (`AUTH-009`), the permission gate's error and exit status in `start` (`AUTH-010`, whose check is tested only as a function), and treating an empty `BOTSIGNAL_API_KEY` as unset (`AUTH-019`). The rest of `AUTH-009` and `AUTH-019` is tested.
 8. **No `fsync` of the settings directory after the atomic rename** — accepted per the LLD's Decisions table. A power loss in the instant after a successful write can still bring back the old file on some filesystems.
 9. **A staging file orphaned by a hard crash between staging and rename is never swept up.** It is named `.{settings file name}.tmp-<pid>-<random>` next to the settings file and holds a copy of whatever was being written, API key included.
 
