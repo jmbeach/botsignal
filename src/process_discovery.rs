@@ -1,4 +1,5 @@
 use crate::models::Session;
+use std::cmp::Reverse;
 use std::collections::{HashMap, HashSet};
 use std::fs::{self, File};
 use std::io::{self, Read, Seek, SeekFrom};
@@ -572,7 +573,7 @@ pub fn deduplicate_sessions(
     let mut indexed: Vec<(usize, &ProcessInfo)> = processes.iter().enumerate().collect();
 
     // Sort newest-first by start_time
-    indexed.sort_by(|a, b| b.1.start_time.cmp(&a.1.start_time));
+    indexed.sort_by_key(|(_, process)| Reverse(process.start_time));
 
     let mut claimed: HashSet<String> = HashSet::new();
     let mut results: Vec<DedupResult> = Vec::with_capacity(processes.len());
@@ -582,7 +583,7 @@ pub fn deduplicate_sessions(
 
         // Find first unclaimed candidate (sorted by last_modified descending for newest-first)
         let mut sorted_candidates: Vec<&CandidateSession> = candidates.iter().collect();
-        sorted_candidates.sort_by(|a, b| b.last_modified.cmp(&a.last_modified));
+        sorted_candidates.sort_by_key(|candidate| Reverse(candidate.last_modified));
 
         let matched = sorted_candidates
             .iter()
