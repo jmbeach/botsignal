@@ -91,6 +91,7 @@ arrows:
       - discovery
       - notifications
       - pane-reading
+      - platform
       - session-state
       - transcripts
     detail: session-registry.md
@@ -214,6 +215,7 @@ arrows:
       - daemon
       - notifications
       - pane-reading
+      - session-registry
       - session-state
     blockedBy: []
     detail: platform.md

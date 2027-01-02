@@ -25,7 +25,7 @@ The `botsignal` subcommand surface — hook stdin parsing, notify-payload normal
 - `tests/failed_listing_tests.rs` — `debug get-claude-processes` after a real failed listing, macOS only (`CLI-038`)
 
 ### Code
-- `src/main.rs` (clap surface, client subcommands, `load_client_config`, `post_to_daemon`)
+- `src/main.rs` (clap surface, client subcommands, `load_client_config`, `send_to_daemon`, `post_to_daemon`, `navigate`)
 - `src/lib.rs` (`build_notify_request`, `truncate_message`, `get_port`)
 
 ## Architecture
@@ -37,7 +37,7 @@ The `botsignal` subcommand surface — hook stdin parsing, notify-payload normal
 2. Hook payload intake — read stdin to EOF, deserialize as Claude Code hook JSON, take an optional positional tmux pane argument.
 3. `build_notify_request` — normalizes `Stop` and `PreToolUse`/`AskUserQuestion` events into the daemon's notify shape, with `truncate_message` doing character-counted truncation.
 4. `load_client_config` — resolves the bind address and API key for every client subcommand.
-5. `post_to_daemon` — checks the API key can be sent as a header before attempting a connection, then sends every client subcommand's request straight to the daemon, ignoring proxies, and reports an unusable key, a failed connection, a connection with no valid response, a non-2xx status, or no answer within the time limit. The two transport failures name the address and the innermost error, and log the whole error chain at debug level.
+5. `send_to_daemon` — checks the API key can be sent as a header before attempting a connection, then sends every client subcommand's request straight to the daemon, ignoring proxies, and reports an unusable key, a failed connection, a connection with no valid response, or no answer within the time limit. Its callers report a non-2xx status: `post_to_daemon` for the hook subcommands, and `navigate`, which adds the daemon's reason. The two transport failures name the address and the innermost error, and log the whole error chain at debug level.
 
 ## EARS Coverage
 
@@ -47,11 +47,11 @@ The `botsignal` subcommand surface — hook stdin parsing, notify-payload normal
 | Hook payload intake | CLI-006 to CLI-009 | 4 | 0 | 0 |
 | Request construction | CLI-010 to CLI-014, CLI-035 | 6 | 0 | 0 |
 | Notify payload normalization | CLI-015 to CLI-020 | 6 | 0 | 0 |
-| navigate | CLI-021 to CLI-022 | 2 | 0 | 0 |
+| navigate | CLI-021 to CLI-022, CLI-040 | 3 | 0 | 0 |
 | Client configuration and transport | CLI-023 to CLI-028, CLI-031 to CLI-034, CLI-036, CLI-037, CLI-039 | 13 | 0 | 0 |
 | Session process identity | CLI-029 to CLI-030 | 2 | 0 | 0 |
 
-**Summary:** 39 of 39 specs implemented; no open gaps; none deferred.
+**Summary:** 40 of 40 specs implemented; no open gaps; none deferred.
 
 ## Key Findings
 

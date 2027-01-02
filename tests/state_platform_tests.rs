@@ -121,9 +121,10 @@ fn state_platform_field_can_call_should_suppress_notification() {
 fn state_platform_field_can_call_navigate_to_pane() {
     let state = State::with_platform(NoopPlatform);
     let result = state.platform.navigate_to_pane("Ghostty", "%42");
-    assert!(
-        result.is_ok(),
-        "NoopPlatform::navigate_to_pane should return Ok(())"
+    assert_eq!(
+        result.unwrap_err().kind(),
+        std::io::ErrorKind::Unsupported,
+        "NoopPlatform::navigate_to_pane should say it cannot navigate"
     );
 }
 

@@ -45,6 +45,28 @@ impl MockPlatform {
         };
         (platform, log)
     }
+
+    fn new_failing(error: &str) -> Self {
+        MockPlatform {
+            log: Arc::default(),
+            navigate_error: Some(error.to_string()),
+        }
+    }
+}
+
+/// Collects everything logged through a subscriber writing to it.
+#[derive(Clone, Default)]
+struct LogCapture(Arc<Mutex<Vec<u8>>>);
+
+impl std::io::Write for LogCapture {
+    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        self.0.lock().unwrap().extend_from_slice(buf);
+        Ok(buf.len())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
 }
 
 impl Platform for MockPlatform {
@@ -176,6 +198,44 @@ async fn navigate_route_calls_platform_navigate_to_pane_with_correct_args() {
         call.pane_id, "%42",
         "navigate_to_pane should receive the session's tmux_pane"
     );
+}
+
+// ---------------------------------------------------------------------------
+// A navigation the platform tried and failed
+// ---------------------------------------------------------------------------
+
+// @spec REG-050
+#[tokio::test]
+async fn a_failed_navigation_answers_500_with_the_platforms_reason_and_logs_it() {
+    let log = LogCapture::default();
+    let writer = log.clone();
+    let subscriber = tracing_subscriber::fmt()
+        .with_ansi(false)
+        .with_max_level(tracing::Level::WARN)
+        .with_writer(move || writer.clone())
+        .finish();
+    // The server runs on this thread too, so its log lines are captured.
+    let _guard = tracing::subscriber::set_default(subscriber);
+
+    let reason = "tmux [\"switch-client\"] failed";
+    let state = make_state_with_tmux_session(MockPlatform::new_failing(reason)).await;
+    let base = start_server(state).await;
+
+    let resp = reqwest::Client::new()
+        .post(format!("{base}/navigate"))
+        .json(&serde_json::json!({"session_id": "abc123"}))
+        .send()
+        .await
+        .unwrap();
+
+    assert_eq!(resp.status(), 500);
+    assert_eq!(
+        resp.json::<serde_json::Value>().await.unwrap(),
+        serde_json::json!({ "error": reason })
+    );
+    let logged = String::from_utf8(log.0.lock().unwrap().clone()).unwrap();
+    assert!(logged.contains("WARN"), "logged: {logged}");
+    assert!(logged.contains(reason), "logged: {logged}");
 }
 
 // ---------------------------------------------------------------------------

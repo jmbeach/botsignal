@@ -3,6 +3,21 @@ mod common;
 use botsignal::models::{AppState, Session, State};
 use std::sync::{Arc, Mutex};
 
+/// Collects everything logged through a subscriber writing to it.
+#[derive(Clone, Default)]
+struct LogCapture(Arc<Mutex<Vec<u8>>>);
+
+impl std::io::Write for LogCapture {
+    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        self.0.lock().unwrap().extend_from_slice(buf);
+        Ok(buf.len())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
 // ---------------------------------------------------------------------------
 // Helpers
 // ---------------------------------------------------------------------------
@@ -30,13 +45,31 @@ async fn start_authenticated_server_with_state(state: AppState, api_key: String)
 }
 
 // ---------------------------------------------------------------------------
-// cla-17pk: POST /navigate returns 200 and focuses tmux pane for valid session
+// POST /navigate on a platform that cannot navigate
 // ---------------------------------------------------------------------------
 
-// @spec REG-029
+/// Pins reliance on how platform reports that it cannot navigate (platform
+/// § The Platform trait and compile-time selection): the expected reason is
+/// taken from `NoopPlatform` itself. Also pins that the reason is logged at
+/// warn level, the same as a platform that tried and failed (REG-050) — in
+/// the same test as the response assertions, so no other test in this binary
+/// can race it to the shared `tracing::warn!` call site.
+// @spec REG-051
 #[tokio::test]
-async fn navigate_returns_200_for_valid_session_with_tmux_pane() {
-    let mut state_inner = State::with_platform(botsignal::platform::NoopPlatform);
+async fn navigating_on_a_platform_that_cannot_answers_501_with_its_reason() {
+    use botsignal::platform::{NoopPlatform, Platform};
+
+    let log = LogCapture::default();
+    let writer = log.clone();
+    let subscriber = tracing_subscriber::fmt()
+        .with_ansi(false)
+        .with_max_level(tracing::Level::WARN)
+        .with_writer(move || writer.clone())
+        .finish();
+    // The server runs on this thread too, so its log lines are captured.
+    let _guard = tracing::subscriber::set_default(subscriber);
+
+    let mut state_inner = State::with_platform(NoopPlatform);
     state_inner.sessions.insert(
         "abc123".into(),
         Session {
@@ -56,11 +89,19 @@ async fn navigate_returns_200_for_valid_session_with_tmux_pane() {
         .await
         .unwrap();
 
+    let reason = NoopPlatform
+        .navigate_to_pane("Ghostty", "%42")
+        .expect_err("NoopPlatform cannot navigate")
+        .to_string();
+    assert_eq!(resp.status(), 501);
     assert_eq!(
-        resp.status(),
-        200,
-        "POST /navigate should return 200 for a valid session with a tmux pane"
+        resp.json::<serde_json::Value>().await.unwrap(),
+        serde_json::json!({ "error": reason })
     );
+
+    let logged = String::from_utf8(log.0.lock().unwrap().clone()).unwrap();
+    assert!(logged.contains("WARN"), "logged: {logged}");
+    assert!(logged.contains(&reason), "logged: {logged}");
 }
 
 // ---------------------------------------------------------------------------

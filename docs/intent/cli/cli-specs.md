@@ -44,7 +44,8 @@ prefix: CLI
 ## navigate
 
 - [x] **CLI-021**: When the user runs `botsignal navigate --session-id <id>`, the CLI shall POST `{"session_id": "<id>"}` to `/navigate` and, on a 2xx response, print a success message naming the session to stderr.
-- [x] **CLI-022**: If `/navigate` responds with a non-2xx status, then the CLI shall print `Error: navigate failed with status {status}` to stderr, where `{status}` is the status code and its standard reason phrase, print nothing else about the response, and exit 1.
+- [x] **CLI-022**: If `/navigate` responds with a non-2xx status and no reason that the CLI can print (CLI-040), then the CLI shall print `Error: navigate failed with status {status}` to stderr, where `{status}` is the status code and its standard reason phrase, print nothing else about the response, and exit 1.
+- [x] **CLI-040**: If `/navigate` responds with a non-2xx status and its body, received in full within 5 seconds of the CLI starting its connection attempt, is a JSON object whose `error` field is a non-empty string, then the CLI shall print `Error: navigate failed with status {status}: {reason}` to stderr, where `{status}` is the status code and its standard reason phrase and `{reason}` is that string, print nothing else about the response, and exit 1.
 
 ## Client configuration and transport
 

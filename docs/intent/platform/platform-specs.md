@@ -11,13 +11,14 @@ prefix: PLAT
 - [x] **PLAT-002**: The `Platform` trait shall be object-safe and `Send + Sync + 'static` so the daemon can hold it as `Arc<dyn Platform>`.
 - [x] **PLAT-003**: The system shall bind `DefaultPlatform` to `MacPlatform` when the crate is compiled for macOS, and to `NoopPlatform` when it is compiled for any other target.
 - [x] **PLAT-004**: Each `Platform` implementation shall hold its own internal working state (such as the pending notification queue and command runner), and `State` shall hold no platform working state.
-- [x] **PLAT-005**: `NoopPlatform` shall be compiled on every target, unguarded by `cfg`, and shall implement `send_notification` and `run_poll_loop` as no-ops, `navigate_to_pane` as `Ok(())`, `should_suppress_notification` as `false` so that it never suppresses a notification, `dismiss_notification` and `dismiss_notification_sent_before` as no-ops, `has_pending_notification` as `false`, `end_notifications` as a no-op, and `check_prerequisites` as a no-op when compiled for macOS.
+- [x] **PLAT-005**: `NoopPlatform` shall be compiled on every target, unguarded by `cfg`, and shall implement `send_notification` and `run_poll_loop` as no-ops, `navigate_to_pane` as an error of kind `Unsupported` (PLAT-012), `should_suppress_notification` as `false` so that it never suppresses a notification, `dismiss_notification` and `dismiss_notification_sent_before` as no-ops, `has_pending_notification` as `false`, `end_notifications` as a no-op, and `check_prerequisites` as a no-op when compiled for macOS.
 - [x] **PLAT-006**: When the daemon constructs `State`, it shall spawn a dedicated OS thread running the selected platform's `run_poll_loop`.
 - [x] **PLAT-007**: If a platform prerequisite is missing at daemon startup, then the system shall emit a warning and shall continue starting the daemon.
 - [x] **PLAT-011**: The `Platform` trait shall provide a default `end_notifications` that does nothing, for implementations that hold no notifications.
 - [x] **PLAT-008**: The system shall declare the macOS-only crates (`alerter_rs`, `objc2`, `objc2-foundation`, `objc2-app-kit`, `accessibility-sys`, `core-foundation`) only under `[target.'cfg(target_os = "macos")'.dependencies]`, so that they are not compiled for any other target.
 - [x] **PLAT-009**: When a notification backend requires an icon, the system shall write the bundled logo to `<cache_dir>/botsignal/logo.png` if it is not already present and reference it by path, and shall send the notification without an icon if that write fails.
 - [x] **PLAT-010**: When `check_prerequisites` is called on `NoopPlatform` in a build for any target other than macOS, the system shall write a warning to stderr, regardless of log-level configuration, stating that desktop notifications and click-to-focus are unavailable on this platform and that macOS is the only supported platform.
+- [x] **PLAT-012**: The text of the error that `NoopPlatform` returns from `navigate_to_pane` shall say that this daemon cannot focus terminal panes and that focusing them works only on macOS.
 
 ## macOS — notification dispatch
 
