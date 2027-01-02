@@ -4,7 +4,7 @@ OS-specific mechanics for desktop notifications, terminal activation, tmux pane 
 
 ## Status
 
-**MAPPED** - 2026-08-02. The LLD and 59 EARS specs cover `src/platform/mod.rs`, `src/platform/macos.rs`, `src/tmux.rs`, and `src/icon.rs`. No spec is an open gap. Spec-to-test verification has not been run.
+**MAPPED** - 2026-08-02. The LLD and 60 EARS specs cover `src/platform/mod.rs`, `src/platform/macos.rs`, `src/tmux.rs`, and `src/icon.rs`. No spec is an open gap. Spec-to-test verification has not been run.
 
 ## References
 
@@ -16,7 +16,7 @@ OS-specific mechanics for desktop notifications, terminal activation, tmux pane 
 - `docs/intent/platform/decisions/macos-only-platform-support.md`
 
 ### EARS
-- `docs/intent/platform/platform-specs.md` (59 specs)
+- `docs/intent/platform/platform-specs.md` (60 specs)
 
 ### Tests
 - `tests/cargo_gating_tests.rs` — target-gated dependency compilation
@@ -57,10 +57,10 @@ OS-specific mechanics for desktop notifications, terminal activation, tmux pane 
 | Category | Spec IDs | Implemented | Deferred | Gaps |
 |----------|----------|-------------|----------|------|
 | Platform abstraction and selection | PLAT-001 to PLAT-011 | 11 | 0 | 0 |
-| macOS — notification dispatch, ending notifications at exit, poll loop, activation, suppression, prerequisites | PLAT-MAC-001 to PLAT-MAC-042 | 39 | 0 | 0 |
+| macOS — notification dispatch, ending notifications at exit, poll loop, activation, suppression, prerequisites | PLAT-MAC-001 to PLAT-MAC-043 | 40 | 0 | 0 |
 | tmux utilities | PLAT-TMUX-001 to PLAT-TMUX-009 | 9 | 0 | 0 |
 
-**Summary:** 59 of 59 specs implemented; no open gaps.
+**Summary:** 60 of 60 specs implemented; no open gaps.
 
 ## Key Findings
 

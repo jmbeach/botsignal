@@ -322,7 +322,8 @@ fn evaluate_poll(
 struct SendTimes {
     /// When the latest send for each session began.
     began: HashMap<String, Instant>,
-    /// The latest `before` of a `dismiss_notification_sent_before` that dismissed.
+    /// The latest `before` given to `dismiss_notification_sent_before`,
+    /// whether or not it dismissed.
     late_dismissed: HashMap<String, Instant>,
 }
 
@@ -333,13 +334,25 @@ impl SendTimes {
     }
 
     /// A late dismissal observed at `before`: run `dismiss` unless a send for
-    /// the session began at or after `before`, and record it when it runs.
+    /// the session began at or after `before`. Record it either way: when it
+    /// spares a newer send, an older one may still be setting up.
     // @spec PLAT-MAC-033, PLAT-MAC-034
     fn dismiss_late(&mut self, session_id: &str, before: Instant, dismiss: impl FnOnce()) {
         if may_dismiss(self.began.get(session_id).copied(), before) {
             dismiss();
-            record_late_dismissal(&mut self.late_dismissed, session_id, before);
         }
+        record_late_dismissal(&mut self.late_dismissed, session_id, before);
+    }
+
+    /// Whether a late dismissal covers the session's send that began at
+    /// `began`, so that the send must not spawn `alerter`. It compares with
+    /// that send's own start, not the latest one's as `finish` does: skipping
+    /// a send leaves any newer one alone.
+    // @spec PLAT-MAC-043
+    fn dismissed_since(&self, session_id: &str, began: Instant) -> bool {
+        self.late_dismissed
+            .get(session_id)
+            .is_some_and(|dismissed| *dismissed > began)
     }
 
     /// A send for the session has queued its notification: run `dismiss` when
@@ -472,7 +485,7 @@ impl Platform for MacPlatform {
     }
 
     // @spec PLAT-MAC-001, PLAT-MAC-002, PLAT-MAC-003, PLAT-MAC-004, PLAT-MAC-005, NOTIF-012, NOTIF-013
-    // @spec PLAT-MAC-038, PLAT-MAC-039
+    // @spec PLAT-MAC-038, PLAT-MAC-039, PLAT-MAC-043
     fn send_notification(
         &self,
         title: &str,
@@ -491,10 +504,13 @@ impl Platform for MacPlatform {
 
         // Record when this send began, so a late dismissal observed before it
         // spares it (PLAT-MAC-033); then dismiss the session's current one.
-        self.send_times
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .begin(session_id, Instant::now());
+        let began = {
+            let mut times = self.send_times.lock().unwrap_or_else(|e| e.into_inner());
+            // Read under the lock, so starts are recorded in order.
+            let began = Instant::now();
+            times.begin(session_id, began);
+            began
+        };
         self.dismiss_notification(session_id);
 
         #[allow(unused_mut)]
@@ -502,6 +518,21 @@ impl Platform for MacPlatform {
         #[cfg(test)]
         if let Some(binary) = &self.alerter_binary {
             alerter.binary_path(binary);
+        }
+
+        // The lock is released before the spawn, so no dismissal waits on it;
+        // one that lands during the spawn is caught once the send is queued
+        // (PLAT-MAC-035).
+        let dismissed = self
+            .send_times
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .dismissed_since(session_id, began);
+        if dismissed {
+            eprintln!(
+                "[botsignal] Session {session_id} was dismissed while its notification was being set up; not sending it"
+            );
+            return;
         }
 
         eprintln!(
@@ -1808,12 +1839,72 @@ mod tests {
             self.times.dismiss_late("s", before, || *shown = None);
         }
 
+        /// The send begun at `ms` reaches its spawn. Returns whether it goes on.
+        fn may_spawn(&self, ms: u64) -> bool {
+            !self.times.dismissed_since("s", self.at(ms))
+        }
+
         /// The send posts its notification and is queued, then runs its check.
         fn finish(&mut self, name: &'static str) {
             self.shown = Some(name);
             let shown = &mut self.shown;
             self.times.finish("s", || *shown = None);
         }
+    }
+
+    // @spec PLAT-MAC-034, PLAT-MAC-043
+    #[test]
+    fn a_send_spawns_unless_a_late_dismissal_is_later_than_its_own_start() {
+        let mut run = SendRun::new();
+        run.begin(10);
+        assert!(run.may_spawn(10), "no late dismissal recorded");
+        run.late_dismissal(20);
+        assert!(!run.may_spawn(10), "dismissed after it began");
+        run.begin(20);
+        assert!(run.may_spawn(20), "began at the dismissal's time");
+        run.begin(30);
+        assert!(run.may_spawn(30), "began after the dismissal");
+        assert!(
+            !run.may_spawn(10),
+            "a newer send does not free the older one"
+        );
+    }
+
+    // @spec PLAT-MAC-034, PLAT-MAC-043
+    #[test]
+    fn a_late_dismissal_that_spares_a_newer_send_still_stops_an_older_one() {
+        let mut run = SendRun::new();
+        run.begin(0);
+        run.begin(20);
+        run.late_dismissal(10);
+        assert!(!run.may_spawn(0));
+    }
+
+    // @spec PLAT-MAC-033, PLAT-MAC-034, PLAT-MAC-035, PLAT-MAC-043
+    #[test]
+    fn a_newer_send_spared_by_a_late_dismissal_still_shows() {
+        // 20 is the boundary: a send begun at the dismissal's time is spared.
+        for before in [10, 20] {
+            let mut run = SendRun::new();
+            run.begin(0);
+            run.begin(20);
+            run.late_dismissal(before);
+            assert!(run.may_spawn(20), "dismissed at {before}");
+            run.finish("b");
+            assert_eq!(run.shown, Some("b"), "dismissed at {before}");
+        }
+    }
+
+    // @spec PLAT-MAC-034
+    #[test]
+    fn a_late_dismissal_that_spares_a_send_never_moves_the_recorded_time_back() {
+        let mut run = SendRun::new();
+        run.begin(0);
+        run.late_dismissal(20);
+        run.begin(30);
+        run.late_dismissal(10);
+        assert!(!run.may_spawn(15), "still covered by the dismissal at 20");
+        assert!(run.may_spawn(30));
     }
 
     // @spec PLAT-MAC-034, PLAT-MAC-035
@@ -1986,6 +2077,15 @@ mod tests {
         /// to `remove_pid` first.
         fn with_hanging_remove() -> Self {
             Self::build("{ echo $$ > '$DIR/remove_pid'; exec sleep 600; }")
+        }
+
+        /// A stand-in whose `--remove` runs wait for `open_gate`, then succeed.
+        fn with_gated_remove() -> Self {
+            Self::build("{ while [ ! -e '$DIR/gate' ]; do sleep 0.01; done; exit 0; }")
+        }
+
+        fn open_gate(&self) {
+            std::fs::write(self.dir.path().join("gate"), "").unwrap();
         }
 
         fn build(on_remove: &str) -> Self {
@@ -2244,6 +2344,62 @@ mod tests {
             "the send's own dismissal, then the removal at exit: {calls:?}"
         );
         assert_eq!(calls.last().map(String::as_str), Some("--remove a"));
+    }
+
+    /// Run one send for session "a" on a platform whose removals wait, and run
+    /// `meanwhile` while that send is in its own dismissal: begun, and not yet
+    /// at its spawn. Returns the stand-in's runs once the send has returned.
+    fn calls_of_a_send_interrupted_by(
+        meanwhile: impl for<'s> FnOnce(&'s std::thread::Scope<'s, '_>, &'s MacPlatform),
+    ) -> Vec<String> {
+        let stub = StubAlerter::with_gated_remove();
+        let platform = MacPlatform::with_alerter_binary(stub.binary())
+            .with_limits(std::time::Duration::from_secs(30), EXIT_DEADLINE);
+        std::thread::scope(|scope| {
+            let platform = &platform;
+            scope.spawn(move || {
+                platform.send_notification(
+                    "title", None, "message", "a", None, "Terminal", None, "idle",
+                );
+            });
+            while stub.calls().is_empty() {
+                std::thread::sleep(std::time::Duration::from_millis(5));
+            }
+            meanwhile(scope, platform);
+            stub.open_gate();
+        });
+        assert!(!platform.has_pending_notification("a", "idle"));
+        stub.calls()
+    }
+
+    // @spec PLAT-MAC-043
+    #[test]
+    fn a_late_dismissal_while_a_send_is_setting_up_stops_it_from_running_alerter() {
+        let calls = calls_of_a_send_interrupted_by(|scope, platform| {
+            let before = std::time::Instant::now();
+            scope.spawn(move || platform.dismiss_notification_sent_before("a", before));
+            // The dismissal holds this lock until it has run and been recorded,
+            // so the send cannot reach its check first.
+            while platform.send_times.try_lock().is_ok() {
+                std::thread::sleep(std::time::Duration::from_millis(5));
+            }
+        });
+        assert_eq!(
+            calls,
+            vec!["--remove a".to_string(); 2],
+            "the send's own dismissal and the late one, and no notification"
+        );
+    }
+
+    // @spec PLAT-MAC-043
+    #[test]
+    fn a_dismissed_send_runs_no_alerter_even_when_a_newer_send_has_begun() {
+        let calls = calls_of_a_send_interrupted_by(|_, platform| {
+            let mut times = platform.send_times.lock().unwrap();
+            times.dismiss_late("a", std::time::Instant::now(), || {});
+            times.begin("a", std::time::Instant::now());
+        });
+        assert_eq!(calls, vec!["--remove a".to_string()]);
     }
 
     // @spec PLAT-MAC-041, PLAT-MAC-042
