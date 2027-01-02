@@ -141,7 +141,10 @@ pub struct RealCommandRunner;
 
 impl CommandRunner for RealCommandRunner {
     fn run(&self, program: &str, args: &[&str]) -> Result<(), std::io::Error> {
-        let status = Command::new(program).args(args).status()?;
+        let status = Command::new(program)
+            .args(args)
+            .status()
+            .map_err(|e| std::io::Error::new(e.kind(), format!("could not run {program}: {e}")))?;
         if !status.success() {
             return Err(std::io::Error::other(format!(
                 "{} {:?} failed",

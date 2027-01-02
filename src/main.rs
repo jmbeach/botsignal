@@ -120,6 +120,7 @@ async fn navigate(session_id: &str, api_key: &str, bind_addr: &str) {
     let resp = send_to_daemon("navigate", "/navigate", &body, api_key, bind_addr).await;
     let status = resp.status();
     if status.is_success() {
+        eprintln!("Navigated to session {session_id}");
         return;
     }
     // A body that is not JSON, or is not complete in time, gives no reason.
@@ -398,7 +399,6 @@ async fn main() {
             let (api_key, bind_addr) = load_client_config();
 
             navigate(&session_id, &api_key, &bind_addr).await;
-            eprintln!("Navigated to session {}", session_id);
         }
         Commands::Keygen => {
             let config_path = botsignal::settings::config_path();
