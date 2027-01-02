@@ -9,7 +9,7 @@ use std::sync::Mutex;
 use std::time::Duration;
 
 use botsignal::pane::{
-    CAPTURE_TIMEOUT, Classification, PaneReading, UnreadableReason, classify, read_pane,
+    BranchPattern, CAPTURE_TIMEOUT, Classification, PaneReading, UnreadableReason,
 };
 use botsignal::routes::VALID_STATES;
 use botsignal::tmux::CommandRunner;
@@ -21,6 +21,16 @@ fn fixture(name: &str) -> String {
         name
     );
     std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("reading {path}: {e}"))
+}
+
+/// Classify with the default branch pattern.
+fn classify(text: &str) -> Classification {
+    botsignal::pane::classify(text, &BranchPattern::default())
+}
+
+/// Read a pane with the default branch pattern.
+fn read_pane(pane: &str, runner: &dyn CommandRunner) -> PaneReading {
+    botsignal::pane::read_pane(pane, runner, &BranchPattern::default())
 }
 
 /// The reported state, with `"unrecognised"` standing for no state (PANE-018).
@@ -74,13 +84,16 @@ const FIXTURES: &[(&str, &str, Option<&str>)] = &[
     ("perm-plan", "waiting_for_user", None),
 ];
 
-// @spec PANE-010, PANE-011, PANE-012, PANE-013, PANE-014, PANE-015, PANE-016, PANE-020, PANE-021
+// @spec PANE-010, PANE-011, PANE-012, PANE-013, PANE-014, PANE-015, PANE-016, PANE-020, PANE-021, PANE-022, PANE-024
 #[test]
-fn every_fixture_reads_as_its_named_state_and_mode() {
+fn every_fixture_reads_as_its_named_state_mode_and_branch() {
     for (name, state, mode) in FIXTURES {
         let got = classify(&fixture(name));
         assert_eq!(got.state, Some(*state), "state of {name}");
         assert_eq!(got.permission_mode, *mode, "permission mode of {name}");
+        // Every screen was captured on `main`; a dialog hides the status line.
+        let branch = (!state.starts_with("waiting")).then_some("main");
+        assert_eq!(got.branch.as_deref(), branch, "branch of {name}");
     }
 }
 
@@ -580,6 +593,167 @@ fn no_mode_when_a_dialog_hides_the_status_bar() {
 }
 
 // ---------------------------------------------------------------------------
+// Git branch from the status line
+// ---------------------------------------------------------------------------
+
+const MODE_LINE: &str = "  ⏵⏵ auto mode on (shift+tab to cycle)";
+
+/// The branch read from an idle screen with these rows below the input box.
+fn branch_with(pattern: &BranchPattern, status: &[&str]) -> Option<String> {
+    botsignal::pane::classify(&screen(&["done"], "", status), pattern).branch
+}
+
+fn branch_of(status: &[&str]) -> Option<String> {
+    branch_with(&BranchPattern::default(), status)
+}
+
+/// The pattern the daemon uses when its settings file holds `settings`.
+fn pattern_from(settings: &str) -> BranchPattern {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("settings.toml");
+    std::fs::write(&path, settings).unwrap();
+    BranchPattern::load(&path)
+}
+
+// @spec PANE-025
+#[test]
+fn every_default_symbol_marks_a_branch() {
+    for symbol in ['\u{E0A0}', '\u{E725}', '\u{F418}', '\u{F126}', '\u{2387}'] {
+        for space in [" ", "   ", "\u{A0}"] {
+            let line = format!("  ~/code on {symbol}{space}feat/new-thing | Opus");
+            assert_eq!(
+                branch_of(&[&line, MODE_LINE]).as_deref(),
+                Some("feat/new-thing"),
+                "{line:?}"
+            );
+        }
+    }
+}
+
+// @spec PANE-024, PANE-025
+#[test]
+fn a_name_needs_a_symbol_and_whitespace_before_it() {
+    assert_eq!(branch_of(&["  main | Opus", MODE_LINE]), None);
+    assert_eq!(branch_of(&["  \u{E0A0}main", MODE_LINE]), None);
+    assert_eq!(branch_of(&["  \u{E0A0} ", MODE_LINE]), None);
+}
+
+// @spec PANE-025
+#[test]
+fn a_name_ends_at_a_character_git_forbids_in_branch_names() {
+    for (shown, name) in [
+        ("main*", "main"),
+        ("main~1", "main"),
+        ("main:x", "main"),
+        ("fix(api)-login", "fix(api)-login"),
+        ("main)", "main)"),
+    ] {
+        let line = format!("  \u{E0A0} {shown}");
+        assert_eq!(branch_of(&[&line]).as_deref(), Some(name), "{shown}");
+    }
+}
+
+// @spec PANE-022
+#[test]
+fn the_topmost_then_leftmost_match_decides() {
+    let rows = [
+        "  no branch here",
+        "  \u{E0A0} first | \u{E0A0} second",
+        MODE_LINE,
+        "  ◯ general-purpose  \u{E0A0} third",
+    ];
+    assert_eq!(branch_of(&rows).as_deref(), Some("first"));
+}
+
+// @spec PANE-022
+#[test]
+fn a_match_does_not_span_lines() {
+    assert_eq!(branch_of(&["  on \u{E0A0}", "  main"]), None);
+}
+
+// @spec PANE-023
+#[test]
+fn a_name_cut_short_is_not_reported_and_no_later_match_is_tried() {
+    assert_eq!(branch_of(&["  \u{E0A0} feat/new-th…", MODE_LINE]), None);
+    assert_eq!(branch_of(&["  \u{E0A0} …", MODE_LINE]), None);
+    assert_eq!(
+        branch_of(&["  \u{E0A0} feat…", "  \u{E0A0} other"]),
+        None,
+        "a later match says nothing about the first"
+    );
+    let stops_early = pattern_from(r"branch_pattern = 'on ([\w/-]+)'");
+    assert_eq!(branch_with(&stops_early, &["  on feat/new-th…"]), None);
+    assert_eq!(
+        branch_with(&stops_early, &["  on feat/new …"]).as_deref(),
+        Some("feat/new"),
+        "only what follows directly cuts the name"
+    );
+}
+
+// @spec PANE-022, PANE-024
+#[test]
+fn text_in_a_dialog_or_the_conversation_is_not_a_branch() {
+    let dialog = fixture("perm-bash").replace("touch /tmp/bs-test", "echo \u{E0A0} fake");
+    assert!(dialog.contains('\u{E0A0}'));
+    assert_eq!(classify(&dialog).branch, None);
+    assert_eq!(classify("\u{E0A0} fake").branch, None, "no input box");
+    let above = screen(&["\u{E0A0} fake"], "\u{E0A0} typed", &[MODE_LINE]);
+    assert_eq!(classify(&above).branch, None);
+}
+
+// Relies on settings § Schema and loading (CFG-005): the pattern is read from
+// the `branch_pattern` key.
+// @spec PANE-026
+#[test]
+fn a_configured_pattern_replaces_the_default() {
+    let custom = pattern_from(r"branch_pattern = 'git:\(([^)]+)\)'");
+    let line = "  \u{E0A0} default-shape git:(feat/custom)";
+    assert_eq!(
+        branch_with(&custom, &[line]).as_deref(),
+        Some("feat/custom")
+    );
+    assert_eq!(branch_with(&custom, &["  \u{E0A0} main"]), None);
+}
+
+// The pattern the README gives for a bracket or separator touching the name.
+// @spec PANE-026
+#[test]
+fn the_readme_pattern_ends_a_name_at_a_bracket_or_separator() {
+    let custom = pattern_from(r"branch_pattern = '⎇ ([^\s)|]+)'");
+    for line in ["  (⎇ main)", "  ⎇ main|Opus"] {
+        assert_eq!(branch_with(&custom, &[line]).as_deref(), Some("main"));
+    }
+}
+
+// @spec PANE-024
+#[test]
+fn an_empty_or_unused_capture_group_reports_no_branch() {
+    let empty = pattern_from("branch_pattern = 'on (x*)'");
+    assert_eq!(branch_with(&empty, &["  on main"]), None);
+    let unused = pattern_from("branch_pattern = 'detached|on (x+)'");
+    assert_eq!(branch_with(&unused, &["  detached"]), None);
+}
+
+// @spec PANE-025, PANE-027
+#[test]
+fn an_absent_empty_or_unusable_setting_leaves_the_default() {
+    for settings in [
+        "",
+        "branch_pattern = ''",
+        "branch_pattern = '('",
+        "branch_pattern = 'no group'",
+        "branch_pattern = '(?<=on )(x)'",
+    ] {
+        let pattern = pattern_from(settings);
+        assert_eq!(
+            branch_with(&pattern, &["  \u{E0A0} main"]).as_deref(),
+            Some("main"),
+            "{settings}"
+        );
+    }
+}
+
+// ---------------------------------------------------------------------------
 // Taking a reading through the CommandRunner seam
 // ---------------------------------------------------------------------------
 
@@ -664,7 +838,8 @@ fn a_reading_captures_the_visible_screen_with_a_one_second_timeout() {
         reading,
         PaneReading::Readable(Classification {
             state: Some("active"),
-            permission_mode: Some("auto")
+            permission_mode: Some("auto"),
+            branch: Some("main".into()),
         })
     );
 }
@@ -714,10 +889,11 @@ fn an_invalid_pane_id_is_unreadable_without_running_tmux() {
 
 // @spec PANE-004, PANE-005
 #[test]
-fn a_capture_that_times_out_is_unreadable_with_no_state_or_mode() {
+fn a_capture_that_times_out_is_unreadable_with_no_state_mode_or_branch() {
     let runner = FakeRunner::new(Reply::Error(std::io::ErrorKind::TimedOut));
     let reading = read_pane("%42", &runner);
     assert_eq!(reading, PaneReading::Unreadable(UnreadableReason::TimedOut));
     assert_eq!(reading.state(), None);
     assert_eq!(reading.permission_mode(), None);
+    assert_eq!(reading.branch(), None);
 }

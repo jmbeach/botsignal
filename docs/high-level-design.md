@@ -17,6 +17,8 @@ Four mechanisms feed the daemon. Hooks are the fastest. The pane decides a tmux 
 3. **Transcript reading.** Each session's transcript JSONL supplies the preview of recent messages (`last_lines`) shown in `/status` and `/events`, whichever source decides the session's state. It also supplies the state-change anchors, the window of entries since the last state change, and a rough last-active time at startup. For a session with no tmux pane, or whose pane cannot be captured, transcript inference also decides current state as the fallback, and that fallback is logged.
 4. **Process/pane discovery (recovery).** On startup and via a reaper sweep, the daemon scans running Claude processes, tmux panes, and `~/.claude` session files to discover live sessions and remove dead ones. In-memory state is rebuilt from the machine's actual state, not persisted.
 
+A session's git branch is read from git when the session is registered or discovered. After that, for a session running in tmux, the poller takes the branch from the Claude Code status line in the pane it already captures, so following a branch switch adds no polling. A session with no tmux pane, or whose status line shows no branch, keeps the branch it was registered with.
+
 Notifications go through the macOS Notification Center. One is sent when a hook reports a session finishing or waiting, and when the pane shows a session newly `idle`, `waiting_for_user` or `waiting_for_permission`, unless Notification Center already shows one for that session in that state. Clicking one activates the terminal app and focuses the session's tmux pane. A notification nobody answers is taken down after four hours, and the daemon takes down the notifications it is still tracking when it exits.
 
 ## Target Users
@@ -93,7 +95,7 @@ The design tree (`docs/intent/`) is flat: fourteen leaf segments under this HLD,
 | `settings` (CFG) | settings.toml schema, config-path resolution, precedence resolvers | `settings.rs` |
 | `session-registry` (REG) | Session model + serde, add/remove/status/pin/navigate, `last_updated`, context enrichment | `models.rs`, `routes.rs` |
 | `session-state` (SESS) | state values, transitions, choosing pane or transcript per session, pane ownership, fallback transcript inference rules, poller, state-change anchors | `routes.rs`, `state_poller.rs`, `process_discovery.rs` |
-| `pane-reading` (PANE) | tmux pane capture, classifying the screen into a state, permission mode from the status bar | `pane.rs`, `tmux.rs` |
+| `pane-reading` (PANE) | tmux pane capture, classifying the screen into a state, permission mode and git branch from the status bar | `pane.rs`, `tmux.rs` |
 | `activity-window` (MSGS) | messages-since-state-change endpoint | `routes.rs` |
 | `transcripts` (TRANS) | JSONL reading utilities (message preview, last-uuid, inference tail read) | `process_discovery.rs` |
 | `discovery` (DISC) | process/session-file discovery, matching, dedup, terminal detection | `process_discovery.rs`, `tmux.rs` |
@@ -102,7 +104,7 @@ The design tree (`docs/intent/`) is flat: fourteen leaf segments under this HLD,
 | `platform` (PLAT) | Platform trait, macOS and Noop implementations, click-to-focus, tmux utilities | `platform/`, `tmux.rs`, `icon.rs` |
 | `event-stream` (STREAM) | broadcast events, /events endpoint, snapshot, streaming, lag recovery | `event_stream.rs`, `models.rs` |
 
-Configuration lives in a `settings.toml` (port, terminal, sound, `api_key`) with per-setting precedence chains and a 0600 permission gate that blocks startup; the file's location is resolved at runtime (`BOTSIGNAL_CONFIG` > `~/.config/botsignal/settings.toml`) — see the settings segment for the exact rules.
+Configuration lives in a `settings.toml` (port, terminal, sound, branch pattern, `api_key`) with per-setting precedence chains and a 0600 permission gate that blocks startup; the file's location is resolved at runtime (`BOTSIGNAL_CONFIG` > `~/.config/botsignal/settings.toml`) — see the settings segment for the exact rules.
 
 ## Key Design Decisions
 

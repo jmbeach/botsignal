@@ -11,7 +11,7 @@ prefix: PANE
 - [x] **PANE-002**: Before classifying a pane capture, the system shall trim trailing whitespace from every captured line, drop the empty lines at the bottom of the capture, and keep only the last 40 remaining lines as the pane's window.
 - [x] **PANE-003**: If the pane id is not a valid tmux pane id (PLAT-TMUX-001), or a pane capture command fails to start, its output cannot be read, or it exits non-zero, then the pane reading shall be unreadable; for an invalid pane id the system shall not run the capture command.
 - [x] **PANE-004**: If a pane capture has not finished within 1 second, then the system shall kill the capture process and the pane reading shall be unreadable.
-- [x] **PANE-005**: An unreadable pane reading shall report neither a state nor a permission mode, and shall carry the reason it is unreadable: an invalid pane id, a capture that failed (it could not start or its output could not be read), one that exited non-zero, or one that timed out.
+- [x] **PANE-005**: An unreadable pane reading shall report no state, no permission mode and no git branch, and shall carry the reason it is unreadable: an invalid pane id, a capture that failed (it could not start or its output could not be read), one that exited non-zero, or one that timed out.
 
 ## Screen landmarks
 
@@ -36,3 +36,12 @@ prefix: PANE
 
 - [x] **PANE-020**: When a pane window's bottom region (PANE-007) contains `manual mode on`, `accept edits on`, `plan mode on`, `auto mode on` or `bypass permissions on`, the pane reading shall report the permission mode `default`, `acceptEdits`, `plan`, `auto` or `bypassPermissions` respectively, taken from the lowest line that contains one of those phrases.
 - [x] **PANE-021**: If a pane window has no bottom region, or its bottom region contains none of the phrases in PANE-020, then the pane reading shall report no permission mode.
+
+## Git branch
+
+- [x] **PANE-022**: When a pane window has an input box (PANE-007), the system shall search the lines of the window's bottom region (PANE-007) from top to bottom, matching the branch pattern in use (PANE-025, PANE-026) against each line on its own, so that no match spans two lines, and the pane reading shall report as the session's git branch the text that the pattern's first capture group matched in the leftmost match on the first line that has one, unless PANE-023 or PANE-024 applies.
+- [x] **PANE-023**: If the text captured by the first match of the branch pattern (PANE-022) contains the ellipsis character `…` (U+2026) or is directly followed by it in the line, then the pane reading shall report no git branch, without considering any later match.
+- [x] **PANE-024**: If a pane window has no input box (PANE-007), its bottom region contains no match of the branch pattern in use, or the first capture group of the first match is empty or took no part in the match, then the pane reading shall report no git branch.
+- [x] **PANE-025**: When the daemon starts and the `branch_pattern` setting is absent or an empty string, the system shall use, for every pane reading until the daemon stops, a default branch pattern that matches one branch symbol (U+E0A0, U+E725, U+F418, U+F126 or U+2387), one or more Unicode whitespace characters, and then, as its first capture group, one or more characters that are neither whitespace nor any of `~`, `^`, `:`, `?`, `*`, `[` and `\`.
+- [x] **PANE-026**: When the daemon starts and the `branch_pattern` setting (CFG-005) holds a regular expression that the Rust `regex` crate accepts, with at least one capture group, the system shall use that expression, in place of the default (PANE-025), as the branch pattern for every pane reading until the daemon stops.
+- [x] **PANE-027**: If the `branch_pattern` setting is a non-empty string that the Rust `regex` crate does not accept, or that has no capture group, when the daemon starts, then the system shall print a warning to stderr that names the setting and the problem, and shall use the default branch pattern (PANE-025).

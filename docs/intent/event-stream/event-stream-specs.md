@@ -19,7 +19,7 @@ prefix: STREAM
 - [x] **STREAM-006**: When `POST /state-update` changes a session's `current_state` to a different value, the system shall broadcast one `SessionUpdated` carrying the updated session.
 - [x] **STREAM-007**: When `POST /notify` changes a session's `current_state` to a different value, the system shall broadcast one `SessionUpdated` carrying the updated session.
 - [x] **STREAM-008**: When `POST /pin` changes a session's `pinned` flag to a different value, the system shall broadcast one `SessionUpdated` carrying the updated session.
-- [x] **STREAM-009**: When a state poller cycle changes a session's state, its permission mode, or both, the system shall broadcast one `SessionUpdated` for that session in that cycle, carrying the updated session.
+- [x] **STREAM-009**: When a state poller cycle changes a session's state, its permission mode, its git branch, or any combination of them, the system shall broadcast one `SessionUpdated` for that session in that cycle, carrying the updated session.
 - [x] **STREAM-030**: When a `POST /state-update`, `POST /notify` or `POST /pin` request leaves both the session's `current_state` and its `pinned` flag as they were, the system shall broadcast nothing, even if the request refreshed the session's `last_updated`.
 - [x] **STREAM-031**: The system shall broadcast each `StateEvent` while holding the state lock under which it made the change the event announces.
 

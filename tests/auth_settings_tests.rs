@@ -66,7 +66,7 @@ fn ensure_api_key_generates_key_when_missing() {
         .expect("failed to write config");
     drop(file);
 
-    let key = ensure_api_key(&path);
+    let key = ensure_api_key(&path).unwrap();
 
     // Key should be a 64-character hex string
     assert_eq!(key.len(), 64, "generated key should be 64 characters long");
@@ -89,7 +89,7 @@ fn ensure_api_key_creates_file_when_missing() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("settings.toml");
 
-    let key = ensure_api_key(&path);
+    let key = ensure_api_key(&path).unwrap();
 
     assert_eq!(key.len(), 64, "generated key should be 64 characters long");
     assert!(
@@ -113,7 +113,7 @@ fn ensure_api_key_returns_existing_key() {
         .expect("failed to write config");
     drop(file);
 
-    let key = ensure_api_key(&path);
+    let key = ensure_api_key(&path).unwrap();
     assert_eq!(
         key, "existing-key-abc123",
         "ensure_api_key should return the existing key unchanged"
@@ -232,7 +232,7 @@ fn regenerate_api_key_replaces_existing_key() {
     )
     .expect("failed to write config");
 
-    let new_key = regenerate_api_key(&path);
+    let new_key = regenerate_api_key(&path).unwrap();
     assert_ne!(new_key, "old-key-value");
     assert_eq!(
         new_key.len(),
@@ -254,7 +254,7 @@ fn regenerate_api_key_creates_file_when_missing() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("settings.toml");
 
-    let key = regenerate_api_key(&path);
+    let key = regenerate_api_key(&path).unwrap();
     assert_eq!(key.len(), 64, "generated key should be 64 characters long");
     assert!(path.exists(), "config file should be created");
 
@@ -279,7 +279,7 @@ fn ensure_api_key_does_not_corrupt_trailing_table() {
     )
     .expect("failed to write config");
 
-    let key = ensure_api_key(&path);
+    let key = ensure_api_key(&path).unwrap();
 
     // The settings file must still parse, and every prior value (including
     // the table that used to trail the file) must survive intact.
@@ -303,7 +303,7 @@ fn regenerate_api_key_does_not_corrupt_trailing_table() {
     )
     .expect("failed to write config");
 
-    let key = regenerate_api_key(&path);
+    let key = regenerate_api_key(&path).unwrap();
 
     let settings = load_settings(&path);
     assert_eq!(settings.api_key.as_deref(), Some(key.as_str()));
@@ -324,7 +324,7 @@ fn regenerate_api_key_does_not_clobber_similarly_named_key() {
     )
     .expect("failed to write config");
 
-    let key = regenerate_api_key(&path);
+    let key = regenerate_api_key(&path).unwrap();
 
     let content = std::fs::read_to_string(&path).expect("failed to read config file");
     assert!(
@@ -349,7 +349,7 @@ fn ensure_api_key_creates_file_with_0600_permissions() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("settings.toml");
 
-    ensure_api_key(&path);
+    ensure_api_key(&path).unwrap();
 
     let mode = std::fs::metadata(&path)
         .expect("failed to stat config file")
@@ -374,7 +374,7 @@ fn regenerate_api_key_forces_0600_on_a_preexisting_looser_file() {
     std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o644))
         .expect("failed to set permissions");
 
-    regenerate_api_key(&path);
+    regenerate_api_key(&path).unwrap();
 
     let mode = std::fs::metadata(&path)
         .expect("failed to stat config file")
@@ -384,47 +384,6 @@ fn regenerate_api_key_forces_0600_on_a_preexisting_looser_file() {
     assert_eq!(
         mode, 0o600,
         "regenerate_api_key must force 0600 even on a file that previously had looser permissions"
-    );
-}
-
-// ---------------------------------------------------------------------------
-// Parse-failure fallback (AUTH-021): an already-corrupt settings file must
-// not cause the write to fail outright. The fallback necessarily loses the
-// file's other settings (there is nothing valid to preserve), but the write
-// itself must still succeed and leave a valid, loadable file behind.
-// ---------------------------------------------------------------------------
-
-// @spec AUTH-021
-#[test]
-fn regenerate_api_key_recovers_from_unparseable_existing_content() {
-    let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("settings.toml");
-    std::fs::write(&path, "this is not valid toml [][[]").expect("failed to write config");
-
-    let key = regenerate_api_key(&path);
-
-    let settings = load_settings(&path);
-    assert_eq!(
-        settings.api_key.as_deref(),
-        Some(key.as_str()),
-        "the key must still be persisted and loadable even though the prior content was unparseable"
-    );
-}
-
-// @spec AUTH-021
-#[test]
-fn ensure_api_key_recovers_from_unparseable_existing_content() {
-    let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("settings.toml");
-    std::fs::write(&path, "{{not valid toml}}").expect("failed to write config");
-
-    let key = ensure_api_key(&path);
-
-    let settings = load_settings(&path);
-    assert_eq!(
-        settings.api_key.as_deref(),
-        Some(key.as_str()),
-        "the key must still be persisted and loadable even though the prior content was unparseable"
     );
 }
 
@@ -446,7 +405,7 @@ fn regenerate_api_key_follows_a_dangling_symlink_to_create_its_target() {
     let link_path = dir.path().join("settings.toml");
     std::os::unix::fs::symlink(&real_path, &link_path).expect("failed to create symlink");
 
-    let new_key = regenerate_api_key(&link_path);
+    let new_key = regenerate_api_key(&link_path).unwrap();
 
     assert!(
         std::fs::symlink_metadata(&link_path)
@@ -480,7 +439,7 @@ fn regenerate_api_key_replaces_a_symlinked_settings_file_at_its_real_target() {
     let link_path = dir.path().join("settings.toml");
     std::os::unix::fs::symlink(&real_path, &link_path).expect("failed to create symlink");
 
-    let new_key = regenerate_api_key(&link_path);
+    let new_key = regenerate_api_key(&link_path).unwrap();
 
     assert!(
         std::fs::symlink_metadata(&link_path)
@@ -521,7 +480,7 @@ fn regenerate_api_key_replaces_via_rename_rather_than_truncating_in_place() {
     // this same handle, since it would be the same inode being modified.
     let mut old_handle = std::fs::File::open(&path).expect("failed to open existing file");
 
-    let new_key = regenerate_api_key(&path);
+    let new_key = regenerate_api_key(&path).unwrap();
     assert_ne!(new_key, "old-key");
 
     use std::io::Read;
@@ -542,7 +501,7 @@ fn ensure_api_key_leaves_no_temporary_file_behind_after_a_successful_write() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("settings.toml");
 
-    ensure_api_key(&path);
+    ensure_api_key(&path).unwrap();
 
     let entries: Vec<_> = std::fs::read_dir(dir.path())
         .expect("failed to read temp dir")
@@ -566,20 +525,16 @@ fn a_write_that_cannot_be_completed_leaves_the_existing_settings_untouched() {
     let path = dir.path().join("settings.toml");
     std::fs::create_dir(&path).expect("failed to create directory stand-in");
 
-    let result = std::panic::catch_unwind(|| regenerate_api_key(&path));
+    let result = regenerate_api_key(&path);
 
     assert!(
         result.is_err(),
         "a write that cannot complete must not silently succeed"
     );
-    let panic_msg = result
-        .unwrap_err()
-        .downcast_ref::<String>()
-        .cloned()
-        .unwrap_or_default();
+    let error = result.unwrap_err();
     assert!(
-        panic_msg.contains("unchanged"),
-        "the error should say the existing file was left untouched, got: {panic_msg}"
+        error.contains("unchanged"),
+        "the error should say the existing file was left untouched, got: {error}"
     );
 
     assert!(
@@ -612,20 +567,16 @@ fn a_staging_failure_leaves_the_real_settings_content_untouched() {
     std::fs::write(&path, "api_key = \"old-key\"\nterminal = \"Ghostty\"\n")
         .expect("failed to write config");
 
-    let result = std::panic::catch_unwind(|| regenerate_api_key(&path));
+    let result = regenerate_api_key(&path);
 
     assert!(
         result.is_err(),
         "a write whose staging file cannot even be created must not silently succeed"
     );
-    let panic_msg = result
-        .unwrap_err()
-        .downcast_ref::<String>()
-        .cloned()
-        .unwrap_or_default();
+    let error = result.unwrap_err();
     assert!(
-        panic_msg.contains("unchanged"),
-        "the error should say the existing file was left untouched, got: {panic_msg}"
+        error.contains("unchanged"),
+        "the error should say the existing file was left untouched, got: {error}"
     );
 
     let settings = load_settings(&path);
@@ -647,7 +598,7 @@ fn write_api_key_does_not_silently_discard_a_settings_file_it_cannot_read() {
     // would, without depending on permission checks that root bypasses.
     std::fs::write(&path, [0xFF, 0xFE, b'x']).expect("failed to write config");
 
-    let result = std::panic::catch_unwind(|| regenerate_api_key(&path));
+    let result = regenerate_api_key(&path);
 
     assert!(
         result.is_err(),
@@ -659,4 +610,80 @@ fn write_api_key_does_not_silently_discard_a_settings_file_it_cannot_read() {
         vec![0xFF, 0xFE, b'x'],
         "the unreadable file's bytes must be left exactly as they were"
     );
+}
+
+// ---------------------------------------------------------------------------
+// A settings file that can't be used is never overwritten, whichever function
+// was going to write the key.
+// ---------------------------------------------------------------------------
+
+type KeyWriter = fn(&std::path::Path) -> Result<String, String>;
+const KEY_WRITERS: [(&str, KeyWriter); 2] = [
+    ("ensure_api_key", ensure_api_key),
+    ("regenerate_api_key", regenerate_api_key),
+];
+
+// @spec AUTH-024, AUTH-025
+#[test]
+fn an_unusable_settings_file_is_an_error_and_stays_as_it_is() {
+    let contents: [&[u8]; 4] = [
+        b"this is not valid toml [][[]",
+        b"api_key = \"mine\"\nbranch_pattern = \"git:\\((x)\\)\"\n",
+        b"api_key = \"mine\"\nport = \"not a number\"\n",
+        b"api_key = \"mine\" # \xFF is not UTF-8\n",
+    ];
+    for (name, writer) in KEY_WRITERS {
+        for content in contents {
+            let dir = tempfile::tempdir().unwrap();
+            let path = dir.path().join("settings.toml");
+            std::fs::write(&path, content).unwrap();
+
+            let error = writer(&path).expect_err(name);
+
+            let shown = String::from_utf8_lossy(content);
+            assert!(error.contains("settings.toml"), "{name}: {error}");
+            assert_eq!(std::fs::read(&path).unwrap(), content, "{name}: {shown}");
+            let files = std::fs::read_dir(dir.path()).unwrap().count();
+            assert_eq!(files, 1, "{name}: {shown}: a staging file was left");
+        }
+    }
+}
+
+// @spec AUTH-025
+#[cfg(unix)]
+#[test]
+fn an_unparseable_file_behind_a_symlink_stays_as_it_is() {
+    for (name, writer) in KEY_WRITERS {
+        let dir = tempfile::tempdir().unwrap();
+        let real = dir.path().join("real.toml");
+        let link = dir.path().join("settings.toml");
+        std::fs::write(&real, "{{not valid toml}}").unwrap();
+        std::os::unix::fs::symlink(&real, &link).unwrap();
+
+        writer(&link).expect_err(name);
+
+        assert_eq!(std::fs::read_link(&link).unwrap(), real, "{name}");
+        let content = std::fs::read_to_string(&real).unwrap();
+        assert_eq!(content, "{{not valid toml}}", "{name}");
+    }
+}
+
+// @spec AUTH-023
+#[cfg(unix)]
+#[test]
+fn a_failed_write_is_an_error() {
+    use std::os::unix::fs::PermissionsExt;
+    for (name, writer) in KEY_WRITERS {
+        // The second path's directory has to be created first.
+        for file in ["settings.toml", "new/settings.toml"] {
+            let dir = tempfile::tempdir().unwrap();
+            let read_only = std::fs::Permissions::from_mode(0o500);
+            std::fs::set_permissions(dir.path(), read_only).unwrap();
+
+            let error = writer(&dir.path().join(file)).expect_err(name);
+
+            assert!(error.contains(file), "{name}: {error}");
+            assert!(error.contains("unchanged"), "{name}: {error}");
+        }
+    }
 }

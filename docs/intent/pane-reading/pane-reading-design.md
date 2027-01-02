@@ -7,7 +7,7 @@ prefix: PANE
 
 ## Context and Design Philosophy
 
-This segment reads what a Claude Code session shows in its tmux pane and turns it into two answers: which state the session is in, and which permission mode its status bar shows. It is the primary source of current state for every session with a tmux pane (see [`docs/decisions/pane-output-drives-session-state.md`](../../decisions/pane-output-drives-session-state.md)).
+This segment reads what a Claude Code session shows in its tmux pane and turns it into three answers: which state the session is in, which permission mode its status bar shows, and which git branch its status line shows. It is the primary source of current state for every session with a tmux pane (see [`docs/decisions/pane-output-drives-session-state.md`](../../decisions/pane-output-drives-session-state.md)).
 
 The segment is deliberately narrow. It captures a pane and classifies the text. It does not decide when to read, what to do when a reading disagrees with a hook, or when to fall back to the transcript; the session-state segment owns all of that. Keeping classification a pure function over captured text means it is tested directly against real captures of Claude Code, and when Claude Code changes its screen, the fix is a marker update plus a new capture.
 
@@ -74,11 +74,33 @@ When the window has a bottom region, the reading also reports the permission mod
 
 The values are the ones Claude Code's hooks report as `permission_mode`, so a pane-read mode and a hook-reported mode are interchangeable. With no recognized phrase (for example while a dialog is open) the reading reports no mode, and a reading with no mode never clears a mode the session already has.
 
+## Git branch from the status line
+
+Claude Code can run a user's own command and draw its output, the **status line**, at the top of the bottom region, above the mode line. Many people show their git branch there. The reading reports the branch it finds, using one regular expression, the **branch pattern**, whose first capture group is the branch name.
+
+The default pattern is a branch symbol, then whitespace, then the name:
+
+```
+[\u{E0A0}\u{E725}\u{F418}\u{F126}⎇]\s+([^\s~^:?*\[\\]+)
+```
+
+The symbols are the ones status lines commonly use for a branch: the Powerline symbol U+E0A0, the Nerd Font symbols U+E725, U+F418 and U+F126, and `⎇` (U+2387). The name ends at whitespace or at a character git does not allow in a branch name, so a dirty marker (`main*`) is left out.
+
+The user can replace the pattern with the `branch_pattern` setting (`settings` § Schema and loading), for example `git:\(([^)]+)\)` for a status line that shows `git:(main)`. The setting replaces the default pattern rather than adding to it. The daemon reads and compiles it once, at startup. A pattern that is not a valid regular expression, or has no capture group, gets a warning on stderr that names the setting and the problem, and the default is used. An empty string counts as unset.
+
+The branch is looked for like this:
+
+1. Only in a window with an input box. Without one, the bottom region is a dialog, whose text (a command waiting for approval, say) could hold anything; Claude Code hides the status line then anyway.
+2. In the bottom region, line by line from the top. The first match decides, because the status line is drawn first and the rows below it, such as the list of running agents, hold text the user did not choose.
+3. A name cut short is not reported. In a narrow pane Claude Code cuts the status line and ends it with `…` (U+2026). A match is rejected when the captured name contains `…`, or when `…` comes directly after it, as it can with a pattern whose group stops before the `…`. A later match is not tried.
+
+With no match, an empty name or a rejected one, the reading reports no branch. That says nothing about the repository, so a reading with no branch never clears the one a session has. What the status line shows is reported as it stands, including whatever it shows for a detached HEAD.
+
 ## The reading
 
 A reading is one of:
 
-- **readable:** a state from the table above, or unrecognised with no state, plus a permission mode or none;
+- **readable:** a state from the table above, or unrecognised with no state, plus a permission mode or none, and a branch or none;
 - **unreadable:** the capture failed.
 
 ## Sample captures
@@ -98,6 +120,13 @@ Real captures of Claude Code screens are this segment's test fixtures, kept unde
 | Unrecognized `esc to cancel` dialog | Falls through to active, else unrecognised | Treat as `waiting_for_permission`; treat as `idle` | Pickers the user opens themselves also end in `esc to cancel`; reading them as waiting would notify the user about their own menu, and reading them as `idle` would be a guess. |
 | Screen matching no rule | Unrecognised: no state, the session keeps its previous state | `idle` | A catch-all `idle` would silently misreport an external editor, a tall dialog, or every session at once if Claude Code changed its markers. Requiring the input box for `idle` turns those into a visible "unrecognised" instead. |
 | Input text that looks like a rule line | Out of scope: it can move the landmarks | Anchor the input box by something typing cannot imitate | Claude Code draws nothing else that marks the box; a pasted line of `─` is rare, and the next reading after it is sent is correct again. |
+| Source of a branch switch | The status line in the pane already captured | Run `git rev-parse` for each session on every poll; read it in a slower loop of its own; read it when a hook arrives | The capture is already taken every cycle, so this adds no subprocess. Polling git costs a process per session per cycle. Hooks miss a switch in a session that has none wired up. The cost is that the branch is only as current as the status line (see Known Limits). |
+| Default branch pattern | A set of common branch symbols, whitespace, then a name | U+E0A0 alone; any word that looks like a branch; no default | Status lines differ in which symbol they use, and the captures this segment is tested on use U+E725. Text with no symbol in front of it can't be told apart from a directory or model name. |
+| Bracket or separator touching the name | Kept as part of the name by the default pattern, so `(⎇ main)` reads as `main)`; such a status line needs `branch_pattern` | End the name at a bracket or `\|`; drop a closing bracket that has no opener in the name | Git allows `)`, `]` and `\|` in branch names, so ending or trimming there would misread a branch that has one. A simple default is easy to predict, and the setting covers status lines drawn this way. |
+| Overriding the branch pattern | One regular expression that replaces the default | A list tried in order; a setting for the symbol only | Alternation inside one expression already covers several shapes, and a symbol alone can't describe `git:(main)`. |
+| Invalid branch pattern | Warn at startup and use the default | Refuse to start; turn branch reading off | A wrong pattern affects only the branch, so it should not stop state monitoring. |
+| Matching library | The `regex` crate | Hand-written matching | A user-supplied pattern needs a real expression language. `regex` matches in linear time, so no pattern can stall the poller. |
+| Cut-short branch name | Rejected | Report the visible part; match it against the repository's branches | Part of a name is a wrong name, and it would replace a correct one. Completing it needs git. |
 | Flicker | One reading decides | Require two matching readings | Claude Code's markers are stable while a state lasts; smoothing would add a poll interval of latency to every change for no observed benefit. |
 | Capture timeout | 1 second, then kill the process and report unreadable | No timeout; abandon the process without killing it | A capture normally returns in milliseconds; one that hangs would otherwise stall the poller, and an abandoned process would pile up behind a hung tmux server at one per pane per tick. |
 | Capture flags | `-p -J`, visible screen | `-e` (escape sequences); `-S -` (scrollback) | Markers are plain text; joining wrapped lines keeps a footer or spinner line whole in a narrow pane. |
@@ -110,7 +139,15 @@ Real captures of Claude Code screens are this segment's test fixtures, kept unde
 2. **Copy mode.** Whether `capture-pane` returns the live screen or the scrolled-back view while the pane is in copy mode is unverified. A capture taken while scrolled up settles it; if it returns the scrolled view, readings during copy mode can misread.
 3. **Very narrow panes.** A pane narrow enough to truncate the status bar and the spinner line both is unclassified territory; no capture exists yet.
 
+## Known Limits
+
+- **The branch is as current as the status line.** Claude Code redraws the status line on events: a new assistant message, a finished `/compact`, a change of permission mode. A branch switched by hand while Claude is idle shows up at the next one, unless the user sets `refreshInterval` in Claude Code's `statusLine` setting, which redraws it on a timer.
+- **A status line with no branch, or in a pane too narrow to show it whole, reports none.**
+- **The status line decides which directory's branch it shows.** One that reads Claude's current directory follows Claude into another worktree, and the reading can't tell.
+
 ## Relies on
+
+- The branch pattern a user can set (`settings` § Schema and loading). Pinned by `a_configured_pattern_replaces_the_default` in `tests/pane_reading_tests.rs`.
 
 - Captures run through the platform segment's subprocess seam and its timeout (`platform` § tmux utilities, PLAT-TMUX-006, PLAT-TMUX-009). Pinned by the fixture tests, which substitute a fake runner.
 

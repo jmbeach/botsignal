@@ -13,7 +13,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use botsignal::models::{AppState, PaneReader, Session, State, StateEvent, StatusResponse};
-use botsignal::pane::{Classification, PaneReading, UnreadableReason};
+use botsignal::pane::{BranchPattern, Classification, PaneReading, UnreadableReason};
 use botsignal::state_poller::{
     self, HOOK_GRACE, POLL_INTERVAL, poll_state_shared, register_discovered,
 };
@@ -42,7 +42,7 @@ impl Readings {
             map.lock()
                 .unwrap()
                 .get(pane)
-                .copied()
+                .cloned()
                 .unwrap_or(PaneReading::Unreadable(UnreadableReason::CaptureFailed))
         })
     }
@@ -57,10 +57,19 @@ fn fixture(name: &str) -> String {
     std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("reading {path}: {e}"))
 }
 
+/// A reading of a fixture capture.
+fn read_fixture(name: &str) -> PaneReading {
+    PaneReading::Readable(botsignal::pane::classify(
+        &fixture(name),
+        &BranchPattern::default(),
+    ))
+}
+
 fn readable(state: &'static str, mode: Option<&'static str>) -> PaneReading {
     PaneReading::Readable(Classification {
         state: Some(state),
         permission_mode: mode,
+        branch: None,
     })
 }
 
@@ -69,6 +78,7 @@ fn unrecognised(mode: Option<&'static str>) -> PaneReading {
     PaneReading::Readable(Classification {
         state: None,
         permission_mode: mode,
+        branch: None,
     })
 }
 
@@ -856,6 +866,222 @@ fn one_session_updated_per_session_per_cycle() {
 }
 
 // ---------------------------------------------------------------------------
+// Git branch from the pane
+// ---------------------------------------------------------------------------
+
+/// A readable screen in `state` whose status line shows `branch`.
+fn on_branch(state: Option<&'static str>, branch: Option<&str>) -> PaneReading {
+    PaneReading::Readable(Classification {
+        state,
+        permission_mode: None,
+        branch: branch.map(str::to_string),
+    })
+}
+
+/// An idle session in `%1` whose record has `branch`.
+fn session_on_branch(id: &str, branch: Option<&str>) -> Session {
+    Session {
+        branch: branch.map(str::to_string),
+        last_updated: Some("2026-01-01T00:00:00+00:00".into()),
+        ..session(id, Some("%1"), None, "idle")
+    }
+}
+
+fn branch(state: &AppState, id: &str) -> Option<String> {
+    state.lock().unwrap().sessions[id].branch.clone()
+}
+
+// @spec SESS-051, STREAM-009
+#[test]
+fn a_branch_switch_reaches_clients_in_one_update_without_touching_last_updated() {
+    for before in [Some("orange"), None] {
+        let readings = Readings::default();
+        readings.set("%1", on_branch(Some("idle"), Some("bts-x5m")));
+        let state = app_state(&readings, vec![session_on_branch("a", before)]);
+        own(&state, "%1", "a");
+        let mut rx = state.lock().unwrap().broadcast_tx.subscribe();
+
+        poll_state_shared(&state);
+        poll_state_shared(&state);
+
+        match rx.try_recv() {
+            Ok(StateEvent::SessionUpdated { session }) => {
+                assert_eq!(session.branch.as_deref(), Some("bts-x5m"));
+                assert_eq!(
+                    session.last_updated.as_deref(),
+                    Some("2026-01-01T00:00:00+00:00")
+                );
+            }
+            other => panic!("expected SessionUpdated, got {other:?}"),
+        }
+        assert!(rx.try_recv().is_err(), "one switch, one update");
+        assert_eq!(branch(&state, "a").as_deref(), Some("bts-x5m"));
+    }
+}
+
+// @spec SESS-051, STREAM-009
+#[test]
+fn a_branch_and_a_state_change_share_one_update() {
+    let readings = Readings::default();
+    readings.set("%1", on_branch(Some("active"), Some("new")));
+    let state = app_state(&readings, vec![session_on_branch("a", Some("old"))]);
+    own(&state, "%1", "a");
+    let mut rx = state.lock().unwrap().broadcast_tx.subscribe();
+
+    poll_state_shared(&state);
+
+    let Ok(StateEvent::SessionUpdated { session }) = rx.try_recv() else {
+        panic!("expected SessionUpdated");
+    };
+    assert_eq!(session.branch.as_deref(), Some("new"));
+    assert_eq!(session.current_state.as_deref(), Some("active"));
+    assert!(rx.try_recv().is_err());
+}
+
+// @spec SESS-051
+#[test]
+fn the_branch_updates_during_the_grace_window_and_on_an_unrecognised_screen() {
+    let readings = Readings::default();
+    let state = app_state(&readings, vec![session_on_branch("a", Some("one"))]);
+    own(&state, "%1", "a");
+
+    hook_handled(&state, "a", Duration::ZERO);
+    readings.set("%1", on_branch(Some("active"), Some("two")));
+    poll_state_shared(&state);
+    assert_eq!(current(&state, "a").as_deref(), Some("idle"), "held");
+    assert_eq!(branch(&state, "a").as_deref(), Some("two"));
+
+    readings.set("%1", on_branch(None, Some("three")));
+    poll_state_shared(&state);
+    assert_eq!(branch(&state, "a").as_deref(), Some("three"));
+}
+
+// @spec SESS-052
+#[test]
+fn a_reading_with_no_branch_keeps_the_last_one() {
+    let readings = Readings::default(); // %1 unset: unreadable
+    let state = app_state(&readings, vec![session_on_branch("a", Some("kept"))]);
+    own(&state, "%1", "a");
+    poll_until_fallback(&state);
+    assert_eq!(branch(&state, "a").as_deref(), Some("kept"));
+
+    for shown in [Some("idle"), Some("waiting_for_user"), None] {
+        readings.set("%1", on_branch(shown, None));
+        poll_state_shared(&state);
+        assert_eq!(branch(&state, "a").as_deref(), Some("kept"), "{shown:?}");
+    }
+}
+
+// @spec SESS-053
+#[test]
+fn a_session_without_its_own_pane_keeps_its_branch() {
+    let readings = Readings::default();
+    readings.set("%1", on_branch(Some("idle"), Some("owners")));
+    let mut no_pane = session_on_branch("no-pane", Some("registered"));
+    no_pane.tmux_pane = None;
+    let state = app_state(
+        &readings,
+        vec![
+            session_on_branch("owner", Some("old")),
+            session_on_branch("nested", Some("registered")),
+            no_pane,
+        ],
+    );
+    own(&state, "%1", "owner");
+
+    poll_state_shared(&state);
+
+    assert_eq!(branch(&state, "owner").as_deref(), Some("owners"));
+    assert_eq!(branch(&state, "nested").as_deref(), Some("registered"));
+    assert_eq!(branch(&state, "no-pane").as_deref(), Some("registered"));
+}
+
+// @spec SESS-038, SESS-051
+#[test]
+fn a_branch_read_before_a_request_or_a_change_of_owner_is_dropped() {
+    type Interrupt = fn(&mut State);
+    let interrupts: [Interrupt; 2] = [
+        |s| s.tracking.record_write("a"),
+        |s| s.tracking.claim_pane("%1", "someone-else"),
+    ];
+    for interrupt in interrupts {
+        let state = app_state(
+            &Readings::default(),
+            vec![session_on_branch("a", Some("fresh"))],
+        );
+        own(&state, "%1", "a");
+        let during = Arc::downgrade(&state);
+        state.lock().unwrap().pane_reader = Arc::new(move |_pane: &str| {
+            let state = during.upgrade().unwrap();
+            interrupt(&mut state.lock().unwrap());
+            on_branch(Some("idle"), Some("stale"))
+        });
+
+        poll_state_shared(&state);
+
+        assert_eq!(branch(&state, "a").as_deref(), Some("fresh"));
+    }
+}
+
+// @spec SESS-054
+#[tokio::test(flavor = "multi_thread")]
+async fn a_pane_that_shows_no_branch_is_logged_once_until_a_change_of_pane() {
+    let readings = Readings::default();
+    readings.set("%1", on_branch(Some("waiting_for_user"), None));
+    readings.set("%2", on_branch(Some("active"), None));
+    let state = app_state(&readings, vec![session_on_branch("nb", Some("kept"))]);
+    own(&state, "%1", "nb");
+    let logged = || {
+        let lines = logs_of(|| {
+            poll_state_shared(&state);
+            poll_state_shared(&state);
+        });
+        count_matching(&lines, &["nb", "no whole branch name"])
+    };
+
+    assert_eq!(logged(), 0, "a dialog hides the status line");
+    readings.set("%1", on_branch(Some("idle"), None));
+    assert_eq!(logged(), 1);
+    assert_eq!(logged(), 0, "already logged");
+
+    let base = start_server(state.clone()).await;
+    register_on_pane(&base, "nb", "%2", None).await;
+    state.lock().unwrap().sessions.get_mut("nb").unwrap().branch = Some("kept".into());
+    assert_eq!(logged(), 1, "new pane: logged again");
+}
+
+// @spec SESS-054
+#[test]
+fn a_session_with_no_branch_is_not_logged_for_showing_none() {
+    let readings = Readings::default();
+    readings.set("%1", on_branch(Some("idle"), None));
+    let state = app_state(&readings, vec![session_on_branch("nb", None)]);
+    own(&state, "%1", "nb");
+
+    let lines = logs_of(|| poll_state_shared(&state));
+
+    assert_eq!(count_matching(&lines, &["no whole branch name"]), 0);
+}
+
+// Relies on pane-reading § Git branch from the status line (PANE-022): the
+// expected branch is whatever pane-reading reads from the capture.
+// @spec SESS-051
+#[test]
+fn the_branch_pane_reading_finds_in_a_capture_becomes_the_sessions() {
+    let reading = read_fixture("idle-done");
+    let shown = reading.branch().map(str::to_string);
+    assert!(shown.is_some());
+    let readings = Readings::default();
+    readings.set("%1", reading);
+    let state = app_state(&readings, vec![session_on_branch("a", Some("old"))]);
+    own(&state, "%1", "a");
+
+    poll_state_shared(&state);
+
+    assert_eq!(branch(&state, "a"), shown);
+}
+
+// ---------------------------------------------------------------------------
 // Pane ownership
 // ---------------------------------------------------------------------------
 
@@ -1370,7 +1596,11 @@ async fn an_empty_pane_id_does_not_read_whichever_pane_tmux_considers_current() 
     let state = app_state(&readings, vec![]);
     // The real capture path, with a runner that would report an idle screen.
     state.lock().unwrap().pane_reader = Arc::new(|pane: &str| {
-        botsignal::pane::read_pane(pane, &botsignal::tmux::NoopCommandRunner)
+        botsignal::pane::read_pane(
+            pane,
+            &botsignal::tmux::NoopCommandRunner,
+            &BranchPattern::default(),
+        )
     });
     let base = start_server(state.clone()).await;
 
@@ -1403,10 +1633,7 @@ async fn registration_takes_permission_mode_from_the_body_then_the_pane() {
     .unwrap();
     let t = t.to_string_lossy().into_owned();
     let readings = Readings::default();
-    readings.set(
-        "%1",
-        PaneReading::Readable(botsignal::pane::classify(&fixture("mode-accept-edits"))),
-    );
+    readings.set("%1", read_fixture("mode-accept-edits"));
     let state = app_state(&readings, vec![]);
     let base = start_server(state.clone()).await;
     let client = reqwest::Client::new();
@@ -1438,10 +1665,7 @@ async fn registration_takes_permission_mode_from_the_body_then_the_pane() {
 #[test]
 fn a_discovered_session_takes_state_and_mode_from_one_pane_reading() {
     let readings = Readings::default();
-    readings.set(
-        "%4",
-        PaneReading::Readable(botsignal::pane::classify(&fixture("mode-plan"))),
-    );
+    readings.set("%4", read_fixture("mode-plan"));
     let state = app_state(&readings, vec![]);
 
     register_discovered(&state, vec![session("d", Some("%4"), None, "active")]);
@@ -1668,6 +1892,7 @@ fn pane_readings_in_one_cycle_run_concurrently() {
         PaneReading::Readable(Classification {
             state: Some("idle"),
             permission_mode: None,
+            branch: None,
         })
     });
     let mut inner = State::with_platform(botsignal::platform::NoopPlatform);

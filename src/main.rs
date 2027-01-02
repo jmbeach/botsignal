@@ -58,6 +58,16 @@ enum DebugCommands {
     GetClaudeProcesses,
 }
 
+/// The API key, or its error on stderr and exit 1, for client subcommands and
+/// `keygen`.
+// @spec AUTH-026
+fn key_or_exit(key: Result<String, String>) -> String {
+    key.unwrap_or_else(|error| {
+        eprintln!("Error: {error}");
+        std::process::exit(1);
+    })
+}
+
 /// Load API key and bind address from settings for CLI subcommands.
 /// Precedence for API key: BOTSIGNAL_API_KEY env var > config file > auto-generate.
 // @spec CLI-025, CLI-026, AUTH-019
@@ -67,10 +77,10 @@ fn load_client_config() -> (String, String) {
         if !val.is_empty() {
             val
         } else {
-            botsignal::settings::ensure_api_key(&config_path)
+            key_or_exit(botsignal::settings::ensure_api_key(&config_path))
         }
     } else {
-        botsignal::settings::ensure_api_key(&config_path)
+        key_or_exit(botsignal::settings::ensure_api_key(&config_path))
     };
     let bind_addr = botsignal::settings::get_bind_address(&config_path, None);
     (api_key, bind_addr)
@@ -192,7 +202,14 @@ async fn main() {
             let had_key = botsignal::settings::load_settings(&config_path)
                 .api_key
                 .is_some();
-            let api_key = botsignal::settings::ensure_api_key(&config_path);
+            // @spec AUTH-026, DAEMON-020
+            let api_key = match botsignal::settings::ensure_api_key(&config_path) {
+                Ok(key) => key,
+                Err(error) => {
+                    eprintln!("Error: {error}");
+                    exit_ending_notifications(&*platform, 1);
+                }
+            };
             if !had_key {
                 eprintln!("Generated new API key: {}", api_key);
             }
@@ -373,7 +390,7 @@ async fn main() {
         }
         Commands::Keygen => {
             let config_path = botsignal::settings::config_path();
-            let key = botsignal::settings::regenerate_api_key(&config_path);
+            let key = key_or_exit(botsignal::settings::regenerate_api_key(&config_path));
             println!("{}", key);
         }
         Commands::Debug { command } => match command {

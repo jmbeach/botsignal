@@ -85,6 +85,9 @@ pub struct SessionTracking {
     /// Sessions logged as showing an unrecognised screen since a reading last
     /// reported a state or the session last changed panes (SESS-037).
     pub logged_unrecognised: HashSet<String>,
+    /// Sessions logged as showing no whole branch name since they last changed
+    /// panes (SESS-054).
+    pub logged_no_branch: HashSet<String>,
     /// Session ID → when a `/session-add`, `/notify` or `/state-update` for it
     /// was last accepted (SESS-038).
     pub last_write: HashMap<String, std::time::Instant>,
@@ -135,10 +138,12 @@ impl SessionTracking {
     }
 
     /// Forget what the poller remembers of the pane a session has left: its
-    /// run of unreadable readings, and that its unrecognised screen was logged.
+    /// run of unreadable readings, and that its unrecognised screen or missing
+    /// branch was logged.
     pub fn forget_pane_readings(&mut self, session_id: &str) {
         self.unreadable_streak.remove(session_id);
         self.logged_unrecognised.remove(session_id);
+        self.logged_no_branch.remove(session_id);
     }
 
     /// Drop everything kept for a removed session, including the panes it
@@ -206,6 +211,8 @@ impl Default for State {
             config_path.display()
         );
 
+        let branch_pattern = crate::pane::BranchPattern::load(&config_path);
+
         let platform = crate::platform::DefaultPlatform::new(crate::tmux::RealCommandRunner);
         let platform = Arc::new(platform);
 
@@ -225,8 +232,8 @@ impl Default for State {
             terminal_app,
             platform,
             tmux_resolver: Arc::new(crate::tmux::resolve_tmux_context),
-            pane_reader: Arc::new(|pane| {
-                crate::pane::read_pane(pane, &crate::tmux::RealCommandRunner)
+            pane_reader: Arc::new(move |pane| {
+                crate::pane::read_pane(pane, &crate::tmux::RealCommandRunner, &branch_pattern)
             }),
             process_alive: Arc::new(process_is_running),
             tracking: SessionTracking::default(),

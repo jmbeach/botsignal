@@ -76,18 +76,19 @@ async fn register_session(state: AppState, req: SessionAddRequest) -> StatusCode
         .ok(),
         None => None,
     };
-    let pane_reading = pane_lookup.as_ref().and_then(|(reading, _)| *reading);
+    let (pane_reading, tmux_context) = pane_lookup.unwrap_or((None, None));
     let permission_mode = req.permission_mode.or_else(|| {
         pane_reading
+            .as_ref()
             .and_then(|r| r.permission_mode())
             .map(str::to_string)
     });
     let branch = req.cwd.as_deref().and_then(resolve_git_branch);
-    let (tmux_session_name, tmux_window_name) = pane_lookup
-        .and_then(|(_, context)| context)
+    let (tmux_session_name, tmux_window_name) = tmux_context
         .map(|ctx| (Some(ctx.session_name), Some(ctx.window_name)))
         .unwrap_or((None, None));
     let current_state = pane_reading
+        .as_ref()
         .and_then(|r| r.state())
         .map(str::to_string)
         .or_else(|| {
